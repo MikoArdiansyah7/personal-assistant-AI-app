@@ -1,0 +1,190 @@
+package com.wakanakinme.aiservise.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+
+/** All user preferences, stored locally. Defaults are safe and battery friendly. */
+class Prefs private constructor(context: Context) {
+    private val sp: SharedPreferences =
+        context.getSharedPreferences("wakana_prefs", Context.MODE_PRIVATE)
+
+    companion object {
+        @Volatile
+        private var inst: Prefs? = null
+
+        @JvmStatic
+        fun get(c: Context): Prefs =
+            inst ?: synchronized(this) {
+                inst ?: Prefs(c.applicationContext).also { inst = it }
+            }
+    }
+
+    fun bool(k: String, d: Boolean): Boolean = sp.getBoolean(k, d)
+    fun setBool(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
+    fun integer(k: String, d: Int): Int = sp.getInt(k, d)
+    fun setInt(k: String, v: Int) = sp.edit().putInt(k, v).apply()
+    fun flt(k: String, d: Float): Float = sp.getFloat(k, d)
+    fun setFloat(k: String, v: Float) = sp.edit().putFloat(k, v).apply()
+    fun str(k: String, d: String): String = sp.getString(k, d) ?: d
+    fun setStr(k: String, v: String) = sp.edit().putString(k, v).apply()
+
+    // ---- overlay ----
+    fun overlayEnabled(): Boolean = bool("overlay_enabled", false)
+    fun setOverlayEnabled(v: Boolean) = setBool("overlay_enabled", v)
+    fun bubbleSizeDp(): Int = integer("bubble_size_dp", 52)
+    fun setBubbleSizeDp(v: Int) = setInt("bubble_size_dp", v)
+    fun bubbleOpacity(): Int = integer("bubble_opacity", 90)
+    fun setBubbleOpacity(v: Int) = setInt("bubble_opacity", v)
+    fun bubbleXf(): Float = flt("bubble_xf", 1f)
+    fun bubbleYf(): Float = flt("bubble_yf", 0.62f)
+    fun setBubblePos(xf: Float, yf: Float) {
+        sp.edit().putFloat("bubble_xf", xf).putFloat("bubble_yf", yf).apply()
+    }
+    fun snapToEdge(): Boolean = bool("snap_edge", true)
+    fun setSnapToEdge(v: Boolean) = setBool("snap_edge", v)
+    fun showFpsNumber(): Boolean = bool("show_fps", true)
+    fun setShowFpsNumber(v: Boolean) = setBool("show_fps", v)
+    fun hideNumberWhenUnavailable(): Boolean = bool("hide_unavailable", false)
+    fun setHideNumberWhenUnavailable(v: Boolean) = setBool("hide_unavailable", v)
+
+    /** 0 = hitam, 1 = putih, 2 = perak */
+    fun bubbleTheme(): Int = integer("bubble_theme", 0)
+    fun setBubbleTheme(v: Int) = setInt("bubble_theme", v)
+
+    /** Menu size in percent: 85 small, 100 medium, 118 large. */
+    fun menuScale(): Int = integer("menu_scale", 100)
+    fun setMenuScale(v: Int) = setInt("menu_scale", v)
+
+    /** 0 = next to the ball, 1 = same side of the screen as the ball (default). */
+    fun menuPosition(): Int = integer("menu_pos", 1)
+    fun setMenuPosition(v: Int) = setInt("menu_pos", v)
+
+    /** Ball gestures: 0 = none, otherwise an accessibility global action id. */
+    fun gestureDouble(): Int = integer("gesture_double", 0)
+    fun setGestureDouble(v: Int) = setInt("gesture_double", v)
+    fun gestureLong(): Int = integer("gesture_long", 0)
+    fun setGestureLong(v: Int) = setInt("gesture_long", v)
+
+    /** Vertical position of the menu in portrait, 20..80 (% of the free height, 50 = centred). */
+    fun menuPortraitY(): Int = integer("menu_portrait_y", 50)
+    fun setMenuPortraitY(v: Int) = setInt("menu_portrait_y", v)
+
+    /** Battery ring around the ball with temperature and charging blinks. */
+    fun ringEnabled(): Boolean = bool("ring_enabled", true)
+    fun setRingEnabled(v: Boolean) = setBool("ring_enabled", v)
+    fun tempLimit(): Int = integer("temp_limit", 40)
+    fun setTempLimit(v: Int) = setInt("temp_limit", v)
+
+    /** Headset full volume: lift the safe-volume cap without asking each time. */
+    fun fullHeadsetVolume(): Boolean = bool("full_headset_volume", false)
+    fun setFullHeadsetVolume(v: Boolean) = setBool("full_headset_volume", v)
+
+    /** Apps that keep internet while the firewall is on (comma separated package names). */
+    fun fwExceptions(): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (x in str("fw_exceptions", "").split(",")) {
+            val trimmed = x.trim()
+            if (trimmed.isNotEmpty()) out.add(trimmed)
+        }
+        return out
+    }
+
+    fun setFwExceptions(v: Set<String>) {
+        setStr("fw_exceptions", v.joinToString(","))
+    }
+
+    /** How this phone reports battery current: 0 unknown, 1 positive = charging, 2 positive = discharging. */
+    fun powerConvention(): Int = integer("power_conv", 0)
+    fun setPowerConvention(v: Int) = setInt("power_conv", v)
+    fun restoreOnBoot(): Boolean = bool("restore_on_boot", true)
+    fun setRestoreOnBoot(v: Boolean) = setBool("restore_on_boot", v)
+
+    // ---- screen recorder ----
+    fun recSizeMode(): Int = integer("rec_size_mode", 1)
+    fun setRecSizeMode(v: Int) = setInt("rec_size_mode", v)
+    fun recSizeShort(): Int = integer("rec_size_short", 720)
+    fun setRecSizeShort(v: Int) = setInt("rec_size_short", v)
+    fun recCustomW(): Int = integer("rec_custom_w", 1280)
+    fun recCustomH(): Int = integer("rec_custom_h", 720)
+    fun setRecCustom(w: Int, h: Int) {
+        sp.edit().putInt("rec_custom_w", w).putInt("rec_custom_h", h).apply()
+    }
+    fun recVideoKbps(): Int = integer("rec_video_kbps", 8000)
+    fun setRecVideoKbps(v: Int) = setInt("rec_video_kbps", v)
+
+    /** 0 = H.264, 1 = MPEG_4_SP, 2 = H.265 (HEVC). */
+    fun recCodec(): Int = integer("rec_codec", 0)
+    fun setRecCodec(v: Int) = setInt("rec_codec", v)
+    fun recFps(): Int = integer("rec_fps", 30)
+    fun setRecFps(v: Int) = setInt("rec_fps", v)
+    fun recAudioOn(): Boolean = bool("rec_audio_on", true)
+    fun setRecAudioOn(v: Boolean) = setBool("rec_audio_on", v)
+    fun recAudioKbps(): Int = integer("rec_audio_kbps", 128)
+    fun setRecAudioKbps(v: Int) = setInt("rec_audio_kbps", v)
+    fun recSampleRate(): Int = integer("rec_sample_rate", 48000)
+    fun setRecSampleRate(v: Int) = setInt("rec_sample_rate", v)
+
+    /** 2 = stereo, 1 = mono. */
+    fun recChannels(): Int = integer("rec_channels", 2)
+    fun setRecChannels(v: Int) = setInt("rec_channels", v)
+
+    /** 0 = internal sound, 1 = internal + microphone, 2 = microphone. */
+    fun recAudioSource(): Int =
+        integer("rec_audio_source", if (Build.VERSION.SDK_INT >= 29) 0 else 2)
+    fun setRecAudioSource(v: Int) = setInt("rec_audio_source", v)
+
+    fun recSplitOn(): Boolean = bool("rec_split_on", true)
+    fun setRecSplitOn(v: Boolean) = setBool("rec_split_on", v)
+
+    /** File size at which a new file starts, always kept inside 100..4000 MB. */
+    fun recSplitMb(): Int = integer("rec_split_mb", 1000).coerceIn(100, 4000)
+    fun setRecSplitMb(v: Int) = setInt("rec_split_mb", v.coerceIn(100, 4000))
+
+    fun recFolderUri(): String = str("rec_folder_uri", "")
+    fun recFolderLabel(): String = str("rec_folder_label", "")
+    fun setRecFolder(uri: String, label: String) {
+        sp.edit().putString("rec_folder_uri", uri).putString("rec_folder_label", label).apply()
+    }
+
+    fun recLastReport(): String = str("rec_last_report", "")
+    fun setRecLastReport(v: String?) {
+        val clean = v ?: ""
+        setStr("rec_last_report", if (clean.length > 6000) clean.substring(0, 6000) else clean)
+    }
+
+    fun hideBubbleOnShot(): Boolean = bool("hide_bubble_on_shot", false)
+    fun setHideBubbleOnShot(v: Boolean) = setBool("hide_bubble_on_shot", v)
+
+    // ---- network line on the Info page ----
+    fun netInfoEnabled(): Boolean = bool("net_info", true)
+    fun setNetInfoEnabled(v: Boolean) = setBool("net_info", v)
+    fun netTarget(): Int = integer("net_target", 0)
+    fun setNetTarget(v: Int) = setInt("net_target", v)
+    fun netHost(): String = str("net_host", "")
+    fun setNetHost(v: String) = setStr("net_host", v)
+    fun netUnit(): Int = integer("net_unit", 0)
+    fun setNetUnit(v: Int) = setInt("net_unit", v)
+
+    // ---- fps ----
+    fun autoFps(): Boolean = bool("auto_fps", true)
+    fun setAutoFps(v: Boolean) = setBool("auto_fps", v)
+    fun intervalMs(): Int = integer("interval_ms", 1000)
+    fun setIntervalMs(v: Int) = setInt("interval_ms", v)
+
+    // ---- features ----
+    fun featureEnabled(id: String): Boolean = bool("feature_$id", true)
+    fun setFeatureEnabled(id: String, v: Boolean) = setBool("feature_$id", v)
+
+    /** 0 = otomatis, otherwise the Hz the user asked for. */
+    fun hzChoice(): Int = integer("hz_choice", 0)
+    fun setHzChoice(v: Int) = setInt("hz_choice", v)
+
+    // ---- app ----
+    fun lastSeenVersion(): Int = integer("last_seen_version", 0)
+    fun setLastSeenVersion(v: Int) = setInt("last_seen_version", v)
+
+    fun resetAll() {
+        sp.edit().clear().apply()
+    }
+}

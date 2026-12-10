@@ -1,0 +1,90 @@
+# Riwayat perubahan
+
+## 1.5.2 - 2026-11-27
+Bola dengan bintang RGB saat merekam, dan perekam yang lebih tahan saat berpindah aplikasi.
+- Bola saat merekam: latar kembali hitam seperti biasa. Yang muncul hanya sebuah bintang lima sudut yang digambar sebagai garis pinggir saja (tengahnya kosong), berwarna RGB yang berputar dengan sedikit cahaya di sekitarnya. Bintang itu hanya ada selama merekam; angka FPS dan cincin baterai tidak berubah.
+- Rekaman yang berhenti saat pindah aplikasi: penyebab pastinya belum bisa saya pastikan tanpa laporan dari HP, jadi perekam kini tahan terhadap tiga kemungkinan: (1) Android menghentikan proyeksi layar (misalnya layanan lain seperti mode game mulai merekam): perekam mengambil proyeksi baru dari izin yang sama dan melanjutkan di file yang sama, sampai 3 kali (sebelum Android 14), dan audio internal disambung ulang; (2) gambar berhenti mengalir (layar virtual macet, atau layar diam pada encoder yang tidak mengulang frame): bila tidak ada gambar baru lebih dari 3,5 detik, layar virtual dibuat ulang; (3) yang tidak bisa dipulihkan (layanan dimatikan sistem, encoder gagal) kini disebut alasannya di notifikasi hasil dan di Laporan rekaman terakhir.
+- Laporan rekaman terakhir kini memuat kejadian di sekitar gangguan: proyeksi dihentikan sistem (dengan nama aplikasi yang sedang di depan), perubahan layar (rotasi, refresh rate), dan berapa kali dipulihkan.
+- Pengatur irama audio bisa menerima sumber suara internal yang baru tanpa kehilangan urutan (dipakai saat proyeksi diganti); ada uji barunya.
+- Tanda tangan sama; pasang di atas versi lama. Belum dicoba di perangkat.
+
+## 1.5.1 - 2026-11-27
+Perbaikan: perekam gagal mulai dengan pesan "Invalid media projection".
+- Penyebab: Android 11 membatalkan izin rekam layar (proyeksi) bila ada yang mengganggunya sebelum layar virtual dibuat, misalnya ada sesi rekam atau siar layar lain yang mulai. Perekam lama mengambil izin lebih dulu lalu menyiapkan encoder selama beberapa detik, jadi jendela waktu untuk batal itu panjang. Pesan itu berasal dari sistem Android (DisplayManagerService), bukan dari bahasa pemrograman aplikasi.
+- Sekarang urutannya dibalik: encoder video dan audio, pemotong file, dan utas disiapkan lebih dulu, lalu izin diambil dan layar virtual dibuat seketika. Bila Android masih menyatakan proyeksi tidak valid, perekam mengambil proyeksi baru dari izin yang sama dan mencoba lagi sampai 3 kali (sebelum Android 14; sejak Android 14 satu izin hanya boleh dipakai sekali).
+- Sumber suara (internal dan mikrofon) dibuat setelah layar virtual ada. Bila keduanya gagal, rekaman jalan tanpa suara dan diberi tahu.
+- Daftar encoder HP dipanaskan sementara dialog izin masih tampil, jadi tidak memperpanjang waktu mulai.
+- Laporan rekaman terakhir kini juga dibuat untuk rekaman yang gagal mulai, lengkap dengan catatan tiap percobaan proyeksi dan waktunya. Pesan gagal juga lebih jelas.
+- Bendera "berhenti" yang basi dari rekaman sebelumnya tidak lagi bisa membatalkan rekaman berikutnya; kegagalan memulai layanan latar depan tidak lagi mematikan aplikasi.
+- Tanda tangan sama; pasang di atas versi lama.
+- Belum dicoba di perangkat. Bila masih gagal, salin Laporan rekaman terakhir di Pengaturan perekam layar.
+
+## 1.5.0 - 2026-11-22
+Perbaikan perekam layar dan audio, dukungan Android 8 sampai 17, bola RGB saat merekam, bola tetap terlihat saat tangkap layar.
+- Audio perekam ditulis ulang. Sebelumnya perekam menunggu data dari sumber suara; bila sumber itu diam (terutama suara internal saat belum ada suara), seluruh rekaman bisa kehilangan audio atau macet. Sekarang audio berjalan mengikuti jam: hening disisipkan bila sumber tidak mengirim data, suara asli dipakai begitu ada, sumber yang mati dilaporkan dan sisanya direkam sunyi. Internal + mikrofon dicampur dengan batas keras agar tidak pecah. Diuji dengan simulasi: sumber diam, sumber mati, macet 800 ms, ledakan data, dan drift jam 200 ppm selama 10 menit.
+- Ukuran video selalu kelipatan 16, ukuran yang paling aman untuk encoder hardware (ukuran ganjil bisa membuat gambar bergeser atau hijau di sebagian HP).
+- Laporan rekaman terakhir di Pengaturan perekam layar: encoder yang dipakai, status tiap sumber suara (jumlah data dan puncak suara, tanda SUNYI bila aplikasi yang direkam melarang perekaman suaranya), peringatan, dan alasan berhenti. Ada tombol Salin untuk dikirim bila ada yang janggal.
+- Android 8 dan 9 kini bisa merekam: video dan mikrofon, disimpan di Movies/Wakana Kinme (minta izin penyimpanan) atau folder pilihan. Suara internal butuh Android 10 ke atas dan pilihannya diredupkan di HP yang lebih lama.
+- Layar izin tidak lagi mengulang pertanyaan saat layar diputar, dan meminta izin mikrofon dan penyimpanan sekaligus.
+- Bola berubah menjadi roda warna RGB yang berputar selama merekam, jadi kelihatan jelas sedang merekam. Bola ikut terlihat di hasil rekaman. Bila bola sedang disembunyikan, ia muncul lagi saat rekaman dimulai.
+- Tangkap layar tidak lagi menyembunyikan bola: angka FPS tetap terlihat di hasil tangkapan. Perilaku lama bisa dinyalakan di Pengaturan overlay (Sembunyikan bola saat tangkap layar).
+- Kompatibilitas Android 8 sampai 17: minimal Android 8 (sebelumnya Android 7). Kode diaudit dengan mengompilasi terhadap SDK Android 8, 9, 10, 12, 13, 14, 15, 16 dan 17: tidak ada pemanggilan yang hilang, dan semua pemanggilan khusus versi baru berada di balik pemeriksaan versi. Kunci layar dan tangkap layar butuh Android 9; Bersihkan RAM tanpa Shizuku tidak bekerja di Android 14 ke atas (aturan Android) dan aplikasi memberi tahu; layanan aksesibilitas ditandai sebagai alat aksesibilitas (diminta Android 17 bila mode Perlindungan Lanjutan aktif; mode itu juga memblokir pemasangan dari luar Play Store). Rincian per versi di docs/KOMPATIBILITAS.md.
+- Uji baru: pengatur irama audio (ChunkPacer) disimulasikan dengan sumber yang diam, mati, macet, drift, dan campuran; uji ini terbukti gagal bila kodenya dirusak sengaja.
+- Tanda tangan sama dengan versi sebelumnya, jadi bisa dipasang langsung di atas tanpa uninstall.
+- Belum dicoba di perangkat; hanya Android 11 yang bisa dicoba pemilik. Bila perekam masih bermasalah, salin Laporan rekaman terakhir.
+
+## 1.4.0 - 2026-11-22
+Baru: perekam layar, serta ping dan kecepatan internet di halaman Info.
+- Perekam layar (butuh Android 10 atau lebih baru). Mulai dan berhenti lewat tombol Rekam di menu bola (halaman Layar), kartu Perekam layar di dashboard, atau tab Fitur. Notifikasi punya tombol Berhenti. Android menanyakan izin merekam layar setiap kali mulai.
+- Pengaturan lengkap di dashboard (Perekam layar > Pengaturan): ukuran layar (Asli, 900p sampai 240p, atau kustom), bit rata-rata video 1 sampai 50 Mbps dengan penjelasan tiap pilihan, pengodean H.264, MPEG_4_SP dan H.265 (HEVC) dengan penjelasan detail dan status dukungan di HP ini, frame rate 15 sampai 120 fps, rekam audio, bit rata-rata audio 64 sampai 320 kbps, tingkat sampel 16 sampai 48 kHz, saluran stereo atau mono, sumber suara (internal, internal + mikrofon, mikrofon), dan lokasi penyimpanan (Movies/Wakana Kinme atau folder pilihan).
+- File baru otomatis (bisa on atau off): saat ukuran file mencapai batas yang diketik (100 sampai 4000 MB; angka di luar itu tidak diterima dan dikembalikan), rekaman lanjut ke file berikutnya tanpa berhenti dan tanpa celah, sehingga bagian yang berisi momen montage mudah dipisah. Tanpa fitur ini satu file berhenti otomatis di 4000 MB (batas file MP4).
+- Encoder, ukuran, frame rate, dan bit rate dicocokkan dengan kemampuan HP. Bila pilihanmu tidak didukung, aplikasi menurunkannya otomatis dan memberi tahu; bila encoder gagal dibuat, dicoba pengaturan yang lebih sederhana lalu H.264. Penyimpanan hampir penuh menghentikan rekaman dengan aman.
+- Ping dan kecepatan: baris baru di halaman Info (Ping, Unduh, Unggah), hanya mengukur saat halaman itu terbuka. Ping 0 sampai 9999 ms (lama sambungan TCP ke target), kecepatan dalam MB/s atau Mbps. Target dan satuan diatur di Pengaturan overlay > Info jaringan.
+- Izin baru: Mikrofon (diminta saat mulai merekam dengan suara) dan Internet (hanya untuk ping).
+- Uji baru: pemotong file otomatis disimulasikan 40 kali dengan jeda acak, plus uji batas ukuran, audio, jam audio-video, dan jaringan.
+- Tanda tangan sama dengan versi sebelumnya, jadi bisa dipasang langsung di atas tanpa uninstall.
+- Belum dicoba di perangkat. Mesin perekam memakai API Android yang tidak bisa dijalankan di lingkungan pembuatan; daftar uji ada di docs/PEREKAM.md.
+
+## 1.3.1 - 2026-11-19
+Perbaikan: firewall yang tidak mau dimatikan.
+- Firewall sekarang benar-benar mati saat dimatikan, lewat tombol di menu bola, tombol di tab Fitur, maupun tombol Matikan di notifikasi. Penyebabnya: Android menahan layanan VPN selama terowongan VPN-nya masih terbuka, jadi perintah berhenti biasa tidak pernah sampai menutupnya dan firewall jalan terus. Sekarang terowongan ditutup lebih dulu, baru layanan dihentikan. Tombol di menu ikut berubah seketika.
+- Bila firewall dicabut sistem (misalnya VPN lain dinyalakan) atau gagal dibangun ulang, terowongan juga ditutup, tidak dibiarkan terbuka.
+- Bila firewall dinyalakan lagi sesaat setelah dimatikan, notifikasinya dibuat ulang dengan benar.
+- Tanda tangan sama dengan 1.3.0, jadi pembaruan ini bisa dipasang langsung di atas 1.3.0 tanpa uninstall.
+- Uji baru: tests/firewall_stop_guard.py menjaga aturan penutupan terowongan (gagal pada kode 1.3.0, lulus pada 1.3.1).
+
+## 1.3.0 - 2026-11-14
+Firewall privasi, halaman Info dengan pembersih RAM, dan volume penuh untuk headset. Ukuran overlay dan halaman Aksi tidak berubah.
+- Firewall privasi tanpa root (VPN lokal): tombol Firewall di halaman Layar, di slot ketiga di bawah kecerahan. Saat menyala, semua aplikasi termasuk Google diputus internetnya dan hanya aplikasi yang sedang dibuka yang online; pindah aplikasi, internetnya ikut pindah, sehingga aplikasi lain tidak bisa menampilkan status online. Di layar utama dan di aplikasi Wakana sendiri semuanya diblokir. Pengecualian (selalu boleh online, mis. Google Play Services) dipilih di tab Fitur. Android meminta izin VPN satu kali. Butuh layanan aksesibilitas. Notifikasi dan pesan baru tidak masuk selama firewall menyala.
+- Halaman Info (tab keempat di menu): RAM terpakai, CPU (butuh Shizuku), daya dalam Watt dengan tanda + saat mengisi dan − saat dipakai, dan suhu baterai. Hanya mengukur saat halaman Info terbuka; tab lain atau menu tertutup berarti pengukurannya mati. Ring baterai dan FPS tetap berjalan seperti biasa.
+- Tombol Bersihkan RAM di halaman Info: menutup proses latar aplikasi yang kamu pasang (bukan aplikasi di depan, launcher, keyboard, layanan Google, dan Wakana), dan dengan Shizuku juga membuang semua proses cache.
+- Volume media dengan headset kabel: Android membatasi volume dan menahan kenaikannya tanpa dialog saat yang menaikkan adalah aplikasi lain. Sekarang slider Media menawarkan melepas batas itu (sama seperti menekan OK pada peringatan sistem) lewat Shizuku, atau memunculkan peringatan sistem bila Shizuku tidak ada. Ada opsi Selalu izinkan di Fitur > Volume. Pelepasan lewat Shizuku baru diverifikasi untuk Android 11.
+- Kunci tanda tangan sekarang dibuat dari satu kata kunci (tools/make_key.py), jadi kunci yang sama bisa dibuat ulang kapan saja dan pembaruan tetap bisa dipasang di atas versi lama. Proyek disusun ulang dari nol; karena kunci baru, versi lama harus di-uninstall dulu sekali.
+
+## 1.2.0 - 2026-11-01
+Logo dan foto asli dipasang, ring baterai di bola, dan menu saat HP berdiri dipindah ke tengah layar.
+- Logo asli dan foto dashboard dari bahan yang kamu kirim dipakai sebagai ikon aplikasi (penuh kiri-kanan, termasuk ikon adaptif dan monokrom), banner dashboard 16:5, dan foto profil. Gambar dipasang tetap; fitur ganti foto dan ganti nama dihapus.
+- Ring baterai di pinggir bola FPS: panjang ring = sisa baterai, tanpa angka baterai. Warna 100-90 pink, 89-80 ungu, 79-50 hijau, 49-25 kuning, 24-0 merah. Angka di tengah tetap hanya FPS.
+- Suhu baterai mencapai 40 °C (batas bisa diatur 35-50 °C): ring berkedip merah, warna baterai, merah, warna baterai, merah, warna baterai, lalu jeda 5 detik, diulang sampai suhu turun. Kembali normal saat suhu 0,5 °C di bawah batas supaya tidak berkedip-kedip di sekitar batas.
+- Sedang mengisi daya: ring berkedip biru dengan pola yang sama. Panas dan mengisi daya bersamaan: biru 3 kali, jeda 5 detik, merah 3 kali, jeda 5 detik, bergantian sampai normal.
+- Menu saat HP berdiri sekarang di tengah layar dan tetap di sisi kiri atau kanan sesuai bola. Tinggi menu bisa diatur 20-80% di Pengaturan overlay. Posisi saat HP mendatar tidak berubah (diuji identik dengan v1.1.0 pada 20.000 kasus acak).
+- Pengaturan overlay: kartu Ring baterai (saklar, batas suhu, tombol uji kedip suhu, cas, dan keduanya) dan pilihan posisi menu "Sisi layar" atau "Dekat bola".
+
+## 1.1.0 - 2026-11-01
+Menu bola diperkecil dan dibuat enak untuk satu tangan. Semua fitur lama tetap ada.
+- Menu jadi kartu kecil (lebar 240 dp, tidak lagi memenuhi layar) dengan tiga halaman lewat tab di bagian bawah: Aksi, Layar, dan Suara.
+- Aksi: kotak 3x3 dengan tombol besar. Baris paling bawah (paling dekat ibu jari) adalah Kembali, Beranda, Terbaru, urutan sama seperti tombol Android. Di atasnya Notifikasi, Panel cepat, Kunci, lalu Tangkapan, Daya, Senter.
+- Layar: kecerahan (dengan saklar otomatis), Rotasi, Auto FPS, dan refresh rate. Suara: volume media, dering, notifikasi, alarm, dan Ring/Getar/Mute.
+- Menu muncul di sudut bawah layar pada sisi bola (zona ibu jari, bawaan) atau di samping bola, dan latar tidak lagi digelapkan banyak. Ketuk di luar menu atau ketuk bola lagi untuk menutup.
+- Pengaturan overlay: ukuran menu (Kecil, Sedang, Besar) dan posisi menu (Sisi layar atau Dekat bola).
+- Gestur bola (opsional, bawaan mati): ketuk dua kali dan tahan bisa dipasang ke Kembali, Beranda, Terbaru, Notifikasi, Panel cepat, Menu daya, Kunci layar, atau Tangkapan layar tanpa membuka menu.
+- Bola disembunyikan sebentar saat tangkapan layar supaya tidak ikut terpotret. Posisi awal bola kini di bagian bawah layar.
+
+## 1.0.0 - 2026-10-30
+Versi pertama.
+- Bola melayang hitam dengan angka FPS putih di tengah, bisa digeser, menempel ke tepi, ukuran dan transparansi bisa diatur, bisa disembunyikan sementara.
+- Ketuk bola membuka menu gaya AssistiveTouch: Beranda, Kembali, Terbaru, Notifikasi, Panel cepat, Kunci layar, Tangkapan layar, Menu daya (lewat layanan aksesibilitas).
+- Kontrol: kecerahan, volume per aliran (media, dering, notifikasi, alarm), rotasi otomatis, suara notifikasi (Ring, Getar, Mute), refresh rate layar, senter.
+- FPS terukur dari data SurfaceFlinger lewat Shizuku (per aplikasi, dengan cadangan penghitung layar). Tanpa Shizuku bola menampilkan tanda strip, bukan angka palsu.
+- Dashboard dengan banner 16:5, kartu status FPS, status Shizuku, daftar fitur, dan status izin. Tab Beranda, Fitur, dan Profil.
+- Sistem fitur modular (FeatureRegistry), pengaturan tersimpan lokal, diagnostik yang bisa disalin, riwayat versi di dalam aplikasi.
