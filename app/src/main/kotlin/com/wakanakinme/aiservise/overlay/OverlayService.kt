@@ -283,6 +283,13 @@ class OverlayService : Service() {
         }
 
         @JvmStatic
+        fun hideOverlaysBriefly(ms: Long) {
+            val inst = instance ?: return
+            inst.controller?.hideBubbleBriefly(ms)
+            inst.islandController?.hideBriefly(ms)
+        }
+
+        @JvmStatic
         fun isHidden(): Boolean = instance?.hidden == true
     }
 }

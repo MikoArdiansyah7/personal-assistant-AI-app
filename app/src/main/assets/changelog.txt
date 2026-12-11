@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## 1.7.2 - 2026-12-11
+Perbaikan perekam layar, penyesuaian titik kuning Dynamic Island, serta kontrol visibilitas overlay saat SS & rekam layar.
+- Perbaikan error `MPEG4Writer: Stop() called but track is not started or stopped` dengan menunda `MediaMuxer.start()` hingga sampel semua track siap, fallback otomatis video-only bila audio belum masuk, serta pelepasan aman untuk segmen kosong.
+- Titik kuning rekam layar di Dynamic Island digeser sedikit ke arah tengah agar proporsinya lebih pas saat mode ringkas maupun saat ada FPS/equalizer.
+- Fitur On/Off baru: **Perlihatkan overlay saat tangkap layar (SS)** dan **Perlihatkan overlay saat rekam layar** (tersedia di Pengaturan Overlay & Pengaturan Perekam Layar) untuk menyembunyikan bola dan Dynamic Island secara otomatis bila ingin tangkapan atau rekaman bersih.
+
 ## 1.7.1 - 2026-12-11
 Pemulihan tata letak tombol aksesibilitas 3x3 pada menu bola melayang.
 - Halaman Aksi di menu bola kembali persis 3x3 (Tangkapan, Daya, Senter / Notifikasi, Panel cepat, Kunci / Kembali, Beranda, Terbaru) dengan ukuran tombol besar seperti semula.

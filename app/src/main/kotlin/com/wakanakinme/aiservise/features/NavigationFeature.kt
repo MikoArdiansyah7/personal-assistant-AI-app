@@ -7,6 +7,7 @@ import com.wakanakinme.aiservise.access.WakanaAccessibilityService
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.overlay.MenuHost
+import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.ui.overlay.Icons
 import com.wakanakinme.aiservise.ui.overlay.MenuKit
 
@@ -60,8 +61,8 @@ class NavigationFeature : Feature() {
                 host.toast("Fitur ini butuh Android 9 ke atas")
                 return@Tile
             }
-            if (action == WakanaAccessibilityService.SCREENSHOT && Prefs.get(host.context()).hideBubbleOnShot()) {
-                host.hideBubbleBriefly(1600)
+            if (action == WakanaAccessibilityService.SCREENSHOT && !Prefs.get(host.context()).showOverlayOnShot()) {
+                OverlayService.hideOverlaysBriefly(1600)
             }
             host.closeThen({
                 if (!WakanaAccessibilityService.perform(action)) host.toast("Layanan aksesibilitas belum aktif")

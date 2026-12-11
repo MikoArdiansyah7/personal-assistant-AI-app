@@ -79,8 +79,14 @@ class DynamicIslandController(private val ctx: Context) :
     private var tStartOffsetY = 0
     private var tMoved = false
 
+    private var hiddenForShot = false
+
     private val clearNotifTask = Runnable {
         island?.setTransientNotif(null)
+    }
+    private val restoreShotTask = Runnable {
+        hiddenForShot = false
+        syncIslandVisibility()
     }
     private val clearChargeTask = Runnable {
         val iv = island ?: return@Runnable
@@ -90,6 +96,7 @@ class DynamicIslandController(private val ctx: Context) :
     }
     private val recListener = Runnable {
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
+        syncIslandVisibility()
     }
     private val fwListener = Runnable {
         pushSystemStats()
@@ -126,6 +133,7 @@ class DynamicIslandController(private val ctx: Context) :
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
         island?.setMusicActive(audio?.isMusicActive == true, WakanaNotificationService.Bridge.media)
         island?.syncProState()
+        syncIslandVisibility()
         main.post(statsTick)
     }
 
@@ -135,6 +143,7 @@ class DynamicIslandController(private val ctx: Context) :
         main.removeCallbacks(statsTick)
         main.removeCallbacks(clearNotifTask)
         main.removeCallbacks(clearChargeTask)
+        main.removeCallbacks(restoreShotTask)
         FpsRepository.removeListener(this)
         RecorderService.removeListener(recListener)
         FirewallVpnService.removeListener(fwListener)
@@ -168,7 +177,26 @@ class DynamicIslandController(private val ctx: Context) :
     fun applyPrefs() {
         readMetrics()
         island?.applyPrefs()
+        syncIslandVisibility()
         updateLayoutAnimated(animate = true)
+    }
+
+    fun hideBriefly(ms: Long) {
+        hiddenForShot = true
+        main.removeCallbacks(restoreShotTask)
+        syncIslandVisibility()
+        main.postDelayed(restoreShotTask, ms)
+    }
+
+    private fun syncIslandVisibility() {
+        val iv = island ?: return
+        val shouldHide = hiddenForShot || (RecorderService.running && !prefs.showOverlayOnRecord())
+        if (shouldHide) {
+            if (iv.mode == DynamicIslandView.MODE_EXPANDED) onCollapse()
+            if (iv.visibility != View.GONE) iv.visibility = View.GONE
+        } else {
+            if (iv.visibility != View.VISIBLE) iv.visibility = View.VISIBLE
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

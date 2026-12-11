@@ -73,6 +73,8 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
     private var singleScheduled = false
 
     private var wasRecording = false
+    @Volatile
+    private var hiddenForRec = false
     private val recListener = Runnable { applyRecording() }
 
     private val longPressTask = Runnable {
@@ -89,9 +91,24 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
 
     private fun applyRecording() {
         val rec = RecorderService.running
-        if (rec && !wasRecording && hidden) OverlayService.setHiddenFromUi(false)
+        if (rec && !wasRecording && hidden && prefs.showOverlayOnRecord()) {
+            OverlayService.setHiddenFromUi(false)
+        }
         wasRecording = rec
+        syncBubbleForRec(rec)
         bubble?.setRecording(rec)
+    }
+
+    private fun syncBubbleForRec(rec: Boolean) {
+        val hideRec = rec && !prefs.showOverlayOnRecord()
+        if (hideRec) {
+            hiddenForRec = true
+            closeMenu(false)
+            removeBubble()
+        } else if (hiddenForRec) {
+            hiddenForRec = false
+            if (shown && !hidden) addBubble()
+        }
     }
 
     fun show() {
@@ -102,7 +119,8 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
         registerConfigReceiver()
         registerBatteryReceiver()
         FpsRepository.addListener(this)
-        if (!hidden) addBubble()
+        hiddenForRec = RecorderService.running && !prefs.showOverlayOnRecord()
+        if (!hidden && !hiddenForRec) addBubble()
     }
 
     fun setHidden(h: Boolean) {
@@ -144,6 +162,7 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
     }
 
     fun applyPrefs() {
+        syncBubbleForRec(RecorderService.running)
         val b = bubble ?: return
         val lp = bubbleLp ?: return
         styleBubble()
@@ -185,7 +204,7 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
-        if (bubble != null) return
+        if (bubble != null || hidden || hiddenForRec) return
         readMetrics()
         val v = FpsBubbleView(ctx)
         val size = sizePx()
@@ -297,7 +316,7 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
         bubble?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         var delay = 60L
         if (action == WakanaAccessibilityService.SCREENSHOT) {
-            if (prefs.hideBubbleOnShot()) hideBubbleBriefly(1600)
+            if (!prefs.showOverlayOnShot()) OverlayService.hideOverlaysBriefly(1600)
             delay = 500L
         }
         if ((action == WakanaAccessibilityService.SCREENSHOT || action == WakanaAccessibilityService.LOCK_SCREEN) &&

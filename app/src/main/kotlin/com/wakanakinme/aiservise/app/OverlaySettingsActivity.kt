@@ -150,7 +150,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     }
     var menuPosition by remember { mutableIntStateOf(prefs.menuPosition()) }
     var menuPortraitY by remember { mutableIntStateOf(prefs.menuPortraitY()) }
-    var hideBubbleOnShot by remember { mutableStateOf(prefs.hideBubbleOnShot()) }
+    var showOverlayOnShot by remember { mutableStateOf(prefs.showOverlayOnShot()) }
+    var showOverlayOnRecord by remember { mutableStateOf(prefs.showOverlayOnRecord()) }
     var netInfoEnabled by remember { mutableStateOf(prefs.netInfoEnabled()) }
     var netTarget by remember { mutableIntStateOf(prefs.netTarget().coerceIn(0, 2)) }
     var netHost by remember { mutableStateOf(prefs.netHost()) }
@@ -330,7 +331,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                 .clip(CircleShape)
                                 .background(Color(0xFF000000))
                                 .border(0.5.dp, Color(0x1CFFFFFF), CircleShape)
-                                .padding(horizontal = 9.dp),
+                                .padding(start = 9.dp, end = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.End,
                         ) {
@@ -472,7 +473,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     WakanaHairline()
                     WakanaSwitchRow(
                         title = "Titik kuning rekam layar",
-                        subtitle = "Tampilkan titik kuning statis di sisi kanan tompel saat merekam (ukuran tompel tetap normal).",
+                        subtitle = "Tampilkan titik kuning statis sedikit ke dalam di sisi kanan tompel saat merekam.",
                         checked = islandShowRecorderDot,
                         onCheckedChange = {
                             islandShowRecorderDot = it
@@ -784,14 +785,25 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     )
                     WakanaHairline()
                     WakanaSwitchRow(
-                        title = "Sembunyikan bola saat tangkap layar",
-                        subtitle = "Mati: bola tetap terlihat di hasil tangkapan layar (bawaan). Nyala: bola hilang sebentar saat tangkapan diambil.",
-                        checked = hideBubbleOnShot,
+                        title = "Perlihatkan overlay saat tangkap layar (SS)",
+                        subtitle = "Nyala: bola & Dynamic Island tetap terlihat di hasil SS. Mati: sembunyi sebentar saat SS diambil.",
+                        checked = showOverlayOnShot,
                         onCheckedChange = {
-                            hideBubbleOnShot = it
-                            prefs.setHideBubbleOnShot(it)
+                            showOverlayOnShot = it
+                            prefs.setShowOverlayOnShot(it)
                         },
-                        switchTestTag = "overlay_hide_on_shot_switch",
+                        switchTestTag = "overlay_show_on_shot_switch",
+                    )
+                    WakanaSwitchRow(
+                        title = "Perlihatkan overlay saat rekam layar",
+                        subtitle = "Nyala: bola & Dynamic Island tetap terlihat saat merekam. Mati: otomatis sembunyi selama perekaman agar hasil video bersih.",
+                        checked = showOverlayOnRecord,
+                        onCheckedChange = {
+                            showOverlayOnRecord = it
+                            prefs.setShowOverlayOnRecord(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "overlay_show_on_record_switch",
                     )
                 }
 

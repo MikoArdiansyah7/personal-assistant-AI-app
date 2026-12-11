@@ -243,7 +243,14 @@ object ProFeaturesEngine {
             }
             6 -> {
                 if (Build.VERSION.SDK_INT >= 28) {
-                    if (!WakanaAccessibilityService.perform(WakanaAccessibilityService.SCREENSHOT)) {
+                    if (!Prefs.get(c).showOverlayOnShot()) {
+                        OverlayService.hideOverlaysBriefly(1600L)
+                        main.postDelayed({
+                            if (!WakanaAccessibilityService.perform(WakanaAccessibilityService.SCREENSHOT)) {
+                                Perms.launch(c, Perms.accessibilitySettings())
+                            }
+                        }, 480L)
+                    } else if (!WakanaAccessibilityService.perform(WakanaAccessibilityService.SCREENSHOT)) {
                         Perms.launch(c, Perms.accessibilitySettings())
                     }
                 } else {

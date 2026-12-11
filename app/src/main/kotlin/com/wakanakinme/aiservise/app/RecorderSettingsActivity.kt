@@ -68,6 +68,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.EncoderProbe
 import com.wakanakinme.aiservise.record.RecorderMath
 import com.wakanakinme.aiservise.record.RecorderService
@@ -172,6 +173,8 @@ private fun RecorderSettingsScreen(
     var splitErr by remember { mutableStateOf("") }
     var folderLabel by remember { mutableStateOf(StorageTarget.label(prefs.recFolderUri(), prefs.recFolderLabel())) }
     var lastReport by remember { mutableStateOf(prefs.recLastReport()) }
+    var showOverlayOnShot by remember { mutableStateOf(prefs.showOverlayOnShot()) }
+    var showOverlayOnRecord by remember { mutableStateOf(prefs.showOverlayOnRecord()) }
 
     var recRunning by remember { mutableStateOf(RecorderService.running) }
     var recFileCount by remember { mutableIntStateOf(max(1, RecorderService.fileCount)) }
@@ -223,6 +226,8 @@ private fun RecorderSettingsScreen(
                 Lifecycle.Event.ON_RESUME -> {
                     RecorderService.addListener(listener)
                     listener.run()
+                    showOverlayOnShot = prefs.showOverlayOnShot()
+                    showOverlayOnRecord = prefs.showOverlayOnRecord()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     RecorderService.removeListener(listener)
@@ -446,6 +451,33 @@ private fun RecorderSettingsScreen(
                         text = summaryText,
                         style = MaterialTheme.typography.bodySmall,
                         color = WakanaPalette.Mist,
+                    )
+                }
+
+                // Tampilan Overlay saat SS & Rekam Layar
+                WakanaCard {
+                    WakanaSectionTitle("Tampilan overlay")
+                    WakanaSwitchRow(
+                        title = "Perlihatkan overlay saat rekam layar",
+                        subtitle = "Nyala: bola & Dynamic Island tampil saat merekam. Mati: sembunyi otomatis selama merekam agar hasil video bersih.",
+                        checked = showOverlayOnRecord,
+                        onCheckedChange = {
+                            showOverlayOnRecord = it
+                            prefs.setShowOverlayOnRecord(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "recorder_show_overlay_on_record_switch",
+                    )
+                    WakanaHairline()
+                    WakanaSwitchRow(
+                        title = "Perlihatkan overlay saat tangkap layar (SS)",
+                        subtitle = "Nyala: bola & Dynamic Island tetap terlihat di hasil SS. Mati: sembunyi sebentar saat SS diambil.",
+                        checked = showOverlayOnShot,
+                        onCheckedChange = {
+                            showOverlayOnShot = it
+                            prefs.setShowOverlayOnShot(it)
+                        },
+                        switchTestTag = "recorder_show_overlay_on_shot_switch",
                     )
                 }
 

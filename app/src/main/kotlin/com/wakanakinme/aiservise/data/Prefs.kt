@@ -156,6 +156,12 @@ class Prefs private constructor(context: Context) {
     fun hideBubbleOnShot(): Boolean = bool("hide_bubble_on_shot", false)
     fun setHideBubbleOnShot(v: Boolean) = setBool("hide_bubble_on_shot", v)
 
+    fun showOverlayOnShot(): Boolean = !hideBubbleOnShot()
+    fun setShowOverlayOnShot(v: Boolean) = setHideBubbleOnShot(!v)
+
+    fun showOverlayOnRecord(): Boolean = bool("show_overlay_on_record", true)
+    fun setShowOverlayOnRecord(v: Boolean) = setBool("show_overlay_on_record", v)
+
     // ---- network line on the Info page ----
     fun netInfoEnabled(): Boolean = bool("net_info", true)
     fun setNetInfoEnabled(v: Boolean) = setBool("net_info", v)

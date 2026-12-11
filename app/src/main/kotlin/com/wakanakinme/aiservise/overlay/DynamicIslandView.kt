@@ -569,7 +569,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(30f) else dp(22f)
+                    width = if (recording && showRecDot) dp(34f) else dp(22f)
                 }
                 if (media.art != null) {
                     compactArt.setImageBitmap(media.art)
@@ -587,7 +587,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(10f) else 0
+                    width = if (recording && showRecDot) dp(18f) else 0
                 }
                 compactArt.visibility = GONE
                 compactTitle.text = if (battPct >= 0) "⚡ Mengisi $battPct%" else "⚡ Mengisi daya"
@@ -602,7 +602,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(10f) else 0
+                    width = if (recording && showRecDot) dp(18f) else 0
                 }
                 compactArt.visibility = GONE
                 compactTitle.text = String.format(Locale.US, "⏳ %02d:%02d", rem / 60, rem % 60)
@@ -667,7 +667,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(10f) else 0
+                    width = if (recording && showRecDot) dp(18f) else 0
                 }
                 compactArt.visibility = GONE
                 compactTitle.text = ""
@@ -748,7 +748,12 @@ class DynamicIslandView(
         if (w <= 0f || h <= 0f) return
         val d = resources.displayMetrics.density
         if (mode != MODE_EXPANDED && mode != MODE_NOTIF && recording && showRecDot) {
-            val dotX = w - dp(10.5f).toFloat()
+            val noRightBadge = mode == MODE_RECORDING && !(showFps && fpsState.ok())
+            val dotX = if (noRightBadge) {
+                (w * 0.64f).coerceAtLeast(w - dp(25f).toFloat())
+            } else {
+                w - dp(16.5f).toFloat()
+            }
             val dotY = h / 2f
             val r = dp(2.0f).toFloat()
             dotPaint.color = 0xFFFFCC00.toInt()
@@ -758,7 +763,7 @@ class DynamicIslandView(
             val bars = 4
             val barW = max(1.6f * d, dp(2f).toFloat())
             val gap = dp(2f).toFloat()
-            val rightAnchor = w - (if (recording && showRecDot) dp(19f) else dp(10f)).toFloat()
+            val rightAnchor = w - (if (recording && showRecDot) dp(24f) else dp(10f)).toFloat()
             val totalW = bars * barW + (bars - 1) * gap
             if (rightAnchor > totalW + dp(40f)) {
                 val t = SystemClock.uptimeMillis() / 160.0
