@@ -14,24 +14,25 @@ import com.wakanakinme.aiservise.ui.overlay.PillSwitch
 import com.wakanakinme.aiservise.ui.overlay.Ui
 
 /**
- * StandBy OLED dock tile for the floating Aksi menu (fills the 12th slot cleanly).
+ * StandBy OLED dock strip on the Layar page so the Aksi accessibility grid stays strictly 3x3.
  */
 class StandByFeature : FeatureAdapter() {
     override fun id(): String = "standby"
     override fun title(): String = "Mode StandBy OLED"
     override fun description(): String =
         "Jam meja layar penuh hitam pekat bergaya iPhone Pro Max dengan info daya baterai, suhu, dan mode merah malam."
-    override fun menuPage(): Int = PAGE_ACTIONS
-    override fun menuOrder(): Int = 34
+    override fun menuPage(): Int = PAGE_SCREEN
+    override fun menuOrder(): Int = 45
 
     override fun status(c: Context) = Status.ok("Siap dibuka")
 
-    override fun menuTiles(host: MenuHost): List<MenuKit.Tile> = listOf(
-        MenuKit.Tile(Icons.CLOCK, "StandBy", 34) {
+    override fun menuRows(host: MenuHost): View {
+        val c = host.context()
+        return MenuKit.strip(c, "Mode StandBy OLED", "Buka") {
             host.close()
-            ProFeaturesEngine.launchStandBy(host.context())
-        },
-    )
+            ProFeaturesEngine.launchStandBy(c)
+        }
+    }
 }
 
 /**

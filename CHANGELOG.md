@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## 1.7.1 - 2026-12-11
+Pemulihan tata letak tombol aksesibilitas 3x3 pada menu bola melayang.
+- Halaman Aksi di menu bola kembali persis 3x3 (Tangkapan, Daya, Senter / Notifikasi, Panel cepat, Kunci / Kembali, Beranda, Terbaru) dengan ukuran tombol besar seperti semula.
+- Pintasan Mode StandBy OLED dipindahkan ke halaman Layar pada menu bola, sekaligus tetap tersedia di Dynamic Island dan tab Fitur.
+
 ## 1.7.0 - 2026-12-11
 Penambahan 11 fitur berguna ala iPhone 17 / 18 Pro Max yang terintegrasi dengan sensor, overlay, audio, dan Dynamic Island.
 - Action Button Kustom & Goyangkan HP (Shake Action): pilih 1 dari 10 aksi cepat dan picu dari Dynamic Island atau dengan menggoyangkan ponsel.
