@@ -8,7 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import androidx.core.widget.NestedScrollView
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.features.Feature
@@ -24,7 +24,7 @@ import com.wakanakinme.aiservise.ui.overlay.Ui
  * plus two shortcut buttons (open the app, hide the ball).
  */
 object OverlayMenu {
-    const val TAB_DP = 52
+    const val TAB_DP = 48
     private const val PAGES = 4
 
     class Handle(
@@ -47,7 +47,7 @@ object OverlayMenu {
     fun build(host: MenuHost, contentPx: Int): Handle {
         val c = host.context()
         val card = Kit.vbox(c).apply {
-            background = Ui.box(c, 0xF2111214.toInt(), 22f, Ui.LINE_HI, 1f)
+            background = Ui.glassBox(c, 0xEC161920.toInt(), 0xEA080A0E.toInt(), 26f, Ui.LINE_HI, 1.1f)
         }
 
         val sorted = FeatureRegistry.all().sortedBy { it.menuOrder() }
@@ -171,7 +171,7 @@ object OverlayMenu {
         val c = host.context()
         val actions = page == Feature.PAGE_ACTIONS
         val col = Kit.vbox(c)
-        val pad = Ui.dp(c, if (actions) 10f else 12f)
+        val pad = Ui.dp(c, 10f)
         col.setPadding(pad, pad, pad, pad)
         val pending = ArrayList<MenuKit.Tile>()
         var any = false
@@ -199,9 +199,7 @@ object OverlayMenu {
             col.addView(Kit.body(c, "Tidak ada fitur aktif di halaman ini. Nyalakan di tab Fitur pada aplikasi."))
         }
         if (actions) return col
-        return ScrollView(c).apply {
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
+        return StableScrollView(c).apply {
             addView(
                 col,
                 FrameLayout.LayoutParams(
@@ -209,6 +207,89 @@ object OverlayMenu {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
+        }
+    }
+
+    private class StableScrollView(c: Context) : NestedScrollView(c) {
+        init {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isNestedScrollingEnabled = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+
+        override fun requestChildFocus(child: View?, focused: View?) {
+            // Prevent live text updates or clicks inside InfoPanelView from jumping scrollY.
+        }
+
+        override fun onRequestFocusInDescendants(
+            direction: Int,
+            previouslyFocusedRect: android.graphics.Rect?
+        ): Boolean = false
+
+        override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect?): Int = 0
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val savedY = scrollY
+            super.onLayout(changed, l, t, r, b)
+            val child = getChildAt(0) ?: return
+            val maxScroll = kotlin.math.max(0, child.height - (height - paddingTop - paddingBottom))
+            val targetY = savedY.coerceIn(0, maxScroll)
+            if (scrollY != targetY) {
+                scrollTo(0, targetY)
+            }
+        }
+
+        override fun overScrollBy(
+            deltaX: Int,
+            deltaY: Int,
+            scrollX: Int,
+            scrollY: Int,
+            scrollRangeX: Int,
+            scrollRangeY: Int,
+            maxOverScrollX: Int,
+            maxOverScrollY: Int,
+            isTouchEvent: Boolean
+        ): Boolean = super.overScrollBy(
+            deltaX,
+            deltaY,
+            scrollX,
+            scrollY,
+            scrollRangeX,
+            scrollRangeY,
+            0,
+            0,
+            isTouchEvent
+        )
+
+        override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
+            val child = getChildAt(0)
+            val maxScroll = if (child != null) {
+                kotlin.math.max(0, child.height - (height - paddingTop - paddingBottom))
+            } else {
+                0
+            }
+            super.scrollTo(0, scrollY.coerceIn(0, maxScroll))
+        }
+
+        override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                ev.actionMasked == android.view.MotionEvent.ACTION_MOVE
+            ) {
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
+
+        override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                ev.actionMasked == android.view.MotionEvent.ACTION_MOVE
+            ) {
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            return super.onTouchEvent(ev)
         }
     }
 }

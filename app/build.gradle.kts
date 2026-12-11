@@ -9,11 +9,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.wakanakinme.kxmpzq"
+        applicationId = "com.WakanaKinme.Khimdev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10502
-        versionName = "1.5.2"
+        versionCode = 10600
+        versionName = "1.6.0"
     }
 
     signingConfigs {

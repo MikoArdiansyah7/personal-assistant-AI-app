@@ -5,10 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
+import android.text.TextUtils
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -32,23 +31,32 @@ import kotlin.math.roundToInt
 class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
     private class Card(c: Context, title: String) {
         val view: LinearLayout = Kit.vbox(c).apply {
-            background = Ui.box(c, Ui.PANEL_HI, 14f, Ui.LINE, 1f)
-            setPadding(Ui.dp(c, 10f), Ui.dp(c, 8f), Ui.dp(c, 10f), Ui.dp(c, 8f))
-            addView(Ui.text(c, title, 10.5f, Ui.MIST, Ui.MEDIUM))
+            background = Ui.glassBox(c, 0x26FFFFFF, 0x10FFFFFF, 16f, Ui.LINE, 1f)
+            setPadding(Ui.dp(c, 9f), Ui.dp(c, 6f), Ui.dp(c, 9f), Ui.dp(c, 6f))
+            addView(
+                Ui.text(c, title, 10f, Ui.MIST, Ui.MEDIUM).apply {
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            )
         }
-        val value: TextView = Ui.text(c, "–", 19f, Ui.WHITE, Ui.LIGHT).apply {
-            setPadding(0, Ui.dp(c, 3f), 0, Ui.dp(c, 4f))
+        val value: TextView = Ui.text(c, "–", 17.5f, Ui.WHITE, Ui.LIGHT).apply {
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 3f))
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
         }
         val meter: MeterView = MeterView(c)
-        val sub: TextView = Ui.text(c, "", 10.5f, Ui.MIST, Ui.REGULAR).apply {
-            setPadding(0, Ui.dp(c, 4f), 0, 0)
+        val sub: TextView = Ui.text(c, "", 10f, Ui.MIST, Ui.REGULAR).apply {
+            setPadding(0, Ui.dp(c, 3f), 0, 0)
             isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
         }
 
         init {
-            view.addView(value)
-            view.addView(meter)
-            view.addView(sub)
+            view.addView(value, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            view.addView(meter, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 3f)))
+            view.addView(sub, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -82,27 +90,28 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
 
     private val netListener = NetMonitor.Listener { r ->
         val bits = prefs.netUnit() == 1
-        pingValue.text = NetMath.formatPing(r.pingMs)
+        setTextIfChanged(pingValue, NetMath.formatPing(r.pingMs))
         pingValue.setTextColor(if (r.pingMs >= 200) Ui.WARN else Ui.WHITE)
-        pingLabel.text = if (r.pingMs < 0 && r.note.isNotEmpty()) {
+        val nextLabel = if (r.pingMs < 0 && r.note.isNotEmpty()) {
             "PING · ${r.note.uppercase(Locale.ROOT)}"
         } else {
             "PING"
         }
-        downValue.text = NetMath.formatRate(r.rxBps, bits)
-        upValue.text = NetMath.formatRate(r.txBps, bits)
+        setTextIfChanged(pingLabel, nextLabel)
+        setTextIfChanged(downValue, NetMath.formatRate(r.rxBps, bits))
+        setTextIfChanged(upValue, NetMath.formatRate(r.txBps, bits))
     }
 
     init {
         orientation = VERTICAL
         addView(row(ram, cpu))
         val r2 = row(power, temp)
-        (r2.layoutParams as LayoutParams).topMargin = Ui.dp(ctx, 8f)
+        (r2.layoutParams as LayoutParams).topMargin = Ui.dp(ctx, 6f)
         addView(r2)
 
         netRow = LinearLayout(ctx).apply {
             orientation = HORIZONTAL
-            background = Ui.box(ctx, Ui.PANEL_HI, 14f, Ui.LINE, 1f)
+            background = Ui.glassBox(ctx, 0x24FFFFFF, 0x0EFFFFFF, 14f, Ui.LINE, 1f)
         }
         pingValue = netCell("PING", pingLabel, divider = false)
         downValue = netCell("UNDUH \u2193", TextView(ctx), divider = true)
@@ -110,18 +119,21 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
         addView(
             netRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(ctx, 8f)
+                topMargin = Ui.dp(ctx, 6f)
             }
         )
         netRow.visibility = if (prefs.netInfoEnabled()) VISIBLE else GONE
 
         cleanBtn = Kit.button(ctx, "Bersihkan RAM", true) { clean() }.apply {
-            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 9f), Ui.dp(ctx, 8f), Ui.dp(ctx, 9f))
+            textSize = 12.5f
+            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 7f), Ui.dp(ctx, 8f), Ui.dp(ctx, 7f))
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
         }
         addView(
             cleanBtn,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = Ui.dp(ctx, 8f)
+                topMargin = Ui.dp(ctx, 6f)
             }
         )
         refreshFast()
@@ -129,22 +141,22 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
 
     private fun netCell(label: String, labelView: TextView, divider: Boolean): TextView {
         val cell = Kit.vbox(ctx).apply {
-            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 6f), Ui.dp(ctx, 8f), Ui.dp(ctx, 6f))
+            setPadding(Ui.dp(ctx, 7f), Ui.dp(ctx, 5f), Ui.dp(ctx, 7f), Ui.dp(ctx, 5f))
         }
         labelView.text = label
-        labelView.textSize = 9.5f
+        labelView.textSize = 9f
         labelView.setTextColor(Ui.MIST)
         labelView.typeface = Ui.MEDIUM
+        labelView.includeFontPadding = false
         labelView.isSingleLine = true
-        cell.addView(labelView)
-        val v = Ui.text(ctx, "\u2013", 13f, Ui.WHITE, Ui.MEDIUM).apply {
+        labelView.ellipsize = TextUtils.TruncateAt.END
+        cell.addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val v = Ui.text(ctx, "\u2013", 12f, Ui.WHITE, Ui.MEDIUM).apply {
             isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(0, Ui.dp(ctx, 2f), 0, 0)
-            if (Build.VERSION.SDK_INT >= 26) {
-                setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP)
-            }
         }
-        cell.addView(v)
+        cell.addView(v, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (divider) {
             val line = View(ctx).apply { setBackgroundColor(Ui.LINE) }
             netRow.addView(line, LayoutParams(Ui.dp(ctx, 1f), LayoutParams.MATCH_PARENT))
@@ -158,9 +170,15 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
         addView(a.view, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(
             b.view,
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = Ui.dp(ctx, 8f) }
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = Ui.dp(ctx, 6f) }
         )
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun setTextIfChanged(tv: TextView, next: CharSequence) {
+        if (!TextUtils.equals(tv.text, next)) {
+            tv.text = next
+        }
     }
 
     private fun updateVisibility() {
@@ -172,13 +190,15 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
         polling = true
         lastCpu = null
         h.post(pollTask)
-        if (prefs.netInfoEnabled()) {
-            netRow.visibility = VISIBLE
+        val wantNet = prefs.netInfoEnabled()
+        val nextVis = if (wantNet) VISIBLE else GONE
+        if (netRow.visibility != nextVis) {
+            netRow.visibility = nextVis
+        }
+        if (wantNet) {
             if (net == null) {
                 net = NetMonitor(ctx, prefs, netListener).also { it.start() }
             }
-        } else {
-            netRow.visibility = GONE
         }
     }
 
@@ -218,11 +238,11 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
             val total = mi.totalMem
             val used = total - mi.availMem
             val pct = if (total > 0) (used * 100.0 / total).roundToInt() else 0
-            ram.value.text = "$pct%"
-            ram.sub.text = "${gb(used)} / ${gb(total)} GB"
+            setTextIfChanged(ram.value, "$pct%")
+            setTextIfChanged(ram.sub, "${gb(used)} / ${gb(total)} GB")
             ram.meter.set(pct / 100f, if (pct >= 90) Ui.WARN else Ui.WHITE)
         } catch (_: Throwable) {
-            ram.value.text = "–"
+            setTextIfChanged(ram.value, "–")
         }
         try {
             val b = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
@@ -235,15 +255,15 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
             val pct = if (level >= 0 && scale > 0) (level * 100f / scale).roundToInt() else -1
             if (tenth != Int.MIN_VALUE) {
                 val tc = tenth / 10f
-                temp.value.text = String.format(Locale.US, "%.1f °C", tc)
-                temp.sub.text = if (pct >= 0) "baterai $pct%" else "baterai"
+                setTextIfChanged(temp.value, String.format(Locale.US, "%.1f °C", tc))
+                setTextIfChanged(temp.sub, if (pct >= 0) "baterai $pct%" else "baterai")
                 temp.meter.set((tc - 20f) / 30f, if (tc >= prefs.tempLimit()) Ui.WARN else Ui.WHITE)
             }
             val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             val raw = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
             if (raw == Long.MIN_VALUE || mv <= 0) {
-                power.value.text = "–"
-                power.sub.text = "tidak tersedia"
+                setTextIfChanged(power.value, "–")
+                setTextIfChanged(power.sub, "tidak tersedia")
                 power.meter.set(0f, Ui.WHITE)
                 return
             }
@@ -254,26 +274,29 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
                 r.watts < -0.05 -> "−"
                 else -> ""
             }
-            power.value.text = sign + String.format(Locale.US, "%.1f W", abs(r.watts))
+            setTextIfChanged(power.value, sign + String.format(Locale.US, "%.1f W", abs(r.watts)))
             val state = when (status) {
                 PowerMath.STATUS_CHARGING -> "mengisi"
                 PowerMath.STATUS_FULL -> "penuh"
                 else -> "dipakai"
             }
-            power.sub.text = "$state · ${(r.amps * 1000).roundToInt()} mA · ${
-                String.format(Locale.US, "%.2f", mv / 1000f)
-            } V"
+            setTextIfChanged(
+                power.sub,
+                "$state · ${(r.amps * 1000).roundToInt()} mA · ${
+                    String.format(Locale.US, "%.2f", mv / 1000f)
+                } V"
+            )
             power.meter.set((abs(r.watts) / 20.0).toFloat(), Ui.WHITE)
         } catch (_: Throwable) {
-            power.value.text = "–"
+            setTextIfChanged(power.value, "–")
         }
     }
 
     private fun requestCpu() {
         if (cpuBusy) return
-        if (ShizukuManager.state(ctx) != ShizukuManager.READY) {
-            cpu.value.text = "–"
-            cpu.sub.text = "Butuh Shizuku"
+        if (!ShizukuManager.hasShellAccess(ctx)) {
+            setTextIfChanged(cpu.value, "–")
+            setTextIfChanged(cpu.sub, "Butuh Shizuku / Root")
             cpu.meter.set(0f, Ui.WHITE)
             return
         }
@@ -285,19 +308,19 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
                 cpuBusy = false
                 if (!polling) return@post
                 if (cur == null) {
-                    cpu.value.text = "–"
-                    cpu.sub.text = "tidak terbaca"
+                    setTextIfChanged(cpu.value, "–")
+                    setTextIfChanged(cpu.sub, "tidak terbaca")
                     return@post
                 }
                 val u = CpuMath.usage(lastCpu, cur)
                 lastCpu = cur
                 if (u < 0) {
-                    cpu.value.text = "…"
-                    cpu.sub.text = "mengukur"
+                    setTextIfChanged(cpu.value, "…")
+                    setTextIfChanged(cpu.sub, "mengukur")
                     return@post
                 }
-                cpu.value.text = "$u%"
-                cpu.sub.text = "semua inti"
+                setTextIfChanged(cpu.value, "$u%")
+                setTextIfChanged(cpu.sub, "semua inti")
                 cpu.meter.set(u / 100f, if (u >= 90) Ui.WARN else Ui.WHITE)
             }
         }, "wk-cpu").start()
@@ -315,7 +338,7 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
                 val mb = r.freedBytes / 1048576
                 if (r.limited) {
                     host.toast(
-                        "Android 14 ke atas tidak mengizinkan aplikasi menutup aplikasi lain. Aktifkan Shizuku agar tombol ini bekerja."
+                        "Android 14 ke atas membatasi penutupan aplikasi latar. Aktifkan Shizuku atau Root agar tombol ini bekerja."
                     )
                 } else {
                     host.toast(

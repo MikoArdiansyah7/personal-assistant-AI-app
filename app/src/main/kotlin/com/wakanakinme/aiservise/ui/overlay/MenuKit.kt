@@ -35,9 +35,9 @@ object MenuKit {
             val c = v.context
             val on = toggle && active
             v.background = if (on) {
-                Ui.press(c, Ui.WHITE, 0xFFD9DCE0.toInt(), 16f, 0, 0f)
+                Ui.press(c, 0xFFF3F5F8.toInt(), 0xFFD9DCE0.toInt(), 18f, 0, 0f)
             } else {
-                Ui.press(c, Ui.PANEL_HI, 0xFF2D2E34.toInt(), 16f, Ui.LINE, 1f)
+                Ui.glassPress(c, 0x26FFFFFF, 0x10FFFFFF, 0x3DFFFFFF, 18f, Ui.LINE, 1f)
             }
             iconView?.setColor(if (on) Ui.BLACK else Ui.WHITE)
             labelView?.setTextColor(if (on) Ui.BLACK else Ui.SILVER)

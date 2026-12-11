@@ -37,6 +37,7 @@ object FrameMonitor {
 
     private fun start(app: Context) {
         ShizukuManager.init()
+        ShizukuManager.probeRootAsync(app)
         val flag = AtomicBoolean(true)
         alive = flag
         Thread({ loop(app, flag) }, "wk-fps").apply {
@@ -53,8 +54,10 @@ object FrameMonitor {
         val prefs = Prefs.get(ctx)
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val latency = LatencyDetector()
+        val timeStats = TimeStatsDetector()
         val flip = FlipCountDetector()
-        val dets = arrayOf<FpsDetector>(latency, flip)
+        val gfx = GfxInfoDetector()
+        val dets = arrayOf<FpsDetector>(latency, timeStats, flip, gfx)
         var ema = -1f
         var lastSource = ""
         var pkg = ""
@@ -74,8 +77,9 @@ object FrameMonitor {
                     resetAll(dets)
                     ema = -1f
                 } else {
+                    val hasAccess = ShizukuManager.hasShellAccess(ctx)
                     val st = ShizukuManager.state(ctx)
-                    if (st != ShizukuManager.READY) {
+                    if (!hasAccess) {
                         FpsRepository.post(
                             FpsState.of(FpsState.NO_SHIZUKU, 0f, "", ShizukuManager.describe(ctx, st))
                         )
@@ -113,9 +117,11 @@ object FrameMonitor {
                             FpsRepository.post(FpsState.of(FpsState.WARMING, 0f, "", ""))
                         } else {
                             ema = -1f
-                            FpsRepository.post(
-                                FpsState.of(FpsState.UNAVAILABLE, 0f, "", "${latency.detail()}; ${flip.detail()}")
-                            )
+                            val details = dets.mapNotNull {
+                                val d = it.detail()
+                                if (d.isEmpty()) null else d
+                            }.joinToString("; ")
+                            FpsRepository.post(FpsState.of(FpsState.UNAVAILABLE, 0f, "", details))
                         }
                     }
                 }

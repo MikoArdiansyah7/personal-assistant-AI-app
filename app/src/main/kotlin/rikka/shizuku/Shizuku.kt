@@ -62,6 +62,7 @@ object Shizuku {
 
         override fun dispatchRequestPermissionResult(requestCode: Int, data: Bundle) {
             val allowed = data.getBoolean(ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED, false)
+            if (allowed) permissionGranted = true
             scheduleRequestPermissionResultListener(
                 requestCode,
                 if (allowed) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
@@ -130,7 +131,12 @@ object Shizuku {
             service = null
             serverUid = -1
             serverApiVersion = -1
+            serverPatchVersion = -1
             serverContext = null
+            permissionGranted = false
+            shouldShowRequestPermissionRationaleFlag = false
+            preV11 = false
+            binderReady = false
             scheduleBinderDeadListeners()
         } else {
             binder?.unlinkToDeath(DEATH_RECIPIENT, 0)

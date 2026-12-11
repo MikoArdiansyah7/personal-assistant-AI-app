@@ -20,9 +20,10 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.FrameMonitor
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 
-/** Foreground service that keeps the floating ball alive. */
+/** Foreground service that keeps the floating ball and/or Dynamic Island alive. */
 class OverlayService : Service() {
     private var controller: OverlayController? = null
+    private var islandController: DynamicIslandController? = null
     private var fpsHeld = false
     private var hidden = false
 
@@ -33,6 +34,7 @@ class OverlayService : Service() {
         instance = this
         running = true
         ShizukuManager.init()
+        ShizukuManager.probeRootAsync(this)
         createChannel()
         if (Build.VERSION.SDK_INT >= 34) {
             ApiCompat.startForeground(
@@ -48,8 +50,10 @@ class OverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        val prefs = Prefs.get(this)
         if (ACTION_STOP == action) {
-            Prefs.get(this).setOverlayEnabled(false)
+            prefs.setOverlayEnabled(false)
+            prefs.setIslandEnabled(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -58,13 +62,49 @@ class OverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (controller == null) {
-            controller = OverlayController(this).also { it.show() }
+        syncModules()
+        if (controller == null && islandController == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (ACTION_TOGGLE_HIDE == action && controller != null) {
+            setHidden(!hidden)
+        }
+        updateNotification()
+        return START_STICKY
+    }
+
+    private fun syncModules() {
+        val prefs = Prefs.get(this)
+        val wantBubble = prefs.overlayEnabled()
+        val wantIsland = prefs.islandEnabled()
+
+        if (wantBubble && controller == null) {
+            controller = OverlayController(this).also {
+                if (hidden) it.setHidden(true)
+                it.show()
+            }
+        } else if (!wantBubble && controller != null) {
+            controller?.destroy()
+            controller = null
+            hidden = false
+        }
+
+        if (wantIsland && islandController == null) {
+            islandController = DynamicIslandController(this).also { it.show() }
+        } else if (!wantIsland && islandController != null) {
+            islandController?.destroy()
+            islandController = null
+        }
+
+        val needFps = controller != null || islandController != null
+        if (needFps && !fpsHeld) {
             FrameMonitor.acquire(this)
             fpsHeld = true
+        } else if (!needFps && fpsHeld) {
+            FrameMonitor.release()
+            fpsHeld = false
         }
-        if (ACTION_TOGGLE_HIDE == action) setHidden(!hidden)
-        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -72,6 +112,8 @@ class OverlayService : Service() {
         instance = null
         controller?.destroy()
         controller = null
+        islandController?.destroy()
+        islandController = null
         if (fpsHeld) FrameMonitor.release()
         fpsHeld = false
         super.onDestroy()
@@ -80,6 +122,10 @@ class OverlayService : Service() {
     private fun setHidden(h: Boolean) {
         hidden = h
         controller?.setHidden(h)
+        updateNotification()
+    }
+
+    private fun updateNotification() {
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.notify(NOTIF_ID, buildNotification())
@@ -92,11 +138,11 @@ class OverlayService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val ch = NotificationChannel(
             CHANNEL,
-            "Overlay Wakana Kinme",
+            "Overlay & Dynamic Island",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             setShowBadge(false)
-            description = "Menjaga bola melayang tetap aktif"
+            description = "Menjaga bola melayang dan Dynamic Island tetap aktif"
         }
         nm.createNotificationChannel(ch)
     }
@@ -118,25 +164,36 @@ class OverlayService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val prefs = Prefs.get(this)
+        val hasBubble = prefs.overlayEnabled()
+        val hasIsland = prefs.islandEnabled()
+        val statusMsg = when {
+            hasBubble && hasIsland -> if (hidden) "Dynamic Island aktif (bola tersembunyi)" else "Bola melayang & Dynamic Island aktif"
+            hasIsland -> "Dynamic Island aktif"
+            hidden -> "Bola disembunyikan sementara"
+            else -> "Bola melayang aktif"
+        }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
         val icon = Icon.createWithResource(this, R.drawable.ic_stat_w)
         b.setSmallIcon(R.drawable.ic_stat_w)
             .setContentTitle("Wakana Kinme Ai Servise")
-            .setContentText(if (hidden) "Bola disembunyikan sementara" else "Bola melayang aktif")
+            .setContentText(statusMsg)
             .setOngoing(true)
             .setShowWhen(false)
             .setContentIntent(open)
-            .addAction(
+        if (hasBubble) {
+            b.addAction(
                 Notification.Action.Builder(
                     icon,
                     if (hidden) "Tampilkan" else "Sembunyikan",
                     servicePending(ACTION_TOGGLE_HIDE, 1)
                 ).build()
             )
-            .addAction(
-                Notification.Action.Builder(icon, "Hentikan", servicePending(ACTION_STOP, 2)).build()
-            )
+        }
+        b.addAction(
+            Notification.Action.Builder(icon, "Hentikan", servicePending(ACTION_STOP, 2)).build()
+        )
         return b.build()
     }
 
@@ -172,8 +229,30 @@ class OverlayService : Service() {
         }
 
         @JvmStatic
+        fun syncOrStop(c: Context) {
+            val prefs = Prefs.get(c)
+            if (prefs.overlayEnabled() || prefs.islandEnabled()) {
+                if (Perms.canDrawOverlays(c)) {
+                    val inst = instance
+                    if (inst != null) {
+                        inst.syncModules()
+                        inst.updateNotification()
+                    } else {
+                        start(c)
+                    }
+                }
+            } else {
+                stop(c)
+            }
+        }
+
+        @JvmStatic
         fun applyNow() {
-            instance?.controller?.applyPrefs()
+            val inst = instance ?: return
+            inst.syncModules()
+            inst.controller?.applyPrefs()
+            inst.islandController?.applyPrefs()
+            inst.updateNotification()
         }
 
         @JvmStatic

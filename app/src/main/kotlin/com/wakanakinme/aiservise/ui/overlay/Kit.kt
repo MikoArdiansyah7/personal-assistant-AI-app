@@ -22,7 +22,7 @@ object Kit {
 
     @JvmStatic
     fun card(c: Context): LinearLayout = vbox(c).apply {
-        background = Ui.box(c, Ui.PANEL, 18f, Ui.LINE, 1f)
+        background = Ui.glassBox(c, 0xED171A20.toInt(), 0xE60B0C0F.toInt(), 22f, Ui.LINE_HI, 1f)
         val p = Ui.dp(c, 16f)
         setPadding(p, p, p, p)
     }
@@ -58,9 +58,9 @@ object Kit {
             gravity = Gravity.CENTER
             setPadding(Ui.dp(c, 16f), Ui.dp(c, 11f), Ui.dp(c, 16f), Ui.dp(c, 11f))
             background = if (primary) {
-                Ui.press(c, Ui.WHITE, 0xFFD9DCE0.toInt(), 22f, 0, 0f)
+                Ui.press(c, 0xFFF3F5F8.toInt(), 0xFFD9DCE0.toInt(), 22f, 0, 0f)
             } else {
-                Ui.press(c, 0x00000000, Ui.PANEL_HI, 22f, Ui.LINE_HI, 1f)
+                Ui.glassPress(c, 0x26FFFFFF, 0x10FFFFFF, 0x3AFFFFFF, 22f, Ui.LINE_HI, 1f)
             }
             setOnClickListener(l)
         }

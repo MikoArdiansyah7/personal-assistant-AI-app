@@ -1,16 +1,23 @@
 package com.wakanakinme.aiservise.app
 
-import android.graphics.Color
+import android.Manifest
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,10 +25,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -38,26 +50,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.NetMath
+import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.FpsState
+import com.wakanakinme.aiservise.overlay.CutoutDetector
 import com.wakanakinme.aiservise.overlay.FpsBubbleView
 import com.wakanakinme.aiservise.overlay.Gestures
 import com.wakanakinme.aiservise.overlay.OverlayService
@@ -65,10 +87,12 @@ import com.wakanakinme.aiservise.ui.components.ChoiceOption
 import com.wakanakinme.aiservise.ui.components.WakanaButton
 import com.wakanakinme.aiservise.ui.components.WakanaCard
 import com.wakanakinme.aiservise.ui.components.WakanaChoiceDialog
+import com.wakanakinme.aiservise.ui.components.WakanaGlassBackground
 import com.wakanakinme.aiservise.ui.components.WakanaHairline
 import com.wakanakinme.aiservise.ui.components.WakanaSectionTitle
 import com.wakanakinme.aiservise.ui.components.WakanaSegmented
 import com.wakanakinme.aiservise.ui.components.WakanaSliderRow
+import com.wakanakinme.aiservise.ui.components.WakanaStatusRow
 import com.wakanakinme.aiservise.ui.components.WakanaSwitchRow
 import com.wakanakinme.aiservise.ui.components.WakanaValueRow
 import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
@@ -76,12 +100,12 @@ import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
 import kotlinx.coroutines.delay
 
-/** Size, transparency, colour and behaviour of the floating ball and its menu. */
+/** Size, transparency, colour and behaviour of the Dynamic Island and floating ball. */
 class OverlaySettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.BLACK),
-            navigationBarStyle = SystemBarStyle.dark(Color.BLACK),
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         setContent {
@@ -96,9 +120,24 @@ class OverlaySettingsActivity : ComponentActivity() {
 @Composable
 private fun OverlaySettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val prefs = remember { Prefs.get(context) }
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    var islandEnabled by remember { mutableStateOf(prefs.islandEnabled()) }
+    var islandScale by remember { mutableIntStateOf(prefs.islandScale()) }
+    var islandAlign by remember { mutableIntStateOf(prefs.islandAlign()) }
+    var islandOffsetX by remember { mutableIntStateOf(prefs.islandOffsetX()) }
+    var islandOffsetY by remember { mutableIntStateOf(prefs.islandOffsetY()) }
+    var islandShowRecorderDot by remember { mutableStateOf(prefs.islandShowRecorderDot()) }
+    var islandShowMedia by remember { mutableStateOf(prefs.islandShowMedia()) }
+    var islandShowNotif by remember { mutableStateOf(prefs.islandShowNotif()) }
+    var islandShowFps by remember { mutableStateOf(prefs.islandShowFps()) }
+    var detectedCutoutAlign by remember { mutableIntStateOf(prefs.islandCutoutAlign()) }
+    var detectedCutoutRatio by remember { mutableFloatStateOf(prefs.islandCutoutXRatio()) }
+    var notifListenerOk by remember { mutableStateOf(Perms.notificationListenerEnabled(context)) }
+    var pendingIslandEnable by remember { mutableStateOf(false) }
 
     var bubbleSizeDp by remember { mutableIntStateOf(prefs.bubbleSizeDp()) }
     var bubbleOpacity by remember { mutableIntStateOf(prefs.bubbleOpacity()) }
@@ -132,6 +171,10 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var alertTriggerId by remember { mutableIntStateOf(0) }
     var activeGestureDialog by remember { mutableStateOf<Boolean?>(null) } // true = double tap, false = long press
 
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+
     LaunchedEffect(alertTriggerId) {
         if (alertTriggerId > 0) {
             delay(15_000)
@@ -140,11 +183,40 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    DisposableEffect(view) {
+        view.post {
+            CutoutDetector.detectAndSave(view)
+            detectedCutoutAlign = prefs.islandCutoutAlign()
+            detectedCutoutRatio = prefs.islandCutoutXRatio()
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            CutoutDetector.detectAndSave(v)
+            detectedCutoutAlign = prefs.islandCutoutAlign()
+            detectedCutoutRatio = prefs.islandCutoutXRatio()
+            insets
+        }
+        onDispose {
+            ViewCompat.setOnApplyWindowInsetsListener(view, null)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 overlayRunning = OverlayService.running
                 overlayHidden = OverlayService.isHidden()
+                notifListenerOk = Perms.notificationListenerEnabled(context)
+                islandOffsetX = prefs.islandOffsetX()
+                islandOffsetY = prefs.islandOffsetY()
+                if (pendingIslandEnable && Perms.canDrawOverlays(context)) {
+                    pendingIslandEnable = false
+                    islandEnabled = true
+                    prefs.setIslandEnabled(true)
+                    OverlayService.syncOrStop(context)
+                    OverlayService.applyNow()
+                } else {
+                    islandEnabled = prefs.islandEnabled()
+                }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 alertHot = false
                 alertCharge = false
@@ -154,42 +226,44 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.overlay_settings_title),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("overlay_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
+    WakanaGlassBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.overlay_settings_title),
+                            style = MaterialTheme.typography.titleLarge,
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("overlay_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color(0xAA0C0F14),
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    ),
+                )
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter,
+            ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
@@ -198,6 +272,318 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Dynamic Island (iPhone 18 Pro Max Style)
+                val detectedAlignLabel = when (detectedCutoutAlign) {
+                    1 -> "Kiri"
+                    3 -> "Kanan"
+                    else -> "Tengah"
+                }
+                val effectiveAlign = if (islandAlign == 0) detectedCutoutAlign else islandAlign
+                val cameraCenterRatio = when (effectiveAlign) {
+                    1 -> if (islandAlign == 0) detectedCutoutRatio.coerceIn(0.08f, 0.35f) else 0.16f
+                    3 -> if (islandAlign == 0) detectedCutoutRatio.coerceIn(0.65f, 0.92f) else 0.84f
+                    else -> if (islandAlign == 0) detectedCutoutRatio.coerceIn(0.35f, 0.65f) else 0.50f
+                }
+
+                WakanaCard {
+                    WakanaSectionTitle("Dynamic Island (iPhone 18 Pro Max)")
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Live top bezel & punch-hole preview
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF0A0D12), Color(0xFF040508)),
+                                ),
+                            )
+                            .border(1.dp, WakanaPalette.GlassEdgeBottom, RoundedCornerShape(22.dp)),
+                    ) {
+                        val previewW = maxWidth
+                        val pillScale = (islandScale / 100f).coerceIn(0.65f, 1.5f)
+                        val pillW = (112.dp * pillScale).coerceAtMost(previewW - 24.dp)
+                        val pillH = 24.dp
+                        val punchSize = 9.dp
+                        val punchX = (previewW - punchSize) * cameraCenterRatio
+                        val basePillX = (previewW - pillW) * cameraCenterRatio
+                        val scaledOffsetX = (islandOffsetX * 0.42f).dp
+                        val scaledOffsetY = (6f + (islandOffsetY - 6) * 0.28f).coerceIn(2f, 56f).dp
+                        val clampedPillX = (basePillX + scaledOffsetX).coerceIn(8.dp, (previewW - pillW - 8.dp).coerceAtLeast(8.dp))
+
+                        // Detected / chosen front camera punch-hole indicator
+                        Box(
+                            modifier = Modifier
+                                .offset(x = punchX, y = 8.dp)
+                                .size(punchSize)
+                                .clip(CircleShape)
+                                .background(Color(0xFF000000))
+                                .border(1.dp, Color(0x40A0B0C8), CircleShape),
+                        )
+
+                        // Scaled iPhone 18 Pro Max Dynamic Island pill (stretches horizontally, slim OLED height)
+                        Row(
+                            modifier = Modifier
+                                .offset(x = clampedPillX, y = scaledOffsetY)
+                                .size(width = pillW, height = pillH)
+                                .clip(CircleShape)
+                                .background(Color(0xFF000000))
+                                .border(0.75.dp, Color(0x2EFFFFFF), CircleShape)
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            // Subtle IR aperture + sapphire front-camera lens with blue glint
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF07080C))
+                                        .border(0.6.dp, Color(0xFF141822), CircleShape),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF0A0C12))
+                                        .border(0.7.dp, Color(0xFF1A202E), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    colors = listOf(Color(0xFF213C75), Color(0xFF0A1328), Color(0xFF03050A)),
+                                                ),
+                                            ),
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (islandShowFps) {
+                                    Text(
+                                        text = "120",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WakanaPalette.Silver,
+                                    )
+                                }
+                                if (islandShowMedia) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(Modifier.size(width = 2.dp, height = 5.dp).clip(CircleShape).background(Color.White))
+                                        Box(Modifier.size(width = 2.dp, height = 9.dp).clip(CircleShape).background(Color.White))
+                                        Box(Modifier.size(width = 2.dp, height = 4.dp).clip(CircleShape).background(WakanaPalette.Silver))
+                                    }
+                                }
+                                if (islandShowRecorderDot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFFFCC00)),
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Kamera depan terdeteksi: $detectedAlignLabel · Ketuk Island untuk buka hub",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WakanaPalette.Mist,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSwitchRow(
+                        title = "Aktifkan Dynamic Island",
+                        subtitle = "Otomatis mengikuti kamera depan (kiri/tengah/kanan), mendukung Android 8+, animasi spring, media, notifikasi & titik kuning rekam.",
+                        checked = islandEnabled,
+                        onCheckedChange = { checked ->
+                            if (checked && !Perms.canDrawOverlays(context)) {
+                                pendingIslandEnable = true
+                                Toast.makeText(
+                                    context,
+                                    "Izinkan tampilan di atas aplikasi lain agar Dynamic Island dapat muncul.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                                Perms.launch(context, Perms.overlaySettings(context))
+                            } else {
+                                if (checked && Build.VERSION.SDK_INT >= 33 && !Perms.notificationsGranted(context)) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                CutoutDetector.detectAndSave(view)
+                                detectedCutoutAlign = prefs.islandCutoutAlign()
+                                detectedCutoutRatio = prefs.islandCutoutXRatio()
+                                islandEnabled = checked
+                                prefs.setIslandEnabled(checked)
+                                OverlayService.syncOrStop(context)
+                                OverlayService.applyNow()
+                            }
+                        },
+                        switchTestTag = "island_enable_switch",
+                    )
+
+                    WakanaSliderRow(
+                        label = "Ukuran",
+                        value = islandScale,
+                        min = 65,
+                        max = 150,
+                        unit = "%",
+                        onValueChange = {
+                            islandScale = it
+                            prefs.setIslandScale(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "island_scale_slider",
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Posisi kamera / Island (bisa juga digeser langsung di layar)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaSegmented(
+                        options = listOf("Auto", "Kiri", "Tengah", "Kanan"),
+                        selectedIndex = islandAlign.coerceIn(0, 3),
+                        onSelected = { idx ->
+                            islandAlign = idx
+                            prefs.setIslandAlign(idx)
+                            OverlayService.applyNow()
+                        },
+                        testTagPrefix = "island_align",
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaSliderRow(
+                        label = "Geser X",
+                        value = islandOffsetX,
+                        min = -150,
+                        max = 150,
+                        unit = "dp",
+                        onValueChange = {
+                            islandOffsetX = it
+                            prefs.setIslandOffsetX(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "island_offset_x_slider",
+                    )
+                    WakanaSliderRow(
+                        label = "Geser Y",
+                        value = islandOffsetY,
+                        min = -12,
+                        max = 140,
+                        unit = "dp",
+                        onValueChange = {
+                            islandOffsetY = it
+                            prefs.setIslandOffsetY(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "island_offset_y_slider",
+                    )
+
+                    WakanaHairline()
+                    WakanaSwitchRow(
+                        title = "Titik kuning rekam layar",
+                        subtitle = "Tampilkan titik kuning statis di sisi kanan tompel saat merekam (ukuran tompel tetap normal).",
+                        checked = islandShowRecorderDot,
+                        onCheckedChange = {
+                            islandShowRecorderDot = it
+                            prefs.setIslandShowRecorderDot(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "island_rec_dot_switch",
+                    )
+                    WakanaSwitchRow(
+                        title = "Kontrol musik & visualizer",
+                        subtitle = "Gelombang suara & tombol Putar/Jeda/Lanjut langsung dari Island.",
+                        checked = islandShowMedia,
+                        onCheckedChange = {
+                            islandShowMedia = it
+                            prefs.setIslandShowMedia(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "island_media_switch",
+                    )
+                    WakanaSwitchRow(
+                        title = "Banner notifikasi masuk",
+                        subtitle = "Tampilkan pratinjau pesan dan notifikasi di Dynamic Island.",
+                        checked = islandShowNotif,
+                        onCheckedChange = {
+                            islandShowNotif = it
+                            prefs.setIslandShowNotif(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "island_notif_switch",
+                    )
+                    WakanaSwitchRow(
+                        title = "Angka FPS di Island",
+                        subtitle = "Tampilkan FPS real-time di sisi kanan tompel.",
+                        checked = islandShowFps,
+                        onCheckedChange = {
+                            islandShowFps = it
+                            prefs.setIslandShowFps(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "island_fps_switch",
+                    )
+
+                    WakanaHairline()
+                    WakanaStatusRow(
+                        title = "Akses Notifikasi & Media",
+                        subtitle = if (notifListenerOk) {
+                            "Aktif — kontrol musik, judul lagu, dan pop-up notifikasi tersambung."
+                        } else {
+                            "Opsional agar Dynamic Island dapat menampilkan lagu aktif dan notifikasi masuk."
+                        },
+                        ready = notifListenerOk,
+                        fixLabel = if (notifListenerOk) null else "Izinkan",
+                        onFix = if (notifListenerOk) null else {
+                            { Perms.launch(context, Perms.notificationListenerSettings()) }
+                        },
+                        fixTestTag = "island_notif_listener_fix",
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaButton(
+                        text = "Reset posisi & ukuran Island",
+                        primary = false,
+                        onClick = {
+                            islandAlign = 0
+                            islandScale = 100
+                            islandOffsetX = 0
+                            islandOffsetY = 6
+                            prefs.setIslandAlign(0)
+                            prefs.setIslandScale(100)
+                            prefs.setIslandOffsetX(0)
+                            prefs.setIslandOffsetY(6)
+                            OverlayService.applyNow()
+                        },
+                        modifier = Modifier.testTag("island_reset_pos_button"),
+                    )
+                }
+
                 // Live Bubble Preview Card
                 WakanaCard {
                     Box(
@@ -625,6 +1011,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
+        }
         }
     }
 

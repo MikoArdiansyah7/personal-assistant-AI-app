@@ -5,7 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -21,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,11 +36,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -46,18 +51,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -76,15 +82,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -92,30 +102,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.fps.FpsState
+import com.wakanakinme.aiservise.overlay.CutoutDetector
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import com.wakanakinme.aiservise.ui.components.AppPickerDialog
 import com.wakanakinme.aiservise.ui.components.RingGauge
 import com.wakanakinme.aiservise.ui.components.SparklineChart
 import com.wakanakinme.aiservise.ui.components.WakanaButton
 import com.wakanakinme.aiservise.ui.components.WakanaCard
+import com.wakanakinme.aiservise.ui.components.WakanaGlassBackground
 import com.wakanakinme.aiservise.ui.components.WakanaHairline
 import com.wakanakinme.aiservise.ui.components.WakanaInfoRow
 import com.wakanakinme.aiservise.ui.components.WakanaSectionTitle
-import com.wakanakinme.aiservise.ui.components.WakanaSegmented
 import com.wakanakinme.aiservise.ui.components.WakanaStatusRow
 import com.wakanakinme.aiservise.ui.components.WakanaSwitchRow
 import com.wakanakinme.aiservise.ui.components.WakanaTextDialog
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
 
-/** Main Jetpack Compose dashboard with three adaptive tabs: Beranda, Fitur, Profil. */
+/** Main Jetpack Compose dashboard with three adaptive Liquid Glass tabs: Beranda, Fitur, Profil. */
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.BLACK),
-            navigationBarStyle = SystemBarStyle.dark(Color.BLACK),
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         setContent {
@@ -155,13 +166,14 @@ private fun MainScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (!granted) {
-            viewModel.emitToast("Izin notifikasi ditolak; notifikasi kontrol bola melayang tidak ditampilkan.")
+            viewModel.emitToast("Izin notifikasi ditolak; notifikasi kontrol overlay tidak ditampilkan.")
         }
     }
 
@@ -172,6 +184,30 @@ private fun MainScreen(
             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         viewModel.setOverlay(checked)
+    }
+
+    val handleIslandToggle: (Boolean) -> Unit = { checked ->
+        if (checked && Build.VERSION.SDK_INT >= 33 &&
+            Perms.canDrawOverlays(context) && !Perms.notificationsGranted(context)
+        ) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        CutoutDetector.detectAndSave(view)
+        viewModel.setIslandEnabled(checked)
+    }
+
+    DisposableEffect(view) {
+        view.post {
+            CutoutDetector.detectAndSave(view)
+            viewModel.refresh()
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            CutoutDetector.detectAndSave(v)
+            insets
+        }
+        onDispose {
+            ViewCompat.setOnApplyWindowInsetsListener(view, null)
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -196,86 +232,29 @@ private fun MainScreen(
         viewModel.selectTab(0)
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        val wideLayout = maxWidth >= 600.dp
+    WakanaGlassBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val wideLayout = maxWidth >= 600.dp
 
-        if (wideLayout) {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                    ) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        NAV_TABS.forEachIndexed { index, tab ->
-                            val selected = state.selectedTab == index
-                            val label = stringResource(tab.titleRes)
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(index) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = label,
-                                    )
-                                },
-                                label = { Text(label) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = WakanaPalette.Black,
-                                    selectedTextColor = WakanaPalette.White,
-                                    indicatorColor = WakanaPalette.White,
-                                    unselectedIconColor = WakanaPalette.Mist,
-                                    unselectedTextColor = WakanaPalette.Mist,
-                                ),
-                                modifier = Modifier.testTag(tab.testTag),
-                            )
-                        }
-                    }
-                    VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
-                    Box(
+            if (wideLayout) {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                ) { innerPadding ->
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.TopCenter,
+                            .fillMaxSize()
+                            .padding(innerPadding),
                     ) {
-                        TabContent(
-                            state = state,
-                            viewModel = viewModel,
-                            onOverlayToggle = handleOverlayToggle,
-                            onOpenOverlaySettings = onOpenOverlaySettings,
-                            onOpenRecorderSettings = onOpenRecorderSettings,
-                            modifier = Modifier.widthIn(max = 600.dp),
-                        )
-                    }
-                }
-            }
-        } else {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    Column {
-                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.background,
+                        NavigationRail(
+                            containerColor = Color(0x880D1016),
                             contentColor = MaterialTheme.colorScheme.onBackground,
-                            tonalElevation = 0.dp,
                         ) {
+                            Spacer(modifier = Modifier.height(14.dp))
                             NAV_TABS.forEachIndexed { index, tab ->
                                 val selected = state.selectedTab == index
                                 val label = stringResource(tab.titleRes)
-                                NavigationBarItem(
+                                NavigationRailItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(index) },
                                     icon = {
@@ -285,10 +264,10 @@ private fun MainScreen(
                                         )
                                     },
                                     label = { Text(label) },
-                                    colors = NavigationBarItemDefaults.colors(
+                                    colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = WakanaPalette.Black,
                                         selectedTextColor = WakanaPalette.White,
-                                        indicatorColor = WakanaPalette.White,
+                                        indicatorColor = Color(0xFFF3F5F8),
                                         unselectedIconColor = WakanaPalette.Mist,
                                         unselectedTextColor = WakanaPalette.Mist,
                                     ),
@@ -296,23 +275,52 @@ private fun MainScreen(
                                 )
                             }
                         }
+                        VerticalDivider(thickness = 1.dp, color = WakanaPalette.Line)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            TabContent(
+                                state = state,
+                                viewModel = viewModel,
+                                onOverlayToggle = handleOverlayToggle,
+                                onIslandToggle = handleIslandToggle,
+                                onOpenOverlaySettings = onOpenOverlaySettings,
+                                onOpenRecorderSettings = onOpenRecorderSettings,
+                                modifier = Modifier.widthIn(max = 620.dp),
+                            )
+                        }
                     }
-                },
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    TabContent(
-                        state = state,
-                        viewModel = viewModel,
-                        onOverlayToggle = handleOverlayToggle,
-                        onOpenOverlaySettings = onOpenOverlaySettings,
-                        onOpenRecorderSettings = onOpenRecorderSettings,
-                        modifier = Modifier.widthIn(max = 600.dp),
-                    )
+                }
+            } else {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    bottomBar = {
+                        LiquidGlassBottomBar(
+                            selectedTab = state.selectedTab,
+                            onSelect = { viewModel.selectTab(it) },
+                        )
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        TabContent(
+                            state = state,
+                            viewModel = viewModel,
+                            onOverlayToggle = handleOverlayToggle,
+                            onIslandToggle = handleIslandToggle,
+                            onOpenOverlaySettings = onOpenOverlaySettings,
+                            onOpenRecorderSettings = onOpenRecorderSettings,
+                            modifier = Modifier.widthIn(max = 600.dp),
+                        )
+                    }
                 }
             }
         }
@@ -342,10 +350,83 @@ private fun MainScreen(
 }
 
 @Composable
+private fun LiquidGlassBottomBar(
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val pillShape = RoundedCornerShape(30.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .clip(pillShape)
+                .background(Color(0xC80D1016))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x28FFFFFF), Color(0x0AFFFFFF)),
+                    ),
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(WakanaPalette.GlassEdgeTop, WakanaPalette.GlassEdgeBottom),
+                    ),
+                    shape = pillShape,
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NAV_TABS.forEachIndexed { index, tab ->
+                val selected = selectedTab == index
+                val label = stringResource(tab.titleRes)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color.Transparent)
+                        .clickable { onSelect(index) }
+                        .testTag(tab.testTag)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = label,
+                        tint = if (selected) WakanaPalette.Black else WakanaPalette.Silver,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (selected) WakanaPalette.Black else WakanaPalette.Mist,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TabContent(
     state: MainUiState,
     viewModel: MainViewModel,
     onOverlayToggle: (Boolean) -> Unit,
+    onIslandToggle: (Boolean) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenRecorderSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -355,6 +436,7 @@ private fun TabContent(
             state = state,
             viewModel = viewModel,
             onOverlayToggle = onOverlayToggle,
+            onIslandToggle = onIslandToggle,
             onOpenOverlaySettings = onOpenOverlaySettings,
             onOpenRecorderSettings = onOpenRecorderSettings,
             modifier = modifier,
@@ -378,6 +460,7 @@ private fun HomeTab(
     state: MainUiState,
     viewModel: MainViewModel,
     onOverlayToggle: (Boolean) -> Unit,
+    onIslandToggle: (Boolean) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenRecorderSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -389,7 +472,7 @@ private fun HomeTab(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header with logo mark, brand name, and version pill
+        // Liquid Glass Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +480,7 @@ private fun HomeTab(
             Image(
                 painter = painterResource(R.drawable.logo_mark),
                 contentDescription = stringResource(R.string.cd_logo),
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(44.dp),
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -415,27 +498,33 @@ private fun HomeTab(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = WakanaPalette.Black,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0x1EFFFFFF),
+                border = BorderStroke(1.dp, WakanaPalette.GlassEdgeTop),
             ) {
                 Text(
                     text = "v${state.versionName}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    color = WakanaPalette.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }
 
-        // Fixed 16:5 monochrome brand banner
+        // Fixed 16:5 monochrome brand banner with glass rim
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 5f)
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, WakanaPalette.HairBorderBright, RoundedCornerShape(22.dp)),
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xAA0C0F14))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(WakanaPalette.GlassEdgeTop, WakanaPalette.GlassEdgeBottom),
+                    ),
+                    shape = RoundedCornerShape(24.dp),
+                ),
         ) {
             Image(
                 painter = painterResource(R.drawable.banner_default),
@@ -446,14 +535,11 @@ private fun HomeTab(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(70.dp)
+                    .height(74.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                androidx.compose.ui.graphics.Color.Transparent,
-                                androidx.compose.ui.graphics.Color(0xCC000000),
-                            ),
+                            colors = listOf(Color.Transparent, Color(0xD6040507)),
                         ),
                     ),
             )
@@ -467,7 +553,7 @@ private fun HomeTab(
             )
         }
 
-        // Status FPS + Floating Ball toggle
+        // FPS + Floating Ball + Dynamic Island Hero Card
         WakanaCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -504,46 +590,99 @@ private fun HomeTab(
                 }
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+            val homeContext = LocalContext.current
+            val fpsTestUrl = stringResource(R.string.fps_test_url)
+            CreatorLinkRow(
+                icon = Icons.Outlined.Speed,
+                label = "Test FPS (Google Drive)",
+                value = "Ketuk untuk salin link: $fpsTestUrl",
+                testTag = "home_fps_test_link",
+                trailingIcon = Icons.Outlined.ContentCopy,
+                onClick = {
+                    copyTextToClipboard(homeContext, fpsTestUrl, "Link Test FPS") {
+                        viewModel.emitToast(it)
+                    }
+                },
+            )
+
             WakanaHairline()
 
             WakanaSwitchRow(
                 title = "Bola melayang",
-                subtitle = "Tampil di atas aplikasi lain dan bisa digeser",
+                subtitle = "Tampil di atas aplikasi lain, bisa digeser & menu cepat",
                 checked = state.overlayEnabled,
                 onCheckedChange = onOverlayToggle,
                 switchTestTag = "home_overlay_switch",
             )
 
-            if (state.overlayRunning) {
-                Spacer(modifier = Modifier.height(10.dp))
+            if (state.overlayEnabled && state.overlayRunning) {
+                Spacer(modifier = Modifier.height(6.dp))
                 WakanaButton(
-                    text = if (state.overlayHidden) "Tampilkan bola lagi" else "Sembunyikan sementara",
+                    text = if (state.overlayHidden) "Tampilkan bola lagi" else "Sembunyikan bola sementara",
                     primary = false,
                     onClick = { viewModel.toggleOverlayHidden() },
                     modifier = Modifier.testTag("home_hide_overlay_button"),
                 )
             }
+
+            WakanaHairline()
+
+            val cameraPosLabel = when (if (state.islandAlign == 0) state.islandCutoutAlign else state.islandAlign) {
+                1 -> "Kiri"
+                3 -> "Kanan"
+                else -> "Tengah"
+            }
+            val alignPrefix = if (state.islandAlign == 0) "Otomatis ikut kamera ($cameraPosLabel)" else "Manual ($cameraPosLabel)"
+            WakanaSwitchRow(
+                title = "Dynamic Island",
+                subtitle = "Gaya iPhone 18 Pro Max (Android 8+) · $alignPrefix · titik kuning rekam layar",
+                checked = state.islandEnabled,
+                onCheckedChange = onIslandToggle,
+                switchTestTag = "home_island_switch",
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            WakanaButton(
+                text = "Atur Bola & Dynamic Island",
+                primary = false,
+                onClick = onOpenOverlaySettings,
+                modifier = Modifier.testTag("home_overlay_settings_button"),
+            )
         }
 
-        // Shizuku Card
+        // Shizuku & Root (su / ADB Root) Card
         WakanaCard {
-            WakanaSectionTitle("Shizuku")
-            val shizukuHint = when (state.shizukuState) {
-                ShizukuManager.NOT_INSTALLED ->
-                    "Pasang Shizuku untuk mengukur FPS dan CPU. Navigasi, kecerahan, dan volume tetap jalan tanpa Shizuku."
-                ShizukuManager.NOT_RUNNING ->
-                    "Jalankan Shizuku lewat Debugging nirkabel. Setelah HP restart perlu dijalankan lagi."
-                ShizukuManager.OUTDATED ->
-                    "Perbarui aplikasi Shizuku ke versi terbaru."
-                ShizukuManager.NO_PERMISSION ->
-                    "Ketuk Minta izin, lalu pilih Izinkan."
+            WakanaSectionTitle("Shizuku & Root")
+            val shellReady = state.shizukuState == ShizukuManager.READY || state.isRootActive
+            val shizukuHint = when {
+                state.isRootActive ->
+                    "Hak akses uid 0 aktif. FPS, CPU, RAM cleaner Android 14+, dan kontrol sistem penuh berjalan."
+                state.shizukuState == ShizukuManager.READY ->
+                    "FPS dari SurfaceFlinger, CPU dari /proc/stat lewat Shizuku."
+                state.shizukuState == ShizukuManager.NO_PERMISSION ->
+                    "Ketuk Minta izin lalu Izinkan, atau aktifkan Root jika HP sudah di-root."
+                state.suBinaryPresent ->
+                    "Binary su terdeteksi. Aktifkan dukungan Root atau sambungkan Shizuku / ADB Root."
                 else ->
-                    "FPS dari data SurfaceFlinger, CPU dari /proc/stat. Tanpa root."
+                    "Sambungkan Shizuku / Shizuku Next, ADB Root, atau su Root untuk FPS & CPU."
             }
             WakanaStatusRow(
                 title = state.shizukuDescription,
                 subtitle = shizukuHint,
-                ready = state.shizukuState == ShizukuManager.READY,
+                ready = shellReady,
+            )
+            WakanaHairline()
+            WakanaSwitchRow(
+                title = "Dukungan Root (su / ADB Root)",
+                subtitle = if (state.rootAvailable) {
+                    "su aktif (uid 0) · dipakai otomatis saat Shizuku tidak aktif"
+                } else {
+                    "Pakai Magisk / KernelSU / APatch / ADB Root bila tersedia"
+                },
+                checked = state.rootEnabled,
+                onCheckedChange = { viewModel.setRootEnabled(it) },
+                switchTestTag = "home_root_switch",
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -562,7 +701,7 @@ private fun HomeTab(
                 }
                 if (state.shizukuState != ShizukuManager.NOT_INSTALLED) {
                     WakanaButton(
-                        text = "Buka Shizuku",
+                        text = "Shizuku",
                         primary = false,
                         onClick = { viewModel.openShizukuManager() },
                         modifier = Modifier
@@ -570,6 +709,14 @@ private fun HomeTab(
                             .testTag("shizuku_open_button"),
                     )
                 }
+                WakanaButton(
+                    text = "Cek Root",
+                    primary = false,
+                    onClick = { viewModel.recheckRoot() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_recheck_root_button"),
+                )
                 WakanaButton(
                     text = "Panduan",
                     primary = false,
@@ -621,14 +768,6 @@ private fun HomeTab(
             }
         }
 
-        // Overlay Settings Button
-        WakanaButton(
-            text = "Pengaturan overlay",
-            primary = false,
-            onClick = onOpenOverlaySettings,
-            modifier = Modifier.testTag("home_overlay_settings_button"),
-        )
-
         // Active Features Card
         WakanaCard {
             WakanaSectionTitle("Fitur aktif")
@@ -674,6 +813,13 @@ private fun HomeTab(
                 testTag = "perm_accessibility_button",
             )
             PermissionStatusRow(
+                title = "Akses Notifikasi (Dynamic Island)",
+                granted = state.notifAccess,
+                actionLabel = "Izinkan",
+                onAction = { viewModel.openPermissionIntent(Perms.notificationListenerSettings()) },
+                testTag = "perm_notif_access_button",
+            )
+            PermissionStatusRow(
                 title = "Ubah setelan sistem",
                 granted = state.canWriteSettings,
                 actionLabel = "Izinkan",
@@ -697,13 +843,13 @@ private fun HomeTab(
             WakanaHairline()
             WakanaSwitchRow(
                 title = "Nyalakan lagi setelah HP restart",
-                subtitle = "Hanya bila bola sedang aktif",
+                subtitle = "Berlaku bila Bola atau Dynamic Island sedang aktif",
                 checked = state.restoreOnBoot,
                 onCheckedChange = { viewModel.setRestoreOnBoot(it) },
                 switchTestTag = "home_restore_boot_switch",
             )
             Text(
-                text = "Bila bola sering hilang: kunci aplikasi di daftar Terbaru, matikan optimasi baterai, dan izinkan mulai otomatis di info aplikasi.",
+                text = "Bila overlay atau firewall sering dimatikan sistem: kunci aplikasi di Terbaru dan matikan optimasi baterai.",
                 style = MaterialTheme.typography.bodySmall,
                 color = WakanaPalette.Mist,
                 modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
@@ -765,7 +911,7 @@ private fun FeaturesTab(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Fitur yang dimatikan tidak muncul di menu bola melayang. Fitur baru akan muncul di sini otomatis.",
+                    text = "Fitur yang dimatikan tidak muncul di menu bola melayang. Fitur baru muncul di sini otomatis.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -810,7 +956,7 @@ private fun FeaturesTab(
                             2000 -> 2
                             else -> 1
                         }
-                        WakanaSegmented(
+                        com.wakanakinme.aiservise.ui.components.WakanaSegmented(
                             options = listOf("0,5 detik", "1 detik", "2 detik"),
                             selectedIndex = intervalIdx,
                             onSelected = { idx ->
@@ -830,6 +976,19 @@ private fun FeaturesTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = WakanaPalette.Mist,
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val featContext = LocalContext.current
+                        val fpsTestUrl = stringResource(R.string.fps_test_url)
+                        WakanaButton(
+                            text = "Salin link Test FPS (Google Drive)",
+                            primary = false,
+                            onClick = {
+                                copyTextToClipboard(featContext, fpsTestUrl, "Link Test FPS") {
+                                    viewModel.emitToast(it)
+                                }
+                            },
+                            modifier = Modifier.testTag("feature_fps_test_button"),
+                        )
                     }
 
                     "volume" -> {
@@ -843,7 +1002,7 @@ private fun FeaturesTab(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Butuh Shizuku (Android 11). Tanpa Shizuku, peringatan sistem yang muncul harus kamu tekan OK. Volume tinggi terlalu lama bisa merusak pendengaran.",
+                            text = "Butuh Shizuku atau Root (Android 11+). Tanpa keduanya, peringatan sistem yang muncul harus ditekan OK secara manual.",
                             style = MaterialTheme.typography.bodySmall,
                             color = WakanaPalette.Mist,
                         )
@@ -852,7 +1011,7 @@ private fun FeaturesTab(
                     "firewall" -> {
                         WakanaHairline()
                         Text(
-                            text = "Selama firewall menyala, pesan dan notifikasi baru tidak masuk karena semua aplikasi diputus. Matikan firewall untuk menerimanya. Hanya satu VPN yang bisa aktif; firewall menggantikan VPN lain.",
+                            text = "Mode offline ketat aktif saat firewall menyala: seluruh aplikasi sistem, bawaan HP, Google, maupun aplikasi pengguna diputus lewat VPN lokal & DNS blackhole. Internet hanya terbuka untuk aplikasi yang sedang dibuka di layar, dan langsung tertutup lagi saat kembali ke Beranda, Terbaru, atau layar mati.",
                             style = MaterialTheme.typography.bodySmall,
                             color = WakanaPalette.Mist,
                         )
@@ -916,6 +1075,11 @@ private fun ProfileTab(
     viewModel: MainViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val creatorName = stringResource(R.string.creator_name)
+    val creatorEmail = stringResource(R.string.creator_email)
+    val creatorGithub = stringResource(R.string.creator_github)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -923,6 +1087,7 @@ private fun ProfileTab(
             .padding(horizontal = 18.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // App Brand Card Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -932,11 +1097,11 @@ private fun ProfileTab(
                 contentDescription = stringResource(R.string.cd_profile_avatar),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(86.dp)
                     .clip(CircleShape)
-                    .border(1.dp, WakanaPalette.HairBorderBright, CircleShape),
+                    .border(1.5.dp, WakanaPalette.GlassEdgeTop, CircleShape),
             )
-            Spacer(modifier = Modifier.width(18.dp))
+            Spacer(modifier = Modifier.width(16.dp))
             Column {
                 Text(
                     text = stringResource(R.string.brand_title),
@@ -951,6 +1116,82 @@ private fun ProfileTab(
                     color = WakanaPalette.Mist,
                 )
             }
+        }
+
+        // Creator Info & Bug Report Card (Khimdev)
+        WakanaCard {
+            WakanaSectionTitle("Pembuat & Laporan Bug")
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.profile_khimdev),
+                    contentDescription = stringResource(R.string.cd_creator_avatar),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, WakanaPalette.GlassEdgeTop, CircleShape),
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = creatorName,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = WakanaPalette.White,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Developer Wakana Kinme Ai Servise",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                }
+            }
+
+            WakanaHairline()
+
+            // Email link row
+            CreatorLinkRow(
+                icon = Icons.Outlined.Email,
+                label = "Email laporan bug",
+                value = creatorEmail,
+                testTag = "creator_email_row",
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("Email Khimdev", creatorEmail))
+                    val mail = Intent(Intent.ACTION_SENDTO).apply {
+                        data = Uri.parse("mailto:$creatorEmail?subject=${Uri.encode("Laporan Bug Wakana Kinme v${state.versionName}")}")
+                    }
+                    try {
+                        context.startActivity(mail)
+                    } catch (_: Throwable) {
+                        viewModel.emitToast("Email $creatorEmail disalin ke papan klip")
+                    }
+                },
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // GitHub link row
+            CreatorLinkRow(
+                icon = Icons.Outlined.Code,
+                label = "Repositori GitHub",
+                value = creatorGithub,
+                testTag = "creator_github_row",
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(creatorGithub)))
+                    } catch (_: Throwable) {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("GitHub Khimdev", creatorGithub))
+                        viewModel.emitToast("Tautan GitHub disalin")
+                    }
+                },
+            )
         }
 
         WakanaCard {
@@ -988,5 +1229,81 @@ private fun ProfileTab(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun CreatorLinkRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    testTag: String,
+    trailingIcon: ImageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x16FFFFFF))
+            .border(1.dp, WakanaPalette.Line, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = WakanaPalette.White,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = WakanaPalette.Mist,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = WakanaPalette.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = trailingIcon,
+            contentDescription = null,
+            tint = WakanaPalette.Silver,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private fun copyTextToClipboard(
+    context: Context,
+    text: String,
+    clipLabel: String,
+    onToast: (String) -> Unit,
+) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText(clipLabel, text))
+    onToast("$clipLabel disalin ke papan klip")
+}
+
+private fun openExternalUrl(
+    context: Context,
+    url: String,
+    clipLabel: String,
+    onToast: (String) -> Unit,
+) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: Throwable) {
+        copyTextToClipboard(context, url, clipLabel, onToast)
     }
 }

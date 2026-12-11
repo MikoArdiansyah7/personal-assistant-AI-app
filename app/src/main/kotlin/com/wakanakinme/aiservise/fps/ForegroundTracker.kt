@@ -47,9 +47,16 @@ object ForegroundTracker {
     }
 
     @JvmStatic
+    fun clearRaw() {
+        if (rawPkg.isEmpty()) return
+        rawPkg = ""
+        listener?.onForeground("")
+    }
+
+    @JvmStatic
     fun resolveViaShell(): String? {
         val r = ShellCommandRunner.runShell(
-            "dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity'",
+            "dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities 2>/dev/null | grep -iE 'mResumedActivity|topResumedActivity|ResumedActivity'",
             2500
         )
         return if (r.ok()) FpsMath.parseResumedPackage(r.out) else null

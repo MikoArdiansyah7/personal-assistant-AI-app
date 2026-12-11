@@ -17,7 +17,7 @@ class FirewallFeature : Feature() {
     override fun id(): String = "firewall"
     override fun title(): String = "Firewall privasi"
     override fun description(): String =
-        "Memutus internet semua aplikasi (termasuk Google) lewat VPN lokal tanpa root. Hanya aplikasi yang sedang kamu buka yang online, jadi aplikasi lain tidak bisa menampilkan status online. Butuh layanan aksesibilitas untuk tahu aplikasi di depan."
+        "Memutus internet seluruh aplikasi (termasuk sistem, aplikasi bawaan, dan Google) lewat VPN lokal & DNS blackhole tanpa root. Internet hanya terbuka saat aplikasi pengguna aktif dibuka di layar, lalu langsung tertutup kembali saat keluar ke Beranda, Terbaru, atau layar terkunci."
 
     override fun menuPage(): Int = PAGE_SCREEN
     override fun menuOrder(): Int = 32

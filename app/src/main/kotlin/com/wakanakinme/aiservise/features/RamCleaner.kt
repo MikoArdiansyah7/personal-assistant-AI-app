@@ -61,7 +61,7 @@ object RamCleaner {
         val before = availMem(c)
         val keep = protectedPackages(c)
         var n = 0
-        val shizuku = ShizukuManager.state(c) == ShizukuManager.READY
+        val shizuku = ShizukuManager.hasShellAccess(c)
         val oldRules = Build.VERSION.SDK_INT < 34
         try {
             if (!oldRules) throw IllegalStateException("killBackgroundProcesses only reaches this app on Android 14+")

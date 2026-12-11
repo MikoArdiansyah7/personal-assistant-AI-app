@@ -16,10 +16,11 @@ class FpsFeature : Feature() {
 
     override fun status(c: Context): Status {
         val st = ShizukuManager.state(c)
-        if (st == ShizukuManager.READY) {
+        if (ShizukuManager.hasShellAccess(c)) {
+            val via = if (st == ShizukuManager.READY) "Shizuku" else "Root (su)"
             return Status.ok(
-                if (Prefs.get(c).autoFps()) "Shizuku terhubung, mengukur otomatis"
-                else "Shizuku terhubung, Auto FPS dimatikan"
+                if (Prefs.get(c).autoFps()) "$via terhubung, mengukur otomatis"
+                else "$via terhubung, Auto FPS dimatikan"
             )
         }
         if (st == ShizukuManager.NO_PERMISSION) {

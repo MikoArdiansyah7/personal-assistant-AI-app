@@ -10,7 +10,7 @@ class SystemInfoFeature : Feature() {
     override fun id(): String = "sysinfo"
     override fun title(): String = "Info sistem dan RAM"
     override fun description(): String =
-        "Halaman Info di menu bola: pemakaian RAM, CPU (butuh Shizuku), daya dalam Watt (+ saat mengisi, − saat dipakai), suhu baterai, dan tombol Bersihkan RAM. Hanya mengukur saat halaman Info dibuka, jadi tidak membebani HP."
+        "Halaman Info di menu bola: pemakaian RAM, CPU (butuh Shizuku atau Root), daya dalam Watt (+ saat mengisi, − saat dipakai), suhu baterai, dan tombol Bersihkan RAM. Hanya mengukur saat halaman Info dibuka, jadi tidak membebani HP."
 
     override fun menuPage(): Int = PAGE_INFO
     override fun menuOrder(): Int = 10

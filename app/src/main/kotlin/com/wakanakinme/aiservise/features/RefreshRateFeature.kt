@@ -114,20 +114,33 @@ class RefreshRateFeature : Feature() {
         }
 
         internal fun apply(c: Context, hz: Int, maxRate: Int): Boolean {
-            if (!Perms.canWriteSettings(c)) return false
-            return try {
-                if (hz == 0) {
-                    Settings.System.putFloat(c.contentResolver, "min_refresh_rate", 0f)
-                    Settings.System.putFloat(c.contentResolver, "peak_refresh_rate", maxRate.toFloat())
-                } else {
-                    Settings.System.putFloat(c.contentResolver, "min_refresh_rate", hz.toFloat())
-                    Settings.System.putFloat(c.contentResolver, "peak_refresh_rate", hz.toFloat())
+            if (Perms.canWriteSettings(c)) {
+                return try {
+                    if (hz == 0) {
+                        Settings.System.putFloat(c.contentResolver, "min_refresh_rate", 0f)
+                        Settings.System.putFloat(c.contentResolver, "peak_refresh_rate", maxRate.toFloat())
+                    } else {
+                        Settings.System.putFloat(c.contentResolver, "min_refresh_rate", hz.toFloat())
+                        Settings.System.putFloat(c.contentResolver, "peak_refresh_rate", hz.toFloat())
+                    }
+                    true
+                } catch (t: Throwable) {
+                    Dbg.d("hz", "gagal menulis: $t")
+                    false
                 }
-                true
-            } catch (t: Throwable) {
-                Dbg.d("hz", "gagal menulis: $t")
-                false
             }
+            if (com.wakanakinme.aiservise.shizuku.ShizukuManager.hasShellAccess(c)) {
+                val minVal = if (hz == 0) "0" else hz.toString()
+                val peakVal = if (hz == 0) maxRate.toString() else hz.toString()
+                Thread({
+                    com.wakanakinme.aiservise.shizuku.ShellCommandRunner.runShell(
+                        "settings put system min_refresh_rate $minVal && settings put system peak_refresh_rate $peakVal",
+                        2000
+                    )
+                }, "wk-hz-shell").start()
+                return true
+            }
+            return false
         }
     }
 }

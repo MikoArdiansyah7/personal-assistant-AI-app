@@ -56,11 +56,27 @@ object Perms {
     }
 
     @JvmStatic
+    fun notificationListenerEnabled(c: Context): Boolean {
+        val enabled = Settings.Secure.getString(
+            c.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val pkgPrefix = "${c.packageName}/"
+        return enabled.split(':').any {
+            it.startsWith(pkgPrefix, ignoreCase = true)
+        }
+    }
+
+    @JvmStatic
     fun overlaySettings(c: Context): Intent =
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}"))
 
     @JvmStatic
     fun accessibilitySettings(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+
+    @JvmStatic
+    fun notificationListenerSettings(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 
     @JvmStatic
     fun writeSettings(c: Context): Intent =

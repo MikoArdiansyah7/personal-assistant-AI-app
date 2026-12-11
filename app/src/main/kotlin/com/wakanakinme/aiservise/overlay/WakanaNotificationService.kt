@@ -1,0 +1,284 @@
+package com.wakanakinme.aiservise.overlay
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Optional NotificationListenerService powering live notifications & media session controls
+ * inside the Dynamic Island. Everything falls back safely if the user hasn't granted access.
+ */
+class WakanaNotificationService : NotificationListenerService() {
+    private val main = Handler(Looper.getMainLooper())
+    private var msm: MediaSessionManager? = null
+    private var activeCtrl: MediaController? = null
+
+    private val mediaCb = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = publishMedia()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = publishMedia()
+    }
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        bindBestController(list)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+        try {
+            val mgr = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+            msm = mgr
+            val cn = ComponentName(this, WakanaNotificationService::class.java)
+            mgr?.addOnActiveSessionsChangedListener(sessionsListener, cn, main)
+            bindBestController(mgr?.getActiveSessions(cn))
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        unbindController()
+        try {
+            msm?.removeOnActiveSessionsChangedListener(sessionsListener)
+        } catch (_: Throwable) {
+        }
+        msm = null
+        instance = null
+        Bridge.updateMedia(MediaSnapshot.EMPTY)
+        super.onListenerDisconnected()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        if (sbn.packageName == packageName) return
+        val n = sbn.notification ?: return
+        if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val extras = n.extras ?: return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        if (title.isEmpty() && text.isEmpty()) return
+
+        val appName = loadAppLabel(this, sbn.packageName)
+        val iconBmp = loadSmallAppIcon(this, sbn.packageName)
+        Bridge.postNotif(
+            NotifSnapshot(
+                key = sbn.key,
+                pkg = sbn.packageName,
+                appName = appName,
+                title = title.ifEmpty { appName },
+                text = text,
+                timeMs = sbn.postTime,
+                icon = iconBmp,
+                contentIntent = n.contentIntent
+            )
+        )
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn == null) return
+        Bridge.clearIfKey(sbn.key)
+    }
+
+    private fun bindBestController(list: List<MediaController>?) {
+        val chosen = list?.firstOrNull { c ->
+            val st = c.playbackState?.state
+            st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+        } ?: list?.firstOrNull()
+
+        if (chosen?.sessionToken == activeCtrl?.sessionToken) {
+            publishMedia()
+            return
+        }
+        unbindController()
+        activeCtrl = chosen
+        try {
+            chosen?.registerCallback(mediaCb, main)
+        } catch (_: Throwable) {
+        }
+        publishMedia()
+    }
+
+    private fun unbindController() {
+        try {
+            activeCtrl?.unregisterCallback(mediaCb)
+        } catch (_: Throwable) {
+        }
+        activeCtrl = null
+    }
+
+    private fun publishMedia() {
+        val c = activeCtrl
+        if (c == null) {
+            Bridge.updateMedia(MediaSnapshot.EMPTY)
+            return
+        }
+        val meta = c.metadata
+        val pb = c.playbackState
+        val pkg = c.packageName ?: ""
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: loadAppLabel(this, pkg)
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: ""
+        val playing = pb?.state == PlaybackState.STATE_PLAYING ||
+            pb?.state == PlaybackState.STATE_BUFFERING
+        val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: loadSmallAppIcon(this, pkg)
+        Bridge.updateMedia(
+            MediaSnapshot(
+                hasSession = true,
+                pkg = pkg,
+                title = title,
+                artist = artist,
+                isPlaying = playing,
+                art = art
+            )
+        )
+    }
+
+    data class NotifSnapshot(
+        val key: String,
+        val pkg: String,
+        val appName: String,
+        val title: String,
+        val text: String,
+        val timeMs: Long,
+        val icon: Bitmap?,
+        val contentIntent: PendingIntent?,
+    )
+
+    data class MediaSnapshot(
+        val hasSession: Boolean,
+        val pkg: String,
+        val title: String,
+        val artist: String,
+        val isPlaying: Boolean,
+        val art: Bitmap?,
+    ) {
+        companion object {
+            val EMPTY = MediaSnapshot(false, "", "", "", false, null)
+        }
+    }
+
+    object Bridge {
+        interface Listener {
+            fun onNotifPosted(notif: NotifSnapshot?) {}
+            fun onMediaChanged(media: MediaSnapshot) {}
+        }
+
+        private val listeners = CopyOnWriteArrayList<Listener>()
+
+        @Volatile
+        var lastNotif: NotifSnapshot? = null
+            private set
+
+        @Volatile
+        var media: MediaSnapshot = MediaSnapshot.EMPTY
+            private set
+
+        fun addListener(l: Listener) {
+            listeners.addIfAbsent(l)
+        }
+
+        fun removeListener(l: Listener) {
+            listeners.remove(l)
+        }
+
+        internal fun postNotif(n: NotifSnapshot) {
+            lastNotif = n
+            for (l in listeners) l.onNotifPosted(n)
+        }
+
+        internal fun clearIfKey(key: String) {
+            if (lastNotif?.key == key) {
+                lastNotif = null
+                for (l in listeners) l.onNotifPosted(null)
+            }
+        }
+
+        fun dismissNotif() {
+            lastNotif = null
+            for (l in listeners) l.onNotifPosted(null)
+        }
+
+        internal fun updateMedia(m: MediaSnapshot) {
+            media = m
+            for (l in listeners) l.onMediaChanged(m)
+        }
+
+        fun playPause() {
+            val c = instance?.activeCtrl ?: return
+            val tc = c.transportControls ?: return
+            if (media.isPlaying) tc.pause() else tc.play()
+        }
+
+        fun next() {
+            instance?.activeCtrl?.transportControls?.skipToNext()
+        }
+
+        fun prev() {
+            instance?.activeCtrl?.transportControls?.skipToPrevious()
+        }
+
+        fun openMediaApp(ctx: Context): Boolean {
+            val pkg = media.pkg
+            if (pkg.isEmpty()) return false
+            return try {
+                val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: WakanaNotificationService? = null
+
+        private fun loadAppLabel(ctx: Context, pkg: String): String = try {
+            val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
+            ctx.packageManager.getApplicationLabel(ai).toString()
+        } catch (_: Throwable) {
+            pkg
+        }
+
+        private fun loadSmallAppIcon(ctx: Context, pkg: String): Bitmap? = try {
+            val d = ctx.packageManager.getApplicationIcon(pkg)
+            drawableToBitmap(d, 72)
+        } catch (_: Throwable) {
+            null
+        }
+
+        private fun drawableToBitmap(d: Drawable, size: Int): Bitmap {
+            if (d is BitmapDrawable && d.bitmap != null) {
+                return Bitmap.createScaledBitmap(d.bitmap, size, size, true)
+            }
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            d.setBounds(0, 0, size, size)
+            d.draw(canvas)
+            return bmp
+        }
+    }
+}

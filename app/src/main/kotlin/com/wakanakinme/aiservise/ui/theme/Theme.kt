@@ -12,20 +12,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Semantic monochrome palette tokens matching the geometric black/silver/white aesthetic. */
+/** Semantic Liquid Glass monochrome palette tokens. */
 object WakanaPalette {
-    val Black = Color(0xFF000000)
-    val Panel = Color(0xFF111214)
-    val PanelHi = Color(0xFF1B1C20)
-    val Line = Color(0x33FFFFFF)
+    val Black = Color(0xFF040507)
+    val DeepSlate = Color(0xFF0A0D12)
+    val Panel = Color(0xCC12151C)
+    val PanelHi = Color(0xD91D222D)
+    val GlassFillTop = Color(0x28FFFFFF)
+    val GlassFillBottom = Color(0x0DFFFFFF)
+    val GlassEdgeTop = Color(0x66FFFFFF)
+    val GlassEdgeBottom = Color(0x1CFFFFFF)
+    val GlassSheen = Color(0x3DFFFFFF)
+    val GlassPill = Color(0xB8101319)
+    val Line = Color(0x30FFFFFF)
     val LineHi = Color(0x66FFFFFF)
     val White = Color(0xFFFFFFFF)
-    val Silver = Color(0xFFC8CCD2)
-    val Mist = Color(0xFF8D929B)
-    val Dim = Color(0xFF4A4D54)
+    val Silver = Color(0xFFD5DAE2)
+    val Mist = Color(0xFF9AA1AD)
+    val Dim = Color(0xFF545963)
     val Warn = Color(0xFFE6B8B8)
-    val HairBorderBright = Color(0xE6FFFFFF)
-    val TrackDim = Color(0xFF282A2F)
+    val AmberDot = Color(0xFFFFCC00)
+    val HairBorderBright = Color(0xCCFFFFFF)
+    val TrackDim = Color(0x40FFFFFF)
 }
 
 private val WakanaDarkColorScheme = darkColorScheme(
@@ -46,7 +54,7 @@ private val WakanaDarkColorScheme = darkColorScheme(
     surfaceVariant = WakanaPalette.PanelHi,
     onSurfaceVariant = WakanaPalette.Silver,
     surfaceContainerLowest = WakanaPalette.Black,
-    surfaceContainerLow = WakanaPalette.Panel,
+    surfaceContainerLow = WakanaPalette.DeepSlate,
     surfaceContainer = WakanaPalette.Panel,
     surfaceContainerHigh = WakanaPalette.PanelHi,
     surfaceContainerHighest = WakanaPalette.PanelHi,
@@ -108,10 +116,10 @@ private val WakanaTypography = Typography(
 )
 
 private val WakanaShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

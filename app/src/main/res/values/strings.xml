@@ -11,7 +11,12 @@
     <string name="cd_logo">Logo Wakana Kinme</string>
     <string name="cd_banner">Banner Wakana Kinme Ai Servise</string>
     <string name="cd_profile_avatar">Foto profil Wakana Kinme</string>
+    <string name="cd_creator_avatar">Foto profil pembuat Khimdev</string>
     <string name="cd_back">Kembali</string>
     <string name="overlay_settings_title">Pengaturan overlay</string>
     <string name="recorder_settings_title">Perekam layar</string>
+    <string name="creator_name">Khimdev</string>
+    <string name="creator_email">mikonvidia@gmail.com</string>
+    <string name="creator_github">https://github.com/MikoArdiansyah7/WakanaKinmeAiServise</string>
+    <string name="fps_test_url">https://drive.google.com/drive/folders/1kDnryk9Kz-YWy-IFjoKxa7OERtMfWGr5?usp=drive_link</string>
 </resources>

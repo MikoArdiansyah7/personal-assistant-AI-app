@@ -91,20 +91,106 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
+fun WakanaGlassBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(WakanaPalette.Black),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF0B0E14),
+                        Color(0xFF040507),
+                        Color(0xFF080B10),
+                    ),
+                ),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x1EFFFFFF), Color.Transparent),
+                    center = Offset(size.width * 0.16f, size.height * 0.08f),
+                    radius = size.maxDimension * 0.48f,
+                ),
+                radius = size.maxDimension * 0.48f,
+                center = Offset(size.width * 0.16f, size.height * 0.08f),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x14CFD8E6), Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.42f),
+                    radius = size.maxDimension * 0.44f,
+                ),
+                radius = size.maxDimension * 0.44f,
+                center = Offset(size.width * 0.88f, size.height * 0.42f),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x12FFFFFF), Color.Transparent),
+                    center = Offset(size.width * 0.45f, size.height * 0.92f),
+                    radius = size.maxDimension * 0.42f,
+                ),
+                radius = size.maxDimension * 0.42f,
+                center = Offset(size.width * 0.45f, size.height * 0.92f),
+            )
+        }
+        content()
+    }
+}
+
+@Composable
 fun WakanaCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    val shape = MaterialTheme.shapes.large
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0x9E0F1218))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        WakanaPalette.GlassFillTop,
+                        WakanaPalette.GlassFillBottom,
+                    ),
+                ),
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        WakanaPalette.GlassEdgeTop,
+                        WakanaPalette.GlassEdgeBottom,
+                    ),
+                ),
+                shape = shape,
+            ),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .padding(horizontal = 24.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            WakanaPalette.GlassSheen,
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(18.dp),
             content = content,
         )
     }
@@ -113,9 +199,9 @@ fun WakanaCard(
 @Composable
 fun WakanaHairline(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        modifier = modifier.padding(vertical = 8.dp),
+        modifier = modifier.padding(vertical = 10.dp),
         thickness = 1.dp,
-        color = MaterialTheme.colorScheme.outline,
+        color = WakanaPalette.Line,
     )
 }
 
@@ -143,9 +229,10 @@ fun WakanaButton(
             onClick = onClick,
             enabled = enabled,
             shape = shape,
+            border = BorderStroke(1.dp, Color(0x66FFFFFF)),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = Color(0xFFF3F5F8),
+                contentColor = WakanaPalette.Black,
                 disabledContainerColor = WakanaPalette.Dim,
                 disabledContentColor = WakanaPalette.Mist,
             ),
@@ -167,11 +254,19 @@ fun WakanaButton(
             onClick = onClick,
             enabled = enabled,
             shape = shape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(
+                1.dp,
+                Brush.verticalGradient(
+                    colors = listOf(
+                        WakanaPalette.GlassEdgeTop,
+                        WakanaPalette.GlassEdgeBottom,
+                    ),
+                ),
+            ),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                disabledContainerColor = MaterialTheme.colorScheme.surface,
+                containerColor = Color(0x1EFFFFFF),
+                contentColor = WakanaPalette.White,
+                disabledContainerColor = Color(0x0CFFFFFF),
                 disabledContentColor = WakanaPalette.Dim,
             ),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -237,10 +332,10 @@ fun WakanaSwitchRow(
             modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = WakanaPalette.Black,
-                checkedTrackColor = WakanaPalette.White,
-                checkedBorderColor = WakanaPalette.White,
-                uncheckedThumbColor = WakanaPalette.Mist,
-                uncheckedTrackColor = WakanaPalette.PanelHi,
+                checkedTrackColor = Color(0xFFF3F5F8),
+                checkedBorderColor = Color(0x88FFFFFF),
+                uncheckedThumbColor = WakanaPalette.Silver,
+                uncheckedTrackColor = Color(0x22FFFFFF),
                 uncheckedBorderColor = WakanaPalette.LineHi,
             ),
         )
@@ -265,9 +360,9 @@ fun WakanaStatusRow(
     ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(9.dp)
                 .clip(CircleShape)
-                .background(if (ready) WakanaPalette.White else WakanaPalette.Dim)
+                .background(if (ready) WakanaPalette.White else Color(0x33FFFFFF))
                 .border(
                     width = 1.dp,
                     color = if (ready) WakanaPalette.White else WakanaPalette.LineHi,
@@ -294,13 +389,13 @@ fun WakanaStatusRow(
             Spacer(modifier = Modifier.width(8.dp))
             OutlinedButton(
                 onClick = onFix,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, WakanaPalette.GlassEdgeTop),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    containerColor = Color(0x22FFFFFF),
+                    contentColor = WakanaPalette.White,
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = (if (fixTestTag != null) Modifier.testTag(fixTestTag) else Modifier)
                     .heightIn(min = 48.dp),
             ) {
@@ -321,16 +416,27 @@ fun WakanaSegmented(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "seg",
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0x16FFFFFF))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        WakanaPalette.GlassEdgeTop,
+                        WakanaPalette.GlassEdgeBottom,
+                    ),
+                ),
+                shape = shape,
+            ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(3.dp),
+                .padding(4.dp),
         ) {
             options.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
@@ -338,8 +444,8 @@ fun WakanaSegmented(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) WakanaPalette.White else Color.Transparent)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color.Transparent)
                         .selectable(
                             selected = selected,
                             role = Role.RadioButton,
@@ -505,13 +611,16 @@ fun RingGauge(
 
     Box(
         modifier = modifier
-            .size(104.dp)
+            .size(106.dp)
+            .clip(CircleShape)
+            .background(Color(0x12FFFFFF))
+            .border(1.dp, WakanaPalette.GlassEdgeBottom, CircleShape)
             .semantics { contentDescription = cd },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 6.dp.toPx()
-            val inset = strokePx / 2f + 4.dp.toPx()
+            val inset = strokePx / 2f + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
             drawArc(
@@ -594,13 +703,13 @@ fun SparklineChart(
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
-                colors = listOf(Color(0x28FFFFFF), Color.Transparent),
+                colors = listOf(Color(0x36FFFFFF), Color.Transparent),
             ),
         )
         drawPath(
             path = linePath,
             color = WakanaPalette.White,
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
         )
     }
 }
@@ -623,9 +732,9 @@ fun WakanaTextDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 560.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xEB0E1117),
+            border = BorderStroke(1.dp, WakanaPalette.GlassEdgeTop),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
@@ -716,9 +825,9 @@ fun WakanaChoiceDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 540.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xEB0E1117),
+            border = BorderStroke(1.dp, WakanaPalette.GlassEdgeTop),
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
@@ -748,7 +857,7 @@ fun WakanaChoiceDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .clip(MaterialTheme.shapes.small)
+                                .clip(RoundedCornerShape(16.dp))
                                 .then(
                                     if (op.enabled) {
                                         Modifier.clickable {
@@ -760,11 +869,11 @@ fun WakanaChoiceDialog(
                                     },
                                 )
                                 .testTag("choice_option_$index"),
-                            shape = MaterialTheme.shapes.small,
-                            color = if (active) MaterialTheme.colorScheme.surfaceVariant else Color(0x0DFFFFFF),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (active) Color(0x28FFFFFF) else Color(0x10FFFFFF),
                             border = BorderStroke(
                                 1.dp,
-                                if (active) WakanaPalette.HairBorderBright else MaterialTheme.colorScheme.outline,
+                                if (active) WakanaPalette.HairBorderBright else WakanaPalette.Line,
                             ),
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -781,7 +890,7 @@ fun WakanaChoiceDialog(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = Color.Transparent,
+                                            color = Color(0x18FFFFFF),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         ) {
                                             Text(
@@ -836,9 +945,9 @@ fun CustomSizeDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 520.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xEB0E1117),
+            border = BorderStroke(1.dp, WakanaPalette.GlassEdgeTop),
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
@@ -955,9 +1064,9 @@ fun AppPickerDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 540.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xEB0E1117),
+            border = BorderStroke(1.dp, WakanaPalette.GlassEdgeTop),
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
@@ -1060,8 +1169,8 @@ fun AppPickerDialog(
 fun wakanaFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = WakanaPalette.White,
     unfocusedTextColor = WakanaPalette.White,
-    focusedContainerColor = WakanaPalette.PanelHi,
-    unfocusedContainerColor = WakanaPalette.PanelHi,
+    focusedContainerColor = Color(0x22FFFFFF),
+    unfocusedContainerColor = Color(0x14FFFFFF),
     focusedBorderColor = WakanaPalette.White,
     unfocusedBorderColor = WakanaPalette.LineHi,
     cursorColor = WakanaPalette.White,

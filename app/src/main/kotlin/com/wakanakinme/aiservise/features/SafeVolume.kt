@@ -57,8 +57,8 @@ object SafeVolume {
         if (Build.VERSION.SDK_INT != 30) {
             return Result(UNSUPPORTED, "kode metode hanya diverifikasi untuk Android 11")
         }
-        if (ShizukuManager.state(c) != ShizukuManager.READY) {
-            return Result(NO_SHIZUKU, "Shizuku belum siap")
+        if (!ShizukuManager.hasShellAccess(c)) {
+            return Result(NO_SHIZUKU, "Shizuku / Root belum siap")
         }
         val r1 = ShellCommandRunner.runShell(PROBE, 6000, TX_RINGER, TX_MUTE)
         if (!r1.ok()) {

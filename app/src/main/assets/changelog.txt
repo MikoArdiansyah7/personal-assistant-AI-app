@@ -1,5 +1,13 @@
 # Riwayat perubahan
 
+## 1.6.0 - 2026-12-11
+Pembaruan besar: Dynamic Island ala iPhone 18 Pro Max, tampilan Liquid Glass, perbaikan FPS dengan dukungan Root & Shizuku, firewall offline ketat, dan penyempurnaan overlay.
+- Dynamic Island (Android 8+): kapsul OLED hitam pekat bergaya iPhone 18 Pro Max dengan lensa kamera safir & sensor IR samar, otomatis mengikuti posisi kamera depan (kiri, tengah, kanan), dapat digeser dan diperpanjang secara horizontal tanpa membesar ke atas, serta titik kuning rekam layar statis di sisi kanan.
+- Tampilan Liquid Glass menyeluruh di aplikasi dan overlay, ditambah profil pembuat Khimdev serta tautan salin teks untuk bahan Test FPS Google Drive.
+- Perbaikan pembacaan FPS real-time untuk Shizuku dan akses Root / ADB Root.
+- Firewall mode offline ketat: seluruh aplikasi termasuk sistem dan layanan Google diputus internetnya kecuali aplikasi yang sedang dibuka di layar, dan langsung tertutup lagi saat ditutup atau kembali ke Beranda.
+- Bola FPS saat merekam kini menampilkan bintang RGB yang berputar perlahan, menu overlay dibuat ringkas kembali, dan gulir pada halaman Info tidak lagi memantul.
+
 ## 1.5.2 - 2026-11-27
 Bola dengan bintang RGB saat merekam, dan perekam yang lebih tahan saat berpindah aplikasi.
 - Bola saat merekam: latar kembali hitam seperti biasa. Yang muncul hanya sebuah bintang lima sudut yang digambar sebagai garis pinggir saja (tengahnya kosong), berwarna RGB yang berputar dengan sedikit cahaya di sekitarnya. Bintang itu hanya ada selama merekam; angka FPS dan cincin baterai tidak berubah.

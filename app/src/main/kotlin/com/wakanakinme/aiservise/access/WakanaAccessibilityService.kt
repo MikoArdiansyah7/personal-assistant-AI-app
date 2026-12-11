@@ -35,8 +35,13 @@ class WakanaAccessibilityService : AccessibilityService() {
         val cs = e.packageName
         if (cs != null) {
             val p = cs.toString()
+            val cls = e.className?.toString() ?: ""
             if (!ignored(p)) ForegroundTracker.onWindowChanged(p)
-            if (trackForFirewall(p, e.className)) ForegroundTracker.onWindowChangedRaw(p)
+            if (isLeavingToSystem(p, cls)) {
+                ForegroundTracker.clearRaw()
+            } else if (trackForFirewall(p, cls)) {
+                ForegroundTracker.onWindowChangedRaw(p)
+            }
         }
         watchdog()
     }
@@ -55,16 +60,24 @@ class WakanaAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun trackForFirewall(p: String, cls: CharSequence?): Boolean {
+    private fun isLeavingToSystem(p: String, cls: String): Boolean {
+        if (p == "com.android.systemui") {
+            return cls.contains("Recents", ignoreCase = true) ||
+                cls.contains("Overview", ignoreCase = true) ||
+                cls.contains("Keyguard", ignoreCase = true) ||
+                cls.contains("Lockscreen", ignoreCase = true) ||
+                cls.contains("Bouncer", ignoreCase = true) ||
+                cls.contains("Launcher", ignoreCase = true)
+        }
+        return false
+    }
+
+    private fun trackForFirewall(p: String, cls: String): Boolean {
         if (p == "com.android.systemui" || p == "android" || p.contains("inputmethod") || p.contains("permissioncontroller")) {
             return false
         }
         if (p == packageName) {
-            val cn = cls?.toString() ?: ""
-            return cn.endsWith("MainActivity") ||
-                cn.endsWith("OverlaySettingsActivity") ||
-                cn.endsWith("RecorderSettingsActivity") ||
-                cn.endsWith("VpnPermissionActivity")
+            return cls.contains("Activity")
         }
         return true
     }

@@ -225,6 +225,15 @@ class FpsBubbleView(context: Context) : View(context) {
             c.drawCircle(cx, cy, radius - max(1f, d) / 2f, ring)
             innerD = min(w, h)
         }
+        // Subtle Liquid Glass specular upper-arc highlight
+        ring.style = Paint.Style.STROKE
+        ring.strokeCap = Paint.Cap.ROUND
+        ring.strokeWidth = max(1f, 1.1f * d)
+        ring.color = if (lightBg) 0x55FFFFFF else 0x38FFFFFF
+        val sheenR = radius - 1.5f * d
+        oval.set(cx - sheenR, cy - sheenR, cx + sheenR, cy + sheenR)
+        c.drawArc(oval, -135f, 90f, false, ring)
+
         if (recording) drawRecordingStar(c, cx, cy, if (hasRing) innerD / 2f else radius - d, d)
         if (label.isEmpty()) return
         val base = if (hasRing) innerD * 0.52f else min(w, h) * 0.44f
@@ -246,24 +255,27 @@ class FpsBubbleView(context: Context) : View(context) {
             sweepCx = cx
             sweepCy = cy
         }
+        val now = SystemClock.uptimeMillis()
+        // Smooth slow star rotation (1 full turn every 9 seconds)
+        val spinRad = (now % 9000L) / 9000.0 * (2.0 * Math.PI)
         starPath.rewind()
         val ri = rs * 0.382f
         for (i in 0 until 10) {
-            val a = -Math.PI / 2 + i * Math.PI / 5
+            val a = -Math.PI / 2 + i * Math.PI / 5 + spinRad
             val r = if (i % 2 == 0) rs else ri
             val x = cx + cos(a).toFloat() * r
             val y = cy + sin(a).toFloat() * r
             if (i == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
         }
         starPath.close()
-        sweepM.setRotate((SystemClock.uptimeMillis() % 3000L) / 3000f * 360f, cx, cy)
+        sweepM.setRotate((now % 3200L) / 3200f * 360f, cx, cy)
         sweep?.setLocalMatrix(sweepM)
         rgb.style = Paint.Style.STROKE
         rgb.strokeJoin = Paint.Join.ROUND
         rgb.strokeCap = Paint.Cap.ROUND
         val sw = max(1.3f * d, rs * 0.08f)
         rgb.strokeWidth = sw * 2.6f
-        rgb.alpha = 0x40
+        rgb.alpha = 0x44
         c.drawPath(starPath, rgb)
         rgb.strokeWidth = sw
         rgb.alpha = 0xFF

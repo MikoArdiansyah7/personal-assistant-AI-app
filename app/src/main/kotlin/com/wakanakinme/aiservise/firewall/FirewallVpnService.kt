@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.VpnService
@@ -13,23 +15,32 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
+import java.io.FileInputStream
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Privacy firewall without root: local VPN routing blocked apps into a dead end.
+ * Privacy firewall: blocks ALL apps (including system, preinstalled, and Google) via a dead-end local VPN.
+ * Only the currently open foreground user app (+ explicit user exceptions) is allowed online,
+ * and internet closes immediately when the app is closed, minimized to Home/Recents, or when screen turns off.
  */
 class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
     private var tun: ParcelFileDescriptor? = null
+    private var drainThread: Thread? = null
     private val homePackages = HashSet<String>()
     private var lastKey = ""
     private var lastText = ""
+    @Volatile
+    private var screenOff = false
+    private var screenReceiver: BroadcastReceiver? = null
     private val applyTask = Runnable { applyNow() }
 
     override fun onCreate() {
@@ -41,6 +52,9 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
             }
         } catch (_: Throwable) {
         }
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        screenOff = pm != null && !pm.isInteractive
+        registerScreenReceiver()
         createChannel()
         startForeground(NOTIF_ID, buildNotification("Menyiapkan firewall…"))
     }
@@ -48,6 +62,8 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
         running = true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        screenOff = pm != null && !pm.isInteractive
         startForeground(
             NOTIF_ID,
             buildNotification(if (lastText.isEmpty()) "Menyiapkan firewall…" else lastText)
@@ -70,13 +86,14 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
         if (instance == this) instance = null
         MAIN.removeCallbacks(applyTask)
         ForegroundTracker.setListener(null)
+        unregisterScreenReceiver()
         closeTun()
         if (was) fire()
         super.onDestroy()
     }
 
     override fun onForeground(pkg: String) {
-        schedule(250)
+        schedule(if (pkg.isEmpty()) 0 else 150)
     }
 
     private fun schedule(delay: Long) {
@@ -84,21 +101,62 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
         MAIN.postDelayed(applyTask, delay)
     }
 
+    private fun registerScreenReceiver() {
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenOff = true
+                        ForegroundTracker.clearRaw()
+                        schedule(0)
+                    }
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                        screenOff = false
+                        resolveInitialForeground()
+                        schedule(100)
+                    }
+                }
+            }
+        }
+        screenReceiver = r
+        try {
+            val f = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            ContextCompat.registerReceiver(this, r, f, ContextCompat.RECEIVER_EXPORTED)
+        } catch (_: Throwable) {
+            screenReceiver = null
+        }
+    }
+
+    private fun unregisterScreenReceiver() {
+        screenReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Throwable) {
+            }
+            screenReceiver = null
+        }
+    }
+
     private fun resolveInitialForeground() {
-        if (ForegroundTracker.raw().isNotEmpty()) return
         Thread({
-            if (ShizukuManager.state(this) != ShizukuManager.READY) return@Thread
+            if (!ShizukuManager.hasShellAccess(this)) return@Thread
             val r = ForegroundTracker.resolveViaShell()
-            if (r != null) ForegroundTracker.onWindowChangedRaw(r)
+            if (!r.isNullOrEmpty()) ForegroundTracker.onWindowChangedRaw(r)
         }, "wk-fw-fg").start()
     }
 
     private fun applyNow() {
         if (!running) return
         val allow = LinkedHashSet(Prefs.get(this).fwExceptions())
-        val fg = if (trackingLost) "" else ForegroundTracker.raw()
+        val fg = if (trackingLost || screenOff) "" else ForegroundTracker.raw()
         var active = ""
-        if (fg.isNotEmpty() && fg != packageName && !homePackages.contains(fg)) {
+        if (fg.isNotEmpty() && fg != packageName && !homePackages.contains(fg) &&
+            fg != "com.android.systemui" && fg != "android"
+        ) {
             allow.add(fg)
             active = fg
         }
@@ -108,8 +166,9 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
         lastKey = key
         val extra = Prefs.get(this).fwExceptions().size
         var text = when {
-            trackingLost -> "Aksesibilitas mati: semua aplikasi diblokir"
-            active.isEmpty() -> "Semua aplikasi diblokir"
+            screenOff -> "Layar mati: semua sistem & aplikasi offline"
+            trackingLost -> "Aksesibilitas mati: semua aplikasi offline"
+            active.isEmpty() -> "Semua sistem, Google & aplikasi offline"
             else -> "Online: ${label(active)}"
         }
         if (extra > 0) text += " + $extra pengecualian"
@@ -122,6 +181,8 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
             .setMtu(1500)
             .addAddress("10.119.0.1", 32)
             .addAddress("fd00:119:0:1::1", 128)
+            .addDnsServer("10.119.0.2")
+            .addDnsServer("fd00:119:0:1::2")
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
         for (p in allow) {
@@ -143,6 +204,7 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
             } else {
                 val old = tun
                 tun = next
+                startDrain(next)
                 if (old != null) {
                     try {
                         old.close()
@@ -159,14 +221,33 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
         }
     }
 
+    private fun startDrain(pfd: ParcelFileDescriptor) {
+        drainThread = Thread({
+            val buf = ByteArray(32767)
+            try {
+                FileInputStream(pfd.fileDescriptor).use { fis ->
+                    while (running && tun === pfd) {
+                        val n = fis.read(buf)
+                        if (n < 0) break
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }, "wk-fw-sink").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun closeTun() {
         val t = tun
+        tun = null
+        drainThread = null
         if (t != null) {
             try {
                 t.close()
             } catch (_: IOException) {
             }
-            tun = null
         }
     }
 
@@ -177,6 +258,7 @@ class FirewallVpnService : VpnService(), ForegroundTracker.Listener {
         if (instance == this) instance = null
         MAIN.removeCallbacks(applyTask)
         ForegroundTracker.setListener(null)
+        unregisterScreenReceiver()
         closeTun()
         lastKey = ""
         lastText = ""

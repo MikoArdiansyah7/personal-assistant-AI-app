@@ -61,9 +61,17 @@ data class MainUiState(
     val refreshHz: Float = 60f,
     val shizukuState: Int = ShizukuManager.NOT_INSTALLED,
     val shizukuDescription: String = "",
+    val rootEnabled: Boolean = true,
+    val rootAvailable: Boolean = false,
+    val suBinaryPresent: Boolean = false,
+    val isRootActive: Boolean = false,
     val overlayEnabled: Boolean = false,
     val overlayRunning: Boolean = false,
     val overlayHidden: Boolean = false,
+    val islandEnabled: Boolean = false,
+    val islandAlign: Int = 0,
+    val islandCutoutAlign: Int = 2,
+    val notifAccess: Boolean = false,
     val canDrawOverlays: Boolean = false,
     val accessibilityEnabled: Boolean = false,
     val canWriteSettings: Boolean = false,
@@ -94,6 +102,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val toastFlow: SharedFlow<String> = _toastFlow.asSharedFlow()
 
     private var pendingOverlay = false
+    private var pendingIsland = false
     private var monitoring = false
 
     private val fpsListener = FpsRepository.Listener { s ->
@@ -112,6 +121,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         ShizukuManager.init()
+        ShizukuManager.probeRootAsync(app)
         refresh()
         maybeShowIntro()
     }
@@ -130,10 +140,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             FirewallVpnService.addListener(firewallListener)
             RecorderService.addListener(recorderListener)
         }
+        ShizukuManager.probeRootAsync(app)
         if (pendingOverlay) {
             pendingOverlay = false
             if (Perms.canDrawOverlays(app)) {
                 setOverlay(true)
+            }
+        }
+        if (pendingIsland) {
+            pendingIsland = false
+            if (Perms.canDrawOverlays(app)) {
+                setIslandEnabled(true)
             }
         }
         refresh()
@@ -182,9 +199,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 refreshHz = RefreshRateFeature.currentHz(app),
                 shizukuState = shizukuSt,
                 shizukuDescription = ShizukuManager.describe(app, shizukuSt),
+                rootEnabled = prefs.rootEnabled(),
+                rootAvailable = ShizukuManager.isSuRootAvailable(),
+                suBinaryPresent = ShizukuManager.hasSuBinary(),
+                isRootActive = ShizukuManager.isRootActive(app),
                 overlayEnabled = prefs.overlayEnabled(),
                 overlayRunning = OverlayService.running,
                 overlayHidden = OverlayService.isHidden(),
+                islandEnabled = prefs.islandEnabled(),
+                islandAlign = prefs.islandAlign(),
+                islandCutoutAlign = prefs.islandCutoutAlign(),
+                notifAccess = Perms.notificationListenerEnabled(app),
                 canDrawOverlays = Perms.canDrawOverlays(app),
                 accessibilityEnabled = Perms.accessibilityEnabled(app),
                 canWriteSettings = Perms.canWriteSettings(app),
@@ -214,7 +239,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return false
             }
             prefs.setOverlayEnabled(true)
-            OverlayService.start(app)
+            OverlayService.syncOrStop(app)
             if (!Perms.accessibilityEnabled(app)) {
                 emitToast("Bola aktif. Untuk tombol Beranda/Kembali, aktifkan layanan aksesibilitas.")
             }
@@ -223,10 +248,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return true
         }
         prefs.setOverlayEnabled(false)
-        OverlayService.stop(app)
+        OverlayService.syncOrStop(app)
         refresh()
         mainHandler.postDelayed({ refresh() }, 300)
         return true
+    }
+
+    fun setIslandEnabled(on: Boolean): Boolean {
+        if (on) {
+            if (!Perms.canDrawOverlays(app)) {
+                pendingIsland = true
+                emitToast("Izinkan \"Tampil di atas aplikasi lain\" untuk menjalankan Dynamic Island.")
+                Perms.launch(app, Perms.overlaySettings(app))
+                refresh()
+                return false
+            }
+            prefs.setIslandEnabled(true)
+            OverlayService.syncOrStop(app)
+            OverlayService.applyNow()
+            if (!Perms.notificationListenerEnabled(app)) {
+                emitToast("Dynamic Island aktif. Izinkan Akses Notifikasi agar lagu & pesan muncul live.")
+            }
+            refresh()
+            mainHandler.postDelayed({ refresh() }, 400)
+            return true
+        }
+        prefs.setIslandEnabled(false)
+        OverlayService.syncOrStop(app)
+        OverlayService.applyNow()
+        refresh()
+        mainHandler.postDelayed({ refresh() }, 300)
+        return true
+    }
+
+    fun setRootEnabled(enabled: Boolean) {
+        prefs.setRootEnabled(enabled)
+        ShizukuManager.probeRootAsync(app, force = true)
+        refresh()
+        mainHandler.postDelayed({ refresh() }, 600)
+    }
+
+    fun recheckRoot() {
+        ShizukuManager.probeRootAsync(app, force = true)
+        emitToast("Memeriksa akses Root (su / ADB Root)…")
+        mainHandler.postDelayed({
+            refresh()
+            val msg = if (ShizukuManager.isRootActive(app)) {
+                "Root aktif (uid 0)"
+            } else {
+                "Root tidak terdeteksi atau ditolak manajer root"
+            }
+            emitToast(msg)
+        }, 900)
     }
 
     fun toggleOverlayHidden() {
@@ -250,7 +323,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 textDialog = TextDialogState(
-                    title = "Panduan Shizuku",
+                    title = "Panduan Shizuku & Root",
                     text = SHIZUKU_GUIDE,
                     monospace = false,
                     copyable = false,
@@ -307,7 +380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 app.startActivity(i)
             } else {
                 FirewallVpnService.start(app)
-                emitToast("Firewall aktif: hanya aplikasi yang dibuka yang online")
+                emitToast("Firewall aktif: semua sistem/Google/apk offline kecuali yg dibuka")
             }
         }
         mainHandler.postDelayed({ refresh() }, 900)
@@ -389,20 +462,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val SHIZUKU_GUIDE =
-            "Shizuku dipakai untuk membaca FPS dan CPU, dan untuk melepas batas volume headset. Fitur lain tidak membutuhkannya.\n\n" +
-                "1. Pasang aplikasi Shizuku.\n" +
-                "2. Aktifkan Opsi pengembang: Pengaturan > Tentang ponsel > ketuk Nomor build 7 kali.\n" +
-                "3. Nyalakan Debugging nirkabel di Opsi pengembang dan sambungkan ke Wi-Fi.\n" +
-                "4. Di aplikasi Shizuku pilih mulai lewat Debugging nirkabel, lalu ikuti langkah pairing dari Shizuku.\n" +
-                "5. Kembali ke Wakana Kinme, ketuk Minta izin, lalu pilih Izinkan.\n\n" +
-                "Setelah HP restart, Shizuku harus dijalankan lagi (langkah 4). Tanpa Shizuku, bola tetap berfungsi sebagai tombol navigasi, hanya angka FPS-nya tidak ada."
+            "Shizuku, ADB Root, atau su Root dipakai untuk membaca FPS, CPU, membersihkan RAM di Android 14+, dan melepas batas volume headset.\n\n" +
+                "Opsi A — Shizuku / ADB Root:\n" +
+                "1. Pasang aplikasi Shizuku atau Shizuku Next.\n" +
+                "2. Jalankan lewat Debugging nirkabel atau ADB Root (`adb root`).\n" +
+                "3. Ketuk Minta izin lalu pilih Izinkan.\n\n" +
+                "Opsi B — Root (su / Magisk / KernelSU / APatch):\n" +
+                "1. Pastikan opsi Root di Wakana Kinme aktif.\n" +
+                "2. Berikan izin superuser saat prompt manajer root muncul, atau ketuk Cek Root.\n" +
+                "3. FPS dan CPU otomatis berjalan langsung dengan uid 0 tanpa Shizuku."
 
         private const val WELCOME_TEXT =
-            "Urutan awal supaya bola melayang berfungsi:\n\n" +
-                "1. Nyalakan \"Bola melayang\" di Beranda dan izinkan \"Tampil di atas aplikasi lain\".\n" +
-                "2. Aktifkan layanan aksesibilitas Wakana Kinme untuk tombol Beranda, Kembali, Terbaru, Kunci, dan lainnya.\n" +
-                "3. Opsional: izin ubah setelan sistem (kecerahan, rotasi, refresh rate) dan akses Jangan Ganggu (Mute).\n" +
-                "4. Opsional: Shizuku, untuk membaca FPS, CPU, dan melepas batas volume headset.\n\n" +
-                "Matikan optimasi baterai untuk aplikasi ini dan kunci di daftar Terbaru supaya bola tidak dimatikan sistem."
+            "Urutan awal supaya bola melayang & Dynamic Island berfungsi:\n\n" +
+                "1. Nyalakan \"Bola melayang\" atau \"Dynamic Island\" di Beranda dan izinkan \"Tampil di atas aplikasi lain\".\n" +
+                "2. Aktifkan layanan aksesibilitas Wakana Kinme untuk navigasi serta Firewall privasi.\n" +
+                "3. Opsional: Akses Notifikasi agar Dynamic Island menampilkan kontrol musik & notifikasi masuk.\n" +
+                "4. Opsional: Shizuku / ADB Root / su Root untuk membaca FPS, CPU, dan melepas batas volume.\n\n" +
+                "Matikan optimasi baterai supaya overlay dan firewall tidak dimatikan sistem."
     }
 }

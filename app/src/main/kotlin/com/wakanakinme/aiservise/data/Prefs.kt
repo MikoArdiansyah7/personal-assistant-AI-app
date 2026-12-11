@@ -180,6 +180,44 @@ class Prefs private constructor(context: Context) {
     fun hzChoice(): Int = integer("hz_choice", 0)
     fun setHzChoice(v: Int) = setInt("hz_choice", v)
 
+    // ---- root ----
+    fun rootEnabled(): Boolean = bool("root_enabled", true)
+    fun setRootEnabled(v: Boolean) = setBool("root_enabled", v)
+
+    // ---- dynamic island ----
+    fun islandEnabled(): Boolean = bool("island_enabled", false)
+    fun setIslandEnabled(v: Boolean) = setBool("island_enabled", v)
+    fun islandScale(): Int = integer("island_scale", 100).coerceIn(65, 150)
+    fun setIslandScale(v: Int) = setInt("island_scale", v.coerceIn(65, 150))
+
+    /** 0 = auto (follow camera), 1 = left, 2 = center, 3 = right */
+    fun islandAlign(): Int = integer("island_align", 0).coerceIn(0, 3)
+    fun setIslandAlign(v: Int) = setInt("island_align", v.coerceIn(0, 3))
+
+    /** Fine horizontal offset in dp (-150..150). */
+    fun islandOffsetX(): Int = integer("island_offset_x", 0).coerceIn(-150, 150)
+    fun setIslandOffsetX(v: Int) = setInt("island_offset_x", v.coerceIn(-150, 150))
+
+    /** Vertical offset in dp (-12..140). */
+    fun islandOffsetY(): Int = integer("island_offset_y", 6).coerceIn(-12, 140)
+    fun setIslandOffsetY(v: Int) = setInt("island_offset_y", v.coerceIn(-12, 140))
+
+    fun islandShowNotif(): Boolean = bool("island_show_notif", true)
+    fun setIslandShowNotif(v: Boolean) = setBool("island_show_notif", v)
+    fun islandShowMedia(): Boolean = bool("island_show_media", true)
+    fun setIslandShowMedia(v: Boolean) = setBool("island_show_media", v)
+    fun islandShowRecorderDot(): Boolean = bool("island_show_recorder_dot", true)
+    fun setIslandShowRecorderDot(v: Boolean) = setBool("island_show_recorder_dot", v)
+    fun islandShowFps(): Boolean = bool("island_show_fps", true)
+    fun setIslandShowFps(v: Boolean) = setBool("island_show_fps", v)
+
+    fun islandCutoutAlign(): Int = integer("island_cutout_align", 2).coerceIn(1, 3)
+    fun setIslandCutoutAlign(v: Int) = setInt("island_cutout_align", v.coerceIn(1, 3))
+    fun islandCutoutXRatio(): Float = flt("island_cutout_x_ratio", 0.5f).coerceIn(0.05f, 0.95f)
+    fun setIslandCutoutXRatio(v: Float) = setFloat("island_cutout_x_ratio", v.coerceIn(0.05f, 0.95f))
+    fun islandCutoutTopDp(): Int = integer("island_cutout_top_dp", 6).coerceIn(0, 48)
+    fun setIslandCutoutTopDp(v: Int) = setInt("island_cutout_top_dp", v.coerceIn(0, 48))
+
     // ---- app ----
     fun lastSeenVersion(): Int = integer("last_seen_version", 0)
     fun setLastSeenVersion(v: Int) = setInt("last_seen_version", v)
