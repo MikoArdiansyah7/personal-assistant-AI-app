@@ -18,12 +18,14 @@ import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.FrameMonitor
+import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 
 /** Foreground service that keeps the floating ball and/or Dynamic Island alive. */
 class OverlayService : Service() {
     private var controller: OverlayController? = null
     private var islandController: DynamicIslandController? = null
+    private var tintOverlay: ScreenTintOverlay? = null
     private var fpsHeld = false
     private var hidden = false
 
@@ -63,7 +65,9 @@ class OverlayService : Service() {
             return START_NOT_STICKY
         }
         syncModules()
-        if (controller == null && islandController == null) {
+        val hasProSvc = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
+            prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
+        if (controller == null && islandController == null && !hasProSvc) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -97,6 +101,17 @@ class OverlayService : Service() {
             islandController = null
         }
 
+        val wantTint = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 || prefs.keepAwakeEnabled()
+        if (wantTint) {
+            val t = tintOverlay ?: ScreenTintOverlay(this).also { tintOverlay = it }
+            t.sync()
+        } else {
+            tintOverlay?.destroy()
+            tintOverlay = null
+        }
+
+        ProFeaturesEngine.syncShakeDetector(this)
+
         val needFps = controller != null || islandController != null
         if (needFps && !fpsHeld) {
             FrameMonitor.acquire(this)
@@ -114,6 +129,11 @@ class OverlayService : Service() {
         controller = null
         islandController?.destroy()
         islandController = null
+        tintOverlay?.destroy()
+        tintOverlay = null
+        Prefs.get(this).let {
+            if (!it.shakeActionEnabled()) ProFeaturesEngine.syncShakeDetector(this)
+        }
         if (fpsHeld) FrameMonitor.release()
         fpsHeld = false
         super.onDestroy()
@@ -231,8 +251,10 @@ class OverlayService : Service() {
         @JvmStatic
         fun syncOrStop(c: Context) {
             val prefs = Prefs.get(c)
-            if (prefs.overlayEnabled() || prefs.islandEnabled()) {
-                if (Perms.canDrawOverlays(c)) {
+            val needPro = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
+                prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
+            if (prefs.overlayEnabled() || prefs.islandEnabled() || needPro) {
+                if (Perms.canDrawOverlays(c) || needPro) {
                     val inst = instance
                     if (inst != null) {
                         inst.syncModules()

@@ -18,6 +18,9 @@ object FeatureRegistry {
         register(FirewallFeature())
         register(RecorderFeature())
         register(SystemInfoFeature())
+        register(com.wakanakinme.aiservise.pro.StandByFeature())
+        register(com.wakanakinme.aiservise.pro.NightShiftFeature())
+        register(com.wakanakinme.aiservise.pro.AmbientSoundFeature())
     }
 
     @JvmStatic

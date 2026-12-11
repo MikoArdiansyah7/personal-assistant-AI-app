@@ -35,6 +35,9 @@ object Icons {
     const val INFO = 23
     const val SHIELD = 24
     const val REC = 25
+    const val CAMERA = 26
+    const val MOON = 27
+    const val WAVE = 28
 
     @JvmStatic
     fun draw(c: Canvas, id: Int, cx: Float, cy: Float, size: Float, p: Paint) {
@@ -201,6 +204,23 @@ object Icons {
                 c.drawCircle(0f, 0f, 0.86f, p)
                 p.style = Paint.Style.FILL
                 c.drawCircle(0f, 0f, 0.4f, p)
+            }
+            CAMERA -> {
+                a.moveTo(-0.82f, -0.35f); a.lineTo(-0.36f, -0.35f); a.lineTo(-0.22f, -0.65f)
+                a.lineTo(0.22f, -0.65f); a.lineTo(0.36f, -0.35f); a.lineTo(0.82f, -0.35f)
+                a.lineTo(0.82f, 0.65f); a.lineTo(-0.82f, 0.65f); a.close()
+                c.drawPath(a, p)
+                c.drawCircle(0f, 0.14f, 0.28f, p)
+            }
+            MOON -> {
+                c.drawArc(RectF(-0.72f, -0.72f, 0.72f, 0.72f), 55f, 250f, false, p)
+                c.drawArc(RectF(-0.35f, -0.68f, 0.78f, 0.56f), 115f, -155f, false, p)
+            }
+            WAVE -> {
+                a.moveTo(-0.88f, 0f)
+                a.quadTo(-0.44f, -0.72f, 0f, 0f)
+                a.quadTo(0.44f, 0.72f, 0.88f, 0f)
+                c.drawPath(a, p)
             }
         }
         c.restore()

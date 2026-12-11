@@ -218,6 +218,43 @@ class Prefs private constructor(context: Context) {
     fun islandCutoutTopDp(): Int = integer("island_cutout_top_dp", 6).coerceIn(0, 48)
     fun setIslandCutoutTopDp(v: Int) = setInt("island_cutout_top_dp", v.coerceIn(0, 48))
 
+    // ---- iPhone 17 / 18 Pro Max suite ----
+    /** 0=Senter, 1=Kamera Foto, 2=Kamera Video, 3=Rekam Layar, 4=Mode Hening, 5=Kunci Layar, 6=Tangkap Layar, 7=Firewall, 8=StandBy, 9=Timer Fokus */
+    fun actionButtonType(): Int = integer("pro_action_btn", 0).coerceIn(0, 9)
+    fun setActionButtonType(v: Int) = setInt("pro_action_btn", v.coerceIn(0, 9))
+    fun shakeActionEnabled(): Boolean = bool("pro_shake_action", false)
+    fun setShakeActionEnabled(v: Boolean) = setBool("pro_shake_action", v)
+
+    fun nightShiftEnabled(): Boolean = bool("pro_night_shift", false)
+    fun setNightShiftEnabled(v: Boolean) = setBool("pro_night_shift", v)
+    fun nightShiftWarmth(): Int = integer("pro_night_warmth", 45).coerceIn(10, 100)
+    fun setNightShiftWarmth(v: Int) = setInt("pro_night_warmth", v.coerceIn(10, 100))
+    fun extraDimLevel(): Int = integer("pro_extra_dim", 0).coerceIn(0, 60)
+    fun setExtraDimLevel(v: Int) = setInt("pro_extra_dim", v.coerceIn(0, 60))
+
+    fun keepAwakeEnabled(): Boolean = bool("pro_keep_awake", false)
+    fun setKeepAwakeEnabled(v: Boolean) = setBool("pro_keep_awake", v)
+
+    fun chargeLimitEnabled(): Boolean = bool("pro_charge_limit_on", false)
+    fun setChargeLimitEnabled(v: Boolean) = setBool("pro_charge_limit_on", v)
+    fun chargeLimitPct(): Int = integer("pro_charge_limit_pct", 80).coerceIn(70, 95)
+    fun setChargeLimitPct(v: Int) = setInt("pro_charge_limit_pct", v.coerceIn(70, 95))
+
+    /** 0=Mati, 1=Hujan, 2=White Noise, 3=Brown Noise, 4=Ombak */
+    fun ambientSoundType(): Int = integer("pro_ambient_type", 0).coerceIn(0, 4)
+    fun setAmbientSoundType(v: Int) = setInt("pro_ambient_type", v.coerceIn(0, 4))
+    fun ambientSoundVol(): Int = integer("pro_ambient_vol", 45).coerceIn(10, 100)
+    fun setAmbientSoundVol(v: Int) = setInt("pro_ambient_vol", v.coerceIn(10, 100))
+
+    fun torchStrengthPct(): Int = integer("pro_torch_strength", 100).coerceIn(20, 100)
+    fun setTorchStrengthPct(v: Int) = setInt("pro_torch_strength", v.coerceIn(20, 100))
+
+    fun focusTimerMinutes(): Int = integer("pro_focus_minutes", 25).coerceIn(1, 120)
+    fun setFocusTimerMinutes(v: Int) = setInt("pro_focus_minutes", v.coerceIn(1, 120))
+
+    fun autoClearClipEnabled(): Boolean = bool("pro_auto_clear_clip", false)
+    fun setAutoClearClipEnabled(v: Boolean) = setBool("pro_auto_clear_clip", v)
+
     // ---- app ----
     fun lastSeenVersion(): Int = integer("last_seen_version", 0)
     fun setLastSeenVersion(v: Int) = setInt("last_seen_version", v)

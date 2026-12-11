@@ -1,0 +1,713 @@
+package com.wakanakinme.aiservise.app
+
+import android.content.BroadcastReceiver
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.BatteryManager
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.wakanakinme.aiservise.core.Perms
+import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.overlay.OverlayService
+import com.wakanakinme.aiservise.pro.ProFeaturesEngine
+import com.wakanakinme.aiservise.ui.components.WakanaButton
+import com.wakanakinme.aiservise.ui.components.WakanaCard
+import com.wakanakinme.aiservise.ui.components.WakanaHairline
+import com.wakanakinme.aiservise.ui.components.WakanaSectionTitle
+import com.wakanakinme.aiservise.ui.components.WakanaSegmented
+import com.wakanakinme.aiservise.ui.components.WakanaSliderRow
+import com.wakanakinme.aiservise.ui.components.WakanaSwitchRow
+import com.wakanakinme.aiservise.ui.theme.WakanaPalette
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * 11 functional iPhone 17 / 18 Pro Max-inspired utilities adapted cleanly for Android 8-17.
+ */
+fun LazyListScope.proSuiteItems(
+    onToast: (String) -> Unit,
+) {
+    item(key = "pro_suite_header") {
+        Column(modifier = Modifier.padding(top = 8.dp)) {
+            Text(
+                text = "Fitur Pro iPhone 17 / 18 Pro Max",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "11 fitur fungsional terintegrasi dengan sensor, overlay, audio, baterai, dan Dynamic Island.",
+                style = MaterialTheme.typography.bodySmall,
+                color = WakanaPalette.Mist,
+            )
+        }
+    }
+
+    item(key = "pro_action_button") { ActionButtonProCard() }
+    item(key = "pro_live_timer") { LiveFocusTimerCard(onToast) }
+    item(key = "pro_standby") { StandByModeCard() }
+    item(key = "pro_night_dim_wake") { NightShiftAndWakeCard(onToast) }
+    item(key = "pro_ambient_sound") { BackgroundSoundsCard() }
+    item(key = "pro_charge_limit") { BatteryHealthChargeLimitCard() }
+    item(key = "pro_torch_camera") { TorchProAndCameraCard() }
+    item(key = "pro_level_compass") { WaterpassAndCompassCard() }
+    item(key = "pro_clipboard_guard") { ClipboardPrivacyCard(onToast) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActionButtonProCard() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var actionType by remember { mutableIntStateOf(prefs.actionButtonType()) }
+    var shakeEnabled by remember { mutableStateOf(prefs.shakeActionEnabled()) }
+
+    WakanaCard {
+        WakanaSectionTitle("1. Action Button & Goyangkan HP")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Pilih fungsi utama Action Button di Dynamic Island atau picu cepat dengan menggoyangkan perangkat.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ProFeaturesEngine.ACTION_LABELS.forEachIndexed { idx, label ->
+                val selected = actionType == idx
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color(0x18FFFFFF))
+                        .border(1.dp, if (selected) WakanaPalette.White else WakanaPalette.Line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            actionType = idx
+                            prefs.setActionButtonType(idx)
+                        }
+                        .testTag("pro_action_chip_$idx")
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) WakanaPalette.Black else WakanaPalette.White,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaButton(
+            text = "Jalankan: ${ProFeaturesEngine.ACTION_LABELS[actionType]}",
+            primary = true,
+            onClick = { ProFeaturesEngine.executeActionButton(context) },
+            modifier = Modifier.testTag("pro_action_run_button"),
+        )
+        WakanaHairline()
+        WakanaSwitchRow(
+            title = "2. Goyangkan HP (Shake Action)",
+            subtitle = "Goyangkan ponsel cukup kuat untuk menjalankan aksi di atas secara instan.",
+            checked = shakeEnabled,
+            onCheckedChange = { on ->
+                shakeEnabled = on
+                prefs.setShakeActionEnabled(on)
+                OverlayService.syncOrStop(context)
+                OverlayService.applyNow()
+            },
+            switchTestTag = "pro_shake_switch",
+        )
+    }
+}
+
+@Composable
+private fun LiveFocusTimerCard(onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var minutes by remember { mutableIntStateOf(prefs.focusTimerMinutes()) }
+    var running by remember { mutableStateOf(ProFeaturesEngine.isTimerRunning()) }
+    var remainingSec by remember { mutableIntStateOf(ProFeaturesEngine.remainingTimerSeconds()) }
+
+    DisposableEffect(Unit) {
+        val listener = Runnable {
+            running = ProFeaturesEngine.isTimerRunning()
+            remainingSec = ProFeaturesEngine.remainingTimerSeconds()
+        }
+        ProFeaturesEngine.addListener(listener)
+        onDispose { ProFeaturesEngine.removeListener(listener) }
+    }
+
+    val presets = listOf(5, 15, 25, 45)
+    WakanaCard {
+        WakanaSectionTitle("3. Live Activity Timer Fokus (Dynamic Island)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (running) {
+                String.format(Locale.US, "Berjalan: %02d:%02d tersisa di Dynamic Island", remainingSec / 60, remainingSec % 60)
+            } else {
+                "Menampilkan hitung mundur langsung di Dynamic Island & StandBy Mode dengan getar penanda saat selesai."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (running) Color(0xFFFFD666) else WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaSegmented(
+            options = presets.map { "${it}m" },
+            selectedIndex = presets.indexOf(minutes).let { if (it >= 0) it else 2 },
+            onSelected = { idx ->
+                minutes = presets[idx]
+                prefs.setFocusTimerMinutes(minutes)
+            },
+            testTagPrefix = "pro_timer_preset",
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaButton(
+            text = if (running) "Hentikan Timer Fokus" else "Mulai Timer ${minutes} Menit",
+            primary = !running,
+            onClick = {
+                if (running) {
+                    ProFeaturesEngine.stopFocusTimer()
+                    onToast("Timer Fokus dihentikan")
+                } else {
+                    ProFeaturesEngine.startFocusTimer(context, minutes)
+                    onToast("Timer ${minutes}m tampil di Dynamic Island")
+                }
+            },
+            modifier = Modifier.testTag("pro_timer_toggle_button"),
+        )
+    }
+}
+
+@Composable
+private fun StandByModeCard() {
+    val context = LocalContext.current
+    WakanaCard {
+        WakanaSectionTitle("4. Mode StandBy OLED (Jam Meja Malam)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Tampilan jam digital layar penuh hitam OLED pekat saat ponsel ditaruh di meja, lengkap dengan mode merah malam, watt pengisian, suhu, dan FPS.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaButton(
+            text = "Buka Mode StandBy",
+            primary = true,
+            onClick = { ProFeaturesEngine.launchStandBy(context) },
+            modifier = Modifier.testTag("pro_standby_open_button"),
+        )
+    }
+}
+
+@Composable
+private fun NightShiftAndWakeCard(onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var nightShift by remember { mutableStateOf(prefs.nightShiftEnabled()) }
+    var warmth by remember { mutableIntStateOf(prefs.nightShiftWarmth()) }
+    var extraDim by remember { mutableIntStateOf(prefs.extraDimLevel()) }
+    var keepAwake by remember { mutableStateOf(prefs.keepAwakeEnabled()) }
+
+    fun ensureOverlayAndSync() {
+        if (!Perms.canDrawOverlays(context)) {
+            Toast.makeText(context, "Izinkan tampilan di atas aplikasi lain untuk filter layar.", Toast.LENGTH_LONG).show()
+            Perms.launch(context, Perms.overlaySettings(context))
+            return
+        }
+        OverlayService.syncOrStop(context)
+        OverlayService.applyNow()
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("5. Night Shift, Redup Ekstra & 6. Tetap Menyala")
+        Spacer(modifier = Modifier.height(4.dp))
+        WakanaSwitchRow(
+            title = "Night Shift (Cahaya Hangat)",
+            subtitle = "Mengurangi cahaya biru di malam hari tanpa akses root.",
+            checked = nightShift,
+            onCheckedChange = { on ->
+                nightShift = on
+                prefs.setNightShiftEnabled(on)
+                ensureOverlayAndSync()
+            },
+            switchTestTag = "pro_night_shift_switch",
+        )
+        WakanaSliderRow(
+            label = "Kehangatan",
+            value = warmth,
+            min = 10,
+            max = 100,
+            unit = "%",
+            onValueChange = {
+                warmth = it
+                prefs.setNightShiftWarmth(it)
+                if (nightShift) OverlayService.applyNow()
+            },
+            sliderTestTag = "pro_night_warmth_slider",
+        )
+        WakanaSliderRow(
+            label = "Redup Ekstra",
+            value = extraDim,
+            min = 0,
+            max = 60,
+            unit = "%",
+            onValueChange = {
+                extraDim = it
+                prefs.setExtraDimLevel(it)
+                ensureOverlayAndSync()
+            },
+            sliderTestTag = "pro_extra_dim_slider",
+        )
+        WakanaHairline()
+        WakanaSwitchRow(
+            title = "Layar Tetap Menyala (Always Awake)",
+            subtitle = "Mencegah layar mati otomatis saat memantau FPS, membaca, atau bermain game.",
+            checked = keepAwake,
+            onCheckedChange = { on ->
+                keepAwake = on
+                prefs.setKeepAwakeEnabled(on)
+                ensureOverlayAndSync()
+                onToast(if (on) "Layar dijaga tetap menyala" else "Pengatur waktu layar kembali normal")
+            },
+            switchTestTag = "pro_keep_awake_switch",
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackgroundSoundsCard() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var activeType by remember { mutableIntStateOf(ProFeaturesEngine.ambientPlayingType) }
+    var vol by remember { mutableIntStateOf(prefs.ambientSoundVol()) }
+
+    DisposableEffect(Unit) {
+        val l = Runnable { activeType = ProFeaturesEngine.ambientPlayingType }
+        ProFeaturesEngine.addListener(l)
+        onDispose { ProFeaturesEngine.removeListener(l) }
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("7. Background Sounds (Suara Latar Fokus)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Suara latar sintetis 100% offline bergaya iOS untuk fokus, relaksasi, atau tidur.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ProFeaturesEngine.AMBIENT_LABELS.forEachIndexed { idx, label ->
+                val selected = activeType == idx
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color(0x18FFFFFF))
+                        .border(1.dp, if (selected) WakanaPalette.White else WakanaPalette.Line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            activeType = idx
+                            ProFeaturesEngine.setAmbientSound(context, idx, vol)
+                        }
+                        .testTag("pro_ambient_chip_$idx")
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) WakanaPalette.Black else WakanaPalette.White,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaSliderRow(
+            label = "Volume",
+            value = vol,
+            min = 10,
+            max = 100,
+            unit = "%",
+            onValueChange = {
+                vol = it
+                prefs.setAmbientSoundVol(it)
+            },
+            sliderTestTag = "pro_ambient_vol_slider",
+        )
+    }
+}
+
+@Composable
+private fun BatteryHealthChargeLimitCard() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var limitOn by remember { mutableStateOf(prefs.chargeLimitEnabled()) }
+    var limitPct by remember { mutableIntStateOf(prefs.chargeLimitPct()) }
+    var battHealthText by remember { mutableStateOf("Memeriksa kesehatan baterai...") }
+
+    DisposableEffect(Unit) {
+        val br = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent?) {
+                if (i == null) return
+                val mv = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+                val temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+                val health = when (i.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)) {
+                    BatteryManager.BATTERY_HEALTH_GOOD -> "Baik"
+                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Panas berlebih"
+                    BatteryManager.BATTERY_HEALTH_DEAD -> "Lemah"
+                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Tegangan tinggi"
+                    else -> "Normal"
+                }
+                val vStr = if (mv > 0) String.format(Locale.US, "%.2fV", mv / 1000f) else "–"
+                battHealthText = String.format(Locale.US, "Kondisi: %s · Tegangan %s · Suhu %.1f°C", health, vStr, temp)
+            }
+        }
+        try {
+            val st = ContextCompat.registerReceiver(context, br, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+            if (st != null) br.onReceive(context, st)
+        } catch (_: Throwable) {
+        }
+        onDispose {
+            try {
+                context.unregisterReceiver(br)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("8. Batas Pengisian Daya & Kesehatan Baterai")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = battHealthText,
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Silver,
+        )
+        WakanaSwitchRow(
+            title = "Alarm batas cas (${limitPct}%)",
+            subtitle = "Kirim notifikasi & getaran saat baterai mencapai target agar umur baterai awet seperti iPhone Pro Max.",
+            checked = limitOn,
+            onCheckedChange = {
+                limitOn = it
+                prefs.setChargeLimitEnabled(it)
+            },
+            switchTestTag = "pro_charge_limit_switch",
+        )
+        WakanaSliderRow(
+            label = "Target cas",
+            value = limitPct,
+            min = 70,
+            max = 95,
+            unit = "%",
+            onValueChange = {
+                limitPct = it
+                prefs.setChargeLimitPct(it)
+            },
+            sliderTestTag = "pro_charge_limit_slider",
+        )
+    }
+}
+
+@Composable
+private fun TorchProAndCameraCard() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var strength by remember { mutableIntStateOf(prefs.torchStrengthPct()) }
+    var torchOn by remember { mutableStateOf(ProFeaturesEngine.torchOn) }
+    var sosOn by remember { mutableStateOf(ProFeaturesEngine.torchSosRunning) }
+
+    DisposableEffect(Unit) {
+        val l = Runnable {
+            torchOn = ProFeaturesEngine.torchOn
+            sosOn = ProFeaturesEngine.torchSosRunning
+        }
+        ProFeaturesEngine.addListener(l)
+        onDispose { ProFeaturesEngine.removeListener(l) }
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("9. Kontrol Senter Pro, SOS & 10. Kamera Cepat")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (Build.VERSION.SDK_INT >= 33) {
+                "Atur intensitas kecerahan senter, nyalakan sinyal darurat SOS, atau buka kamera foto/video seketika."
+            } else {
+                "Nyalakan senter, sinyal kedip darurat SOS, atau buka kamera foto/video seketika."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            Spacer(modifier = Modifier.height(6.dp))
+            WakanaSliderRow(
+                label = "Terang senter",
+                value = strength,
+                min = 20,
+                max = 100,
+                unit = "%",
+                onValueChange = {
+                    strength = it
+                    ProFeaturesEngine.setTorchStrength(context, it)
+                },
+                sliderTestTag = "pro_torch_strength_slider",
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WakanaButton(
+                text = if (torchOn && !sosOn) "Matikan Senter" else "Senter",
+                primary = torchOn && !sosOn,
+                onClick = { ProFeaturesEngine.toggleTorch(context, strength) },
+                modifier = Modifier.weight(1f).testTag("pro_torch_toggle_button"),
+            )
+            WakanaButton(
+                text = if (sosOn) "Stop SOS" else "Kedip SOS",
+                primary = sosOn,
+                onClick = { ProFeaturesEngine.toggleSos(context) },
+                modifier = Modifier.weight(1f).testTag("pro_torch_sos_button"),
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WakanaButton(
+                text = "Kamera Foto",
+                primary = false,
+                onClick = { ProFeaturesEngine.launchCamera(context, video = false) },
+                modifier = Modifier.weight(1f).testTag("pro_camera_photo_button"),
+            )
+            WakanaButton(
+                text = "Kamera Video",
+                primary = false,
+                onClick = { ProFeaturesEngine.launchCamera(context, video = true) },
+                modifier = Modifier.weight(1f).testTag("pro_camera_video_button"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaterpassAndCompassCard() {
+    val context = LocalContext.current
+    var active by remember { mutableStateOf(false) }
+    var rollDeg by remember { mutableFloatStateOf(0f) }
+    var pitchDeg by remember { mutableFloatStateOf(0f) }
+    var azimuthDeg by remember { mutableIntStateOf(0) }
+    var wasLevel by remember { mutableStateOf(false) }
+
+    DisposableEffect(active) {
+        if (!active) return@DisposableEffect onDispose { }
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val mag = sm?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        val g = FloatArray(3)
+        val m = FloatArray(3)
+        var hasG = false
+        var hasM = false
+        val rot = FloatArray(9)
+        val orient = FloatArray(3)
+
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(ev: SensorEvent) {
+                if (ev.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+                    System.arraycopy(ev.values, 0, g, 0, 3)
+                    hasG = true
+                    val norm = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).coerceAtLeast(0.01f)
+                    rollDeg = Math.toDegrees(atan2(g[0].toDouble(), g[2].toDouble())).toFloat()
+                    pitchDeg = Math.toDegrees(atan2(g[1].toDouble(), norm.toDouble())).toFloat()
+                    val isLevel = abs(rollDeg) < 1.2f && abs(pitchDeg) < 1.2f
+                    if (isLevel && !wasLevel) ProFeaturesEngine.vibrateTick(context)
+                    wasLevel = isLevel
+                } else if (ev.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
+                    System.arraycopy(ev.values, 0, m, 0, 3)
+                    hasM = true
+                }
+                if (hasG && hasM && SensorManager.getRotationMatrix(rot, null, g, m)) {
+                    SensorManager.getOrientation(rot, orient)
+                    val deg = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0).roundToInt()
+                    azimuthDeg = deg
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (accel != null) sm.registerListener(l, accel, SensorManager.SENSOR_DELAY_UI)
+        if (mag != null) sm.registerListener(l, mag, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm?.unregisterListener(l) }
+    }
+
+    val cardinal = when {
+        azimuthDeg < 23 || azimuthDeg >= 338 -> "U"
+        azimuthDeg < 68 -> "TL"
+        azimuthDeg < 113 -> "T"
+        azimuthDeg < 158 -> "TG"
+        azimuthDeg < 203 -> "S"
+        azimuthDeg < 248 -> "BD"
+        azimuthDeg < 293 -> "B"
+        else -> "BL"
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("11. Waterpass Level & Kompas (Sensor Asli)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Mengukur kemiringan bidang (0,0° rata dengan getar) dan arah kompas langsung dari sensor percepatan & magnet perangkat.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        if (active) {
+            Spacer(modifier = Modifier.height(12.dp))
+            val isFlat = abs(rollDeg) < 1.5f && abs(pitchDeg) < 1.5f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Canvas(modifier = Modifier.size(72.dp)) {
+                    val rad = size.minDimension / 2f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(
+                        color = if (isFlat) Color(0xFF66EE99) else Color(0x55FFFFFF),
+                        radius = rad - 2f,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color(0x44FFFFFF),
+                        radius = rad * 0.25f,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    val dx = (-rollDeg / 35f).coerceIn(-1f, 1f) * (rad * 0.65f)
+                    val dy = (pitchDeg / 35f).coerceIn(-1f, 1f) * (rad * 0.65f)
+                    drawCircle(
+                        color = if (isFlat) Color(0xFF66EE99) else WakanaPalette.White,
+                        radius = 7.dp.toPx(),
+                        center = Offset(center.x + dx, center.y + dy),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFlat) "Rata Sempurna (0°)" else String.format(Locale.US, "Miring X %.1f° · Y %.1f°", rollDeg, pitchDeg),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isFlat) Color(0xFF66EE99) else WakanaPalette.White,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Kompas: $azimuthDeg° ($cardinal)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = WakanaPalette.Silver,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaButton(
+            text = if (active) "Tutup Sensor Level & Kompas" else "Aktifkan Sensor Level & Kompas",
+            primary = !active,
+            onClick = { active = !active },
+            modifier = Modifier.testTag("pro_level_compass_button"),
+        )
+    }
+}
+
+@Composable
+private fun ClipboardPrivacyCard(onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    var autoClear by remember { mutableStateOf(prefs.autoClearClipEnabled()) }
+
+    WakanaCard {
+        WakanaSectionTitle("Privasi Papan Klip (Clipboard Guard)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Hapus riwayat teks salinan sensitif seperti kata sandi atau PIN dalam satu ketukan seperti perlindungan papan klip iOS.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaButton(
+            text = "Bersihkan Papan Klip Sekarang",
+            primary = false,
+            onClick = {
+                ProFeaturesEngine.clearClipboard(context, silent = true)
+                onToast("Papan klip dikosongkan")
+            },
+            modifier = Modifier.testTag("pro_clear_clipboard_button"),
+        )
+        WakanaSwitchRow(
+            title = "Auto-hapus setelah 60 detik",
+            subtitle = "Jadwalkan pembersihan otomatis papan klip tiap kali diaktifkan.",
+            checked = autoClear,
+            onCheckedChange = { on ->
+                autoClear = on
+                prefs.setAutoClearClipEnabled(on)
+                if (on) {
+                    ProFeaturesEngine.scheduleAutoClearClipboard(context)
+                    onToast("Papan klip akan dibersihkan dalam 60 detik")
+                }
+            },
+            switchTestTag = "pro_auto_clear_clip_switch",
+        )
+    }
+}

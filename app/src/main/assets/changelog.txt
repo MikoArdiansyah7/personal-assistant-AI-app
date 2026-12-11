@@ -1,5 +1,17 @@
 # Riwayat perubahan
 
+## 1.7.0 - 2026-12-11
+Penambahan 11 fitur berguna ala iPhone 17 / 18 Pro Max yang terintegrasi dengan sensor, overlay, audio, dan Dynamic Island.
+- Action Button Kustom & Goyangkan HP (Shake Action): pilih 1 dari 10 aksi cepat dan picu dari Dynamic Island atau dengan menggoyangkan ponsel.
+- Live Activity Timer Fokus di Dynamic Island: hitung mundur langsung di tompel dengan notifikasi & getar penanda saat selesai.
+- Mode StandBy OLED: jam meja layar penuh hitam pekat dengan mode merah malam, watt pengisian daya, suhu baterai, dan FPS.
+- Night Shift & Redup Ekstra tanpa root, serta mode Layar Tetap Menyala (Always Awake).
+- Background Sounds: pemutar suara latar fokus (Hujan, White Noise, Brown Noise, Ombak) 100% offline.
+- Pengingat Batas Cas 70–95% & pemantau kesehatan tegangan baterai.
+- Kontrol Senter Pro (atur intensitas pada Android 13+, kedip darurat SOS) dan peluncur Kamera Foto/Video cepat.
+- Waterpass Level & Kompas menggunakan sensor percepatan dan magnet asli perangkat.
+- Privasi Papan Klip (Clipboard Guard) dengan pembersihan sekali ketuk maupun otomatis 60 detik.
+
 ## 1.6.1 - 2026-12-11
 Penyempurnaan Dynamic Island bergaya iPhone 17 / 18 Pro Max.
 - Tampilan kapsul saat idle kini dibuat lebih pendek dan hitam pekat mulus tanpa titik atau lingkaran kamera di dalamnya, sehingga hanya memanjang saat ada notifikasi, musik, atau pengisian daya.

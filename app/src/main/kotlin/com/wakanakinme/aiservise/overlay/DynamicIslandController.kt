@@ -68,6 +68,7 @@ class DynamicIslandController(private val ctx: Context) :
     private var battCharging = false
     private var battWatts = 0.0
     private var lastWasCharging = false
+    private var chargeLimitAlerted = false
 
     private var cfgReceiver: BroadcastReceiver? = null
     private var batReceiver: BroadcastReceiver? = null
@@ -93,6 +94,9 @@ class DynamicIslandController(private val ctx: Context) :
     private val fwListener = Runnable {
         pushSystemStats()
     }
+    private val proListener = Runnable {
+        main.post { island?.syncProState() }
+    }
     private val statsTick = object : Runnable {
         override fun run() {
             if (!shown) return
@@ -116,10 +120,12 @@ class DynamicIslandController(private val ctx: Context) :
         RecorderService.addListener(recListener)
         FirewallVpnService.addListener(fwListener)
         WakanaNotificationService.Bridge.addListener(this)
+        com.wakanakinme.aiservise.pro.ProFeaturesEngine.addListener(proListener)
         registerConfigReceiver()
         registerBatteryReceiver()
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
         island?.setMusicActive(audio?.isMusicActive == true, WakanaNotificationService.Bridge.media)
+        island?.syncProState()
         main.post(statsTick)
     }
 
@@ -133,6 +139,7 @@ class DynamicIslandController(private val ctx: Context) :
         RecorderService.removeListener(recListener)
         FirewallVpnService.removeListener(fwListener)
         WakanaNotificationService.Bridge.removeListener(this)
+        com.wakanakinme.aiservise.pro.ProFeaturesEngine.removeListener(proListener)
         cfgReceiver?.let {
             try {
                 ctx.unregisterReceiver(it)
@@ -488,6 +495,7 @@ class DynamicIslandController(private val ctx: Context) :
         pushSystemStats()
         if (battCharging && !lastWasCharging) {
             lastWasCharging = true
+            chargeLimitAlerted = false
             val iv = island
             if (iv != null && iv.mode != DynamicIslandView.MODE_EXPANDED) {
                 iv.setMode(DynamicIslandView.MODE_CHARGE)
@@ -496,6 +504,40 @@ class DynamicIslandController(private val ctx: Context) :
             }
         } else if (!battCharging) {
             lastWasCharging = false
+            chargeLimitAlerted = false
+        }
+
+        if (battCharging && prefs.chargeLimitEnabled() && battPct >= prefs.chargeLimitPct() && !chargeLimitAlerted) {
+            chargeLimitAlerted = true
+            notifyChargeLimitReached(prefs.chargeLimitPct())
+        }
+    }
+
+    private fun notifyChargeLimitReached(limitPct: Int) {
+        com.wakanakinme.aiservise.pro.ProFeaturesEngine.vibratePulse(ctx, longArrayOf(0, 180, 100, 220))
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(
+                    android.app.NotificationChannel(
+                        "wakana_pro_alerts",
+                        "Pengingat Pro & Timer",
+                        android.app.NotificationManager.IMPORTANCE_DEFAULT,
+                    ),
+                )
+            }
+            val b = if (Build.VERSION.SDK_INT >= 26) {
+                android.app.Notification.Builder(ctx, "wakana_pro_alerts")
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(ctx)
+            }
+            b.setSmallIcon(com.wakanakinme.aiservise.R.drawable.ic_stat_w)
+                .setContentTitle("Batas pengisian $limitPct% tercapai")
+                .setContentText("Cabut pengisi daya untuk menjaga kesehatan baterai.")
+                .setAutoCancel(true)
+            nm.notify(2042, b.build())
+        } catch (_: Throwable) {
         }
     }
 

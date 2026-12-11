@@ -61,6 +61,7 @@ class DynamicIslandView(
         const val MODE_CHARGE = 3
         const val MODE_NOTIF = 4
         const val MODE_EXPANDED = 5
+        const val MODE_TIMER = 6
     }
 
     var mode: Int = MODE_IDLE
@@ -142,6 +143,8 @@ class DynamicIslandView(
     private val expBtnRec: TextView
     private val expBtnFw: TextView
     private val expBtnTorch: TextView
+    private val expBtnTimer: TextView
+    private val expBtnNight: TextView
 
     init {
         setWillNotDraw(false)
@@ -346,7 +349,7 @@ class DynamicIslandView(
         chipRow.addView(expChipFw, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         expandedCol.addView(chipRow, sectionLp())
 
-        // Quick action bar
+        // Quick action bar 1
         val actionRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         expBtnRec = quickActionBtn(context, "Rekam") {
             actions.onCollapse()
@@ -369,6 +372,35 @@ class DynamicIslandView(
         actionRow.addView(expBtnTorch, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
         actionRow.addView(appBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         expandedCol.addView(actionRow, sectionLp())
+
+        // Quick action bar 2 (iPhone 17/18 Pro Max Pro Tools)
+        val proRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val actBtn = quickActionBtn(context, "Action") {
+            actions.onCollapse()
+            com.wakanakinme.aiservise.pro.ProFeaturesEngine.executeActionButton(context)
+        }
+        val standByBtn = quickActionBtn(context, "StandBy") {
+            actions.onCollapse()
+            com.wakanakinme.aiservise.pro.ProFeaturesEngine.launchStandBy(context)
+        }
+        expBtnTimer = quickActionBtn(context, "Timer") {
+            com.wakanakinme.aiservise.pro.ProFeaturesEngine.toggleFocusTimer(context)
+            syncProState()
+        }
+        expBtnNight = quickActionBtn(context, "Night") {
+            val p = Prefs.get(context)
+            p.setNightShiftEnabled(!p.nightShiftEnabled())
+            OverlayService.syncOrStop(context)
+            OverlayService.applyNow()
+            updateDynamicTexts()
+        }
+        styleQuickAction(actBtn, false, "Action")
+        styleQuickAction(standByBtn, false, "StandBy")
+        proRow.addView(actBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
+        proRow.addView(standByBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
+        proRow.addView(expBtnTimer, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
+        proRow.addView(expBtnNight, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        expandedCol.addView(proRow, sectionLp())
 
         addView(expandedCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         applyPrefs()
@@ -441,15 +473,23 @@ class DynamicIslandView(
         invalidate()
     }
 
+    fun syncProState() {
+        torchOn = com.wakanakinme.aiservise.pro.ProFeaturesEngine.torchOn
+        recomputeMode()
+        invalidate()
+    }
+
     fun recomputeMode() {
         if (mode == MODE_EXPANDED) {
             updateDynamicTexts()
             applyVisibilityForMode()
             return
         }
+        val timerActive = com.wakanakinme.aiservise.pro.ProFeaturesEngine.isTimerRunning()
         val target = when {
             notif != null && showNotif -> MODE_NOTIF
             recording -> MODE_RECORDING
+            timerActive -> MODE_TIMER
             isMediaVisible() -> MODE_MEDIA
             else -> MODE_IDLE
         }
@@ -466,7 +506,7 @@ class DynamicIslandView(
                     MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 )
-                w to max(dp(150f), expandedCol.measuredHeight)
+                w to max(dp(170f), expandedCol.measuredHeight)
             }
             MODE_NOTIF -> {
                 val w = min(maxW, (dp(294f) * max(0.85f, min(1.22f, s))).roundToInt())
@@ -478,13 +518,18 @@ class DynamicIslandView(
                 val h = dp(30f)
                 w to h
             }
+            MODE_TIMER -> {
+                val w = min(maxW, (dp(152f) * s).roundToInt())
+                val h = dp(28f)
+                w to h
+            }
             MODE_MEDIA -> {
                 val w = min(maxW, (dp(186f) * s).roundToInt())
                 val h = dp(28f)
                 w to h
             }
             else -> {
-                // Short, sleek iPhone 18/17 Pro Max idle pill; expands only when notif/media/charge arrives.
+                // Short, sleek iPhone 18/17 Pro Max idle pill; expands only when notif/media/charge/timer arrives.
                 val baseW = if (showFps && fpsState.ok()) 98f else 74f
                 val w = min(maxW, (dp(baseW) * s).roundToInt())
                 val h = dp(26f)
@@ -497,7 +542,7 @@ class DynamicIslandView(
         showMedia && (media.isPlaying || musicActive)
 
     private fun applyVisibilityForMode() {
-        compactRow.visibility = if (mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE) VISIBLE else GONE
+        compactRow.visibility = if (mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE || mode == MODE_TIMER) VISIBLE else GONE
         notifRow.visibility = if (mode == MODE_NOTIF) VISIBLE else GONE
         expandedCol.visibility = if (mode == MODE_EXPANDED) VISIBLE else GONE
 
@@ -551,6 +596,19 @@ class DynamicIslandView(
                     String.format(Locale.US, "+%.1fW", abs(battWatts))
                 } else ""
             }
+            MODE_TIMER -> {
+                val rem = com.wakanakinme.aiservise.pro.ProFeaturesEngine.remainingTimerSeconds()
+                compactLeftDotSpacer.layoutParams = (compactLeftDotSpacer.layoutParams as LinearLayout.LayoutParams).apply {
+                    width = 0
+                }
+                compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
+                    width = if (recording && showRecDot) dp(10f) else 0
+                }
+                compactArt.visibility = GONE
+                compactTitle.text = String.format(Locale.US, "⏳ %02d:%02d", rem / 60, rem % 60)
+                compactTitle.setTextColor(0xFFFFD666.toInt())
+                compactRightBadge.text = if (showFps && fpsState.ok()) fpsText else ""
+            }
             MODE_NOTIF -> {
                 val n = notif
                 if (n != null) {
@@ -600,7 +658,9 @@ class DynamicIslandView(
 
                 styleQuickAction(expBtnRec, recording, "Rekam")
                 styleQuickAction(expBtnFw, firewallOn, "Firewall")
-                styleQuickAction(expBtnTorch, torchOn, "Senter")
+                styleQuickAction(expBtnTorch, com.wakanakinme.aiservise.pro.ProFeaturesEngine.torchOn, "Senter")
+                styleQuickAction(expBtnTimer, com.wakanakinme.aiservise.pro.ProFeaturesEngine.isTimerRunning(), "Timer")
+                styleQuickAction(expBtnNight, Prefs.get(context).nightShiftEnabled(), "Night")
             }
             else -> {
                 compactLeftDotSpacer.layoutParams = (compactLeftDotSpacer.layoutParams as LinearLayout.LayoutParams).apply {
@@ -750,21 +810,9 @@ class DynamicIslandView(
     }
 
     private fun toggleTorch() {
-        try {
-            val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
-            for (id in cm.cameraIdList) {
-                val ch = cm.getCameraCharacteristics(id)
-                val flash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                val back = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
-                if (flash && back) {
-                    torchOn = !torchOn
-                    cm.setTorchMode(id, torchOn)
-                    updateDynamicTexts()
-                    return
-                }
-            }
-        } catch (_: Throwable) {
-        }
+        com.wakanakinme.aiservise.pro.ProFeaturesEngine.toggleTorch(context)
+        torchOn = com.wakanakinme.aiservise.pro.ProFeaturesEngine.torchOn
+        updateDynamicTexts()
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()

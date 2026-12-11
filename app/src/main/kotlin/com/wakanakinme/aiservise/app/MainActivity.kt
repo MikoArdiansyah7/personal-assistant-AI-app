@@ -1058,6 +1058,8 @@ private fun FeaturesTab(
                 }
             }
         }
+
+        proSuiteItems(onToast = { viewModel.emitToast(it) })
     }
 
     if (showAppPicker) {
