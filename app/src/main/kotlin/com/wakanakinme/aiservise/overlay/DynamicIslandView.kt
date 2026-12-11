@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -91,8 +90,6 @@ class DynamicIslandView(
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val lensPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val eqPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bgRect = RectF()
     private val borderRect = RectF()
@@ -100,9 +97,6 @@ class DynamicIslandView(
     private var borderGrad: LinearGradient? = null
     private var lastGradH = -1f
     private var lastBorderExpanded = false
-    private var lensGrad: RadialGradient? = null
-    private var lastLensCx = -1f
-    private var lastLensCy = -1f
 
     private var animRunning = false
     private val animTick = object : Runnable {
@@ -480,21 +474,20 @@ class DynamicIslandView(
                 w to h
             }
             MODE_CHARGE -> {
-                val w = min(maxW, (dp(200f) * s).roundToInt())
+                val w = min(maxW, (dp(198f) * s).roundToInt())
                 val h = dp(30f)
                 w to h
             }
             MODE_MEDIA -> {
-                val w = min(maxW, (dp(182f) * s).roundToInt())
+                val w = min(maxW, (dp(186f) * s).roundToInt())
                 val h = dp(28f)
                 w to h
             }
             else -> {
-                // iPhone 18 Pro Max slimmer Dynamic Island capsule (~30% narrower than earlier Pro Max);
-                // scale lengthens horizontally ("memanjang") while keeping slim OLED capsule height.
-                val baseW = if (showFps && fpsState.ok()) 112f else 86f
+                // Short, sleek iPhone 18/17 Pro Max idle pill; expands only when notif/media/charge arrives.
+                val baseW = if (showFps && fpsState.ok()) 98f else 74f
                 val w = min(maxW, (dp(baseW) * s).roundToInt())
-                val h = dp(27f)
+                val h = dp(26f)
                 w to h
             }
         }
@@ -508,7 +501,7 @@ class DynamicIslandView(
         notifRow.visibility = if (mode == MODE_NOTIF) VISIBLE else GONE
         expandedCol.visibility = if (mode == MODE_EXPANDED) VISIBLE else GONE
 
-        val padH = dp(11f)
+        val padH = dp(10f)
         when (mode) {
             MODE_EXPANDED -> {
                 val p = dp(14f)
@@ -531,7 +524,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(34f) else dp(24f)
+                    width = if (recording && showRecDot) dp(30f) else dp(22f)
                 }
                 if (media.art != null) {
                     compactArt.setImageBitmap(media.art)
@@ -549,7 +542,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(14f) else 0
+                    width = if (recording && showRecDot) dp(10f) else 0
                 }
                 compactArt.visibility = GONE
                 compactTitle.text = if (battPct >= 0) "⚡ Mengisi $battPct%" else "⚡ Mengisi daya"
@@ -614,7 +607,7 @@ class DynamicIslandView(
                     width = 0
                 }
                 compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(14f) else 0
+                    width = if (recording && showRecDot) dp(10f) else 0
                 }
                 compactArt.visibility = GONE
                 compactTitle.text = ""
@@ -653,20 +646,20 @@ class DynamicIslandView(
             val d = resources.displayMetrics.density
             val isExpandedOrNotif = mode == MODE_EXPANDED || mode == MODE_NOTIF
             val rad = if (mode == MODE_EXPANDED) dp(26f).toFloat() else min(w, h) / 2f
-            val inset = 0.6f * d
+            val inset = 0.5f * d
             bgRect.set(inset, inset, w - inset, h - inset)
-            // Pure pitch-black OLED glass in compact hardware pill mode, deep obsidian glass when expanded
+            // Seamless smooth pitch-black OLED capsule when compact; obsidian glass when expanded
             bgPaint.color = if (mode == MODE_EXPANDED) 0xF5020305.toInt() else 0xFF000000.toInt()
             c.drawRoundRect(bgRect, rad, rad, bgPaint)
 
-            // Subtle hardware glass bezel rim (ultra-faint on compact OLED pill, Liquid Glass on expanded)
+            // Ultra-subtle hairline rim so compact pill stays smooth black without harsh edges
             if (borderGrad == null || abs(lastGradH - h) > 2f || lastBorderExpanded != isExpandedOrNotif) {
                 borderGrad = LinearGradient(
                     0f, 0f, 0f, h,
                     if (isExpandedOrNotif) {
-                        intArrayOf(0x58FFFFFF, 0x18FFFFFF, 0x34FFFFFF)
+                        intArrayOf(0x52FFFFFF, 0x16FFFFFF, 0x2EFFFFFF)
                     } else {
-                        intArrayOf(0x28FFFFFF, 0x0AFFFFFF, 0x1CFFFFFF)
+                        intArrayOf(0x18FFFFFF, 0x06FFFFFF, 0x10FFFFFF)
                     },
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP
@@ -675,78 +668,29 @@ class DynamicIslandView(
                 lastBorderExpanded = isExpandedOrNotif
             }
             borderRect.set(inset, inset, w - inset, h - inset)
-            borderPaint.strokeWidth = max(1f, (if (isExpandedOrNotif) 1.0f else 0.65f) * d)
+            borderPaint.strokeWidth = max(1f, (if (isExpandedOrNotif) 0.95f else 0.5f) * d)
             borderPaint.shader = borderGrad
             c.drawRoundRect(borderRect, rad, rad, borderPaint)
 
-            // Subtle top specular highlight
-            sheenPaint.strokeWidth = max(1f, 0.7f * d)
-            sheenPaint.color = if (isExpandedOrNotif) 0x26FFFFFF else 0x14FFFFFF
-            val sheenMargin = max(dp(12f).toFloat(), rad * 0.85f)
-            if (w > sheenMargin * 2f + 8f) {
-                c.drawLine(sheenMargin, inset + 1.2f * d, w - sheenMargin, inset + 1.2f * d, sheenPaint)
-            }
-
-            // Realistic iPhone 18 Pro Max sapphire front camera lens + faint under-display IR aperture
-            if (mode == MODE_IDLE || mode == MODE_RECORDING) {
-                val lensCy = h / 2f
-                val lensCx = if (showFps && fpsState.ok()) w * 0.25f else w * 0.38f
-
-                // Faint under-glass TrueDepth aperture on the left when space permits
-                val irCx = lensCx - dp(12.5f)
-                if (irCx >= dp(11f)) {
-                    val irR = dp(2.9f).toFloat()
-                    lensPaint.shader = null
-                    lensPaint.color = 0xFF07080C.toInt()
-                    c.drawCircle(irCx, lensCy, irR, lensPaint)
-                    lensRimPaint.strokeWidth = max(0.8f, 0.55f * d)
-                    lensRimPaint.color = 0xFF141822.toInt()
-                    c.drawCircle(irCx, lensCy, irR, lensRimPaint)
+            // Subtle upper sheen only on expanded/notification glass surfaces so idle pill stays smooth pure black
+            if (isExpandedOrNotif) {
+                sheenPaint.strokeWidth = max(1f, 0.7f * d)
+                sheenPaint.color = 0x24FFFFFF
+                val sheenMargin = max(dp(12f).toFloat(), rad * 0.85f)
+                if (w > sheenMargin * 2f + 8f) {
+                    c.drawLine(sheenMargin, inset + 1.2f * d, w - sheenMargin, inset + 1.2f * d, sheenPaint)
                 }
-
-                // Anodized outer camera housing ring
-                val housingR = dp(5.3f).toFloat()
-                lensPaint.shader = null
-                lensPaint.color = 0xFF0A0C12.toInt()
-                c.drawCircle(lensCx, lensCy, housingR, lensPaint)
-                lensRimPaint.strokeWidth = max(0.8f, 0.6f * d)
-                lensRimPaint.color = 0xFF1A202E.toInt()
-                c.drawCircle(lensCx, lensCy, housingR, lensRimPaint)
-
-                // Deep sapphire-coated optical element
-                val glassR = dp(3.5f).toFloat()
-                if (lensGrad == null || abs(lastLensCx - lensCx) > 0.5f || abs(lastLensCy - lensCy) > 0.5f) {
-                    lensGrad = RadialGradient(
-                        lensCx - dp(0.9f),
-                        lensCy - dp(0.9f),
-                        glassR * 1.15f,
-                        intArrayOf(0xFF213C75.toInt(), 0xFF0C1732.toInt(), 0xFF03050A.toInt()),
-                        floatArrayOf(0f, 0.55f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    lastLensCx = lensCx
-                    lastLensCy = lensCy
-                }
-                lensPaint.shader = lensGrad
-                c.drawCircle(lensCx, lensCy, glassR, lensPaint)
-                lensPaint.shader = null
-
-                // Multi-coating cyan-blue & violet specular lens glints
-                lensPaint.color = 0x99A6D4FF.toInt()
-                c.drawCircle(lensCx - dp(1.05f), lensCy - dp(1.05f), dp(0.95f).toFloat(), lensPaint)
-                lensPaint.color = 0x55947BFF.toInt()
-                c.drawCircle(lensCx + dp(0.95f), lensCy + dp(0.95f), dp(0.65f).toFloat(), lensPaint)
             }
         }
         super.dispatchDraw(c)
 
-        // Draw static right-side yellow privacy dot ("titik kuning") & audio equalizer in compact pills
+        // Draw tiny static right-side yellow privacy dot ("titik kuning") ONLY when recording, plus media equalizer
         if (w <= 0f || h <= 0f) return
         val d = resources.displayMetrics.density
         if (mode != MODE_EXPANDED && mode != MODE_NOTIF && recording && showRecDot) {
-            val dotX = w - dp(12f).toFloat()
+            val dotX = w - dp(10.5f).toFloat()
             val dotY = h / 2f
-            val r = dp(3.0f).toFloat()
+            val r = dp(2.0f).toFloat()
             dotPaint.color = 0xFFFFCC00.toInt()
             c.drawCircle(dotX, dotY, r, dotPaint)
         }
@@ -754,7 +698,7 @@ class DynamicIslandView(
             val bars = 4
             val barW = max(1.6f * d, dp(2f).toFloat())
             val gap = dp(2f).toFloat()
-            val rightAnchor = w - (if (recording && showRecDot) dp(24f) else dp(12f)).toFloat()
+            val rightAnchor = w - (if (recording && showRecDot) dp(19f) else dp(10f)).toFloat()
             val totalW = bars * barW + (bars - 1) * gap
             if (rightAnchor > totalW + dp(40f)) {
                 val t = SystemClock.uptimeMillis() / 160.0

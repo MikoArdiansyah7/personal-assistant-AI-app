@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## 1.6.1 - 2026-12-11
+Penyempurnaan Dynamic Island bergaya iPhone 17 / 18 Pro Max.
+- Tampilan kapsul saat idle kini dibuat lebih pendek dan hitam pekat mulus tanpa titik atau lingkaran kamera di dalamnya, sehingga hanya memanjang saat ada notifikasi, musik, atau pengisian daya.
+- Titik kuning rekam layar dibuat lebih kecil, statis di sisi kanan, dan hanya muncul ketika perekaman sedang berjalan.
+
 ## 1.6.0 - 2026-12-11
 Pembaruan besar: Dynamic Island ala iPhone 18 Pro Max, tampilan Liquid Glass, perbaikan FPS dengan dukungan Root & Shizuku, firewall offline ketat, dan penyempurnaan overlay.
 - Dynamic Island (Android 8+): kapsul OLED hitam pekat bergaya iPhone 18 Pro Max dengan lensa kamera safir & sensor IR samar, otomatis mengikuti posisi kamera depan (kiri, tengah, kanan), dapat digeser dan diperpanjang secara horizontal tanpa membesar ke atas, serta titik kuning rekam layar statis di sisi kanan.

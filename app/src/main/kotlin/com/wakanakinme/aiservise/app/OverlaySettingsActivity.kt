@@ -286,7 +286,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 }
 
                 WakanaCard {
-                    WakanaSectionTitle("Dynamic Island (iPhone 18 Pro Max)")
+                    WakanaSectionTitle("Dynamic Island (iPhone 17 / 18 Pro Max)")
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Live top bezel & punch-hole preview
@@ -304,8 +304,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     ) {
                         val previewW = maxWidth
                         val pillScale = (islandScale / 100f).coerceIn(0.65f, 1.5f)
-                        val pillW = (112.dp * pillScale).coerceAtMost(previewW - 24.dp)
-                        val pillH = 24.dp
+                        val pillW = (84.dp * pillScale).coerceAtMost(previewW - 24.dp)
+                        val pillH = 23.dp
                         val punchSize = 9.dp
                         val punchX = (previewW - punchSize) * cameraCenterRatio
                         val basePillX = (previewW - pillW) * cameraCenterRatio
@@ -313,61 +313,27 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         val scaledOffsetY = (6f + (islandOffsetY - 6) * 0.28f).coerceIn(2f, 56f).dp
                         val clampedPillX = (basePillX + scaledOffsetX).coerceIn(8.dp, (previewW - pillW - 8.dp).coerceAtLeast(8.dp))
 
-                        // Detected / chosen front camera punch-hole indicator
+                        // Subtle detected / chosen front camera guide
                         Box(
                             modifier = Modifier
                                 .offset(x = punchX, y = 8.dp)
                                 .size(punchSize)
                                 .clip(CircleShape)
-                                .background(Color(0xFF000000))
-                                .border(1.dp, Color(0x40A0B0C8), CircleShape),
+                                .border(0.8.dp, Color(0x2CA0B0C8), CircleShape),
                         )
 
-                        // Scaled iPhone 18 Pro Max Dynamic Island pill (stretches horizontally, slim OLED height)
+                        // Seamless smooth pure-black OLED Dynamic Island capsule (no inner dots when idle)
                         Row(
                             modifier = Modifier
                                 .offset(x = clampedPillX, y = scaledOffsetY)
                                 .size(width = pillW, height = pillH)
                                 .clip(CircleShape)
                                 .background(Color(0xFF000000))
-                                .border(0.75.dp, Color(0x2EFFFFFF), CircleShape)
+                                .border(0.5.dp, Color(0x1CFFFFFF), CircleShape)
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.End,
                         ) {
-                            // Subtle IR aperture + sapphire front-camera lens with blue glint
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(5.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF07080C))
-                                        .border(0.6.dp, Color(0xFF141822), CircleShape),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF0A0C12))
-                                        .border(0.7.dp, Color(0xFF1A202E), CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.radialGradient(
-                                                    colors = listOf(Color(0xFF213C75), Color(0xFF0A1328), Color(0xFF03050A)),
-                                                ),
-                                            ),
-                                    )
-                                }
-                            }
-
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -393,7 +359,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                 if (islandShowRecorderDot) {
                                     Box(
                                         modifier = Modifier
-                                            .size(6.dp)
+                                            .size(4.dp)
                                             .clip(CircleShape)
                                             .background(Color(0xFFFFCC00)),
                                     )
