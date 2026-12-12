@@ -1,5 +1,12 @@
 # Riwayat perubahan
 
+## 1.8.3 - 2026-12-12
+Pemisahan penuh pengaturan Dynamic Island untuk **Berdiri**, **Miring Kiri**, dan **Miring Kanan**, peningkatan presisi kamera & rotasi, serta mode musik/video tanpa menarik logo aplikasi lain.
+- **3 Mode Terpisah Total (Berdiri, Miring Kiri, Miring Kanan):** Masing-masing orientasi kini memiliki saklar aktif On/Off sendiri, panjang tompel sendiri, tebal tompel sendiri, perataan kamera sendiri, geser X/Y sendiri, dan tembus sentuhan sendiri—mengubah Miring Kiri/Kanan tidak pernah lagi menggeser atau mengubah ukuran mode Berdiri maupun sebaliknya.
+- **Pratinjau Langsung & Auto-Ikut Posisi HP:** Tersedia tab **Berdiri / Miring Kiri / Miring Kanan** lengkap dengan kotak pratinjau orientasi masing-masing dan saklar **Pratinjau langsung di layar** sementara; saat pratinjau mati (atau keluar pengaturan), Dynamic Island otomatis mengikuti posisi HP sekarang. Jika suatu orientasi dimatikan, Island otomatis bersembunyi di orientasi tersebut.
+- **Presisi Cutout & Flip 180° Instan:** Cache kamera dipisah per orientasi agar tidak saling menimpa, prioritas pembacaan menggunakan `DisplayCutout` layar penuh, dan `DisplayListener` memastikan flip langsung Miring Kiri ↔ Miring Kanan berpindah seketika.
+- **Musik & Video Tetap Dinamis Tanpa Tarik Logo Apk Lain:** Saat memutar musik atau menonton video tanpa sampul album (atau saat aplikasi tidak dapat mengirim notifikasi ke Dynamic Island), kapsul tetap tampil hitam mulus tanpa menarik ikon peluncur aplikasi lain sambil tetap menampilkan animasi equalizer dinamis.
+
 ## 1.8.2 - 2026-12-12
 Penambahan fitur **Cadangan Pengaturan (.json)** di tab Profil untuk menyimpan dan memulihkan semua setelan secara manual.
 - **Simpan & Muat Manual Tanpa Izin Penyimpanan Tambahan:** Pilih sendiri lokasi simpan dan file `.json` melalui pemilih dokumen sistem Android (Storage Access Framework), tanpa proses latar belakang.

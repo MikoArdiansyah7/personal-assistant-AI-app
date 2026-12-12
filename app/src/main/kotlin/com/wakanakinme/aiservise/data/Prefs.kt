@@ -203,14 +203,14 @@ class Prefs private constructor(context: Context) {
     // ---- dynamic island ----
     fun islandEnabled(): Boolean = bool("island_enabled", false)
     fun setIslandEnabled(v: Boolean) = setBool("island_enabled", v)
+
+    // Portrait (Berdiri) — independent settings
+    fun islandPortEnabled(): Boolean = bool("island_port_enabled", true)
+    fun setIslandPortEnabled(v: Boolean) = setBool("island_port_enabled", v)
     fun islandScale(): Int = integer("island_scale", 100).coerceIn(65, 150)
     fun setIslandScale(v: Int) = setInt("island_scale", v.coerceIn(65, 150))
     fun islandHeightDp(): Int = integer("island_height_dp", 28).coerceIn(20, 48)
     fun setIslandHeightDp(v: Int) = setInt("island_height_dp", v.coerceIn(20, 48))
-
-    /** 0 = Oranye iPhone (#FF9F0A), 1 = Kuning (#FFCC00), 2 = Merah (#FF3B30), 3 = Hijau (#30D158) */
-    fun islandRecDotColor(): Int = integer("island_rec_dot_color", 0).coerceIn(0, 3)
-    fun setIslandRecDotColor(v: Int) = setInt("island_rec_dot_color", v.coerceIn(0, 3))
 
     /** Portrait: 0 = auto (follow camera), 1 = left, 2 = center, 3 = right */
     fun islandAlign(): Int = integer("island_align", 0).coerceIn(0, 3)
@@ -224,21 +224,57 @@ class Prefs private constructor(context: Context) {
     fun islandOffsetY(): Int = integer("island_offset_y", 6).coerceIn(-12, 140)
     fun setIslandOffsetY(v: Int) = setInt("island_offset_y", v.coerceIn(-12, 140))
 
-    /** Landscape: 0 = auto (follow camera edge & rotation), 1 = kiri, 2 = kanan */
-    fun islandLandAlign(): Int = integer("island_land_align", 0).coerceIn(0, 2)
-    fun setIslandLandAlign(v: Int) = setInt("island_land_align", v.coerceIn(0, 2))
+    // Horizontal Kiri (ROTATION_90, camera on left edge) — independent settings
+    fun islandLeftEnabled(): Boolean = bool("island_left_enabled", true)
+    fun setIslandLeftEnabled(v: Boolean) = setBool("island_left_enabled", v)
+    fun islandLeftScale(): Int = integer("island_left_scale", 100).coerceIn(65, 150)
+    fun setIslandLeftScale(v: Int) = setInt("island_left_scale", v.coerceIn(65, 150))
+    fun islandLeftHeightDp(): Int = integer("island_left_height_dp", 28).coerceIn(20, 48)
+    fun setIslandLeftHeightDp(v: Int) = setInt("island_left_height_dp", v.coerceIn(20, 48))
 
-    /** Landscape inset distance from active left/right edge in dp (-12..140). */
-    fun islandLandOffsetX(): Int = integer("island_land_offset_x", 6).coerceIn(-12, 140)
-    fun setIslandLandOffsetX(v: Int) = setInt("island_land_offset_x", v.coerceIn(-12, 140))
+    /** Horizontal Kiri: 0 = auto (follow camera), 1 = atas, 2 = tengah, 3 = bawah */
+    fun islandLeftAlign(): Int = integer("island_left_align", 0).coerceIn(0, 3)
+    fun setIslandLeftAlign(v: Int) = setInt("island_left_align", v.coerceIn(0, 3))
 
-    /** Landscape vertical offset along active side edge in dp (-180..180). */
-    fun islandLandOffsetY(): Int = integer("island_land_offset_y", 0).coerceIn(-180, 180)
-    fun setIslandLandOffsetY(v: Int) = setInt("island_land_offset_y", v.coerceIn(-180, 180))
+    /** Horizontal Kiri inset offset from left edge in dp (-30..140). */
+    fun islandLeftOffsetX(): Int = integer("island_left_offset_x", 0).coerceIn(-30, 140)
+    fun setIslandLeftOffsetX(v: Int) = setInt("island_left_offset_x", v.coerceIn(-30, 140))
 
-    /** Prevent accidental taps/drags on compact Dynamic Island while in Landscape (gaming touch-through). */
-    fun islandLockInLandscape(): Boolean = bool("island_lock_landscape", false)
-    fun setIslandLockInLandscape(v: Boolean) = setBool("island_lock_landscape", v)
+    /** Horizontal Kiri vertical offset along left edge in dp (-180..180). */
+    fun islandLeftOffsetY(): Int = integer("island_left_offset_y", 0).coerceIn(-180, 180)
+    fun setIslandLeftOffsetY(v: Int) = setInt("island_left_offset_y", v.coerceIn(-180, 180))
+
+    /** Touch-through in Horizontal Kiri (gaming anti-accidental tap). */
+    fun islandLeftLockTouch(): Boolean = bool("island_left_lock_touch", false)
+    fun setIslandLeftLockTouch(v: Boolean) = setBool("island_left_lock_touch", v)
+
+    // Horizontal Kanan (ROTATION_270, camera on right edge) — independent settings
+    fun islandRightEnabled(): Boolean = bool("island_right_enabled", true)
+    fun setIslandRightEnabled(v: Boolean) = setBool("island_right_enabled", v)
+    fun islandRightScale(): Int = integer("island_right_scale", 100).coerceIn(65, 150)
+    fun setIslandRightScale(v: Int) = setInt("island_right_scale", v.coerceIn(65, 150))
+    fun islandRightHeightDp(): Int = integer("island_right_height_dp", 28).coerceIn(20, 48)
+    fun setIslandRightHeightDp(v: Int) = setInt("island_right_height_dp", v.coerceIn(20, 48))
+
+    /** Horizontal Kanan: 0 = auto (follow camera), 1 = atas, 2 = tengah, 3 = bawah */
+    fun islandRightAlign(): Int = integer("island_right_align", 0).coerceIn(0, 3)
+    fun setIslandRightAlign(v: Int) = setInt("island_right_align", v.coerceIn(0, 3))
+
+    /** Horizontal Kanan inset offset from right edge in dp (-30..140). */
+    fun islandRightOffsetX(): Int = integer("island_right_offset_x", 0).coerceIn(-30, 140)
+    fun setIslandRightOffsetX(v: Int) = setInt("island_right_offset_x", v.coerceIn(-30, 140))
+
+    /** Horizontal Kanan vertical offset along right edge in dp (-180..180). */
+    fun islandRightOffsetY(): Int = integer("island_right_offset_y", 0).coerceIn(-180, 180)
+    fun setIslandRightOffsetY(v: Int) = setInt("island_right_offset_y", v.coerceIn(-180, 180))
+
+    /** Touch-through in Horizontal Kanan (gaming anti-accidental tap). */
+    fun islandRightLockTouch(): Boolean = bool("island_right_lock_touch", false)
+    fun setIslandRightLockTouch(v: Boolean) = setBool("island_right_lock_touch", v)
+
+    /** 0 = Oranye iPhone (#FF9F0A), 1 = Kuning (#FFCC00), 2 = Merah (#FF3B30), 3 = Hijau (#30D158) */
+    fun islandRecDotColor(): Int = integer("island_rec_dot_color", 0).coerceIn(0, 3)
+    fun setIslandRecDotColor(v: Int) = setInt("island_rec_dot_color", v.coerceIn(0, 3))
 
     fun islandShowNotif(): Boolean = bool("island_show_notif", true)
     fun setIslandShowNotif(v: Boolean) = setBool("island_show_notif", v)
@@ -249,12 +285,23 @@ class Prefs private constructor(context: Context) {
     fun islandShowFps(): Boolean = bool("island_show_fps", true)
     fun setIslandShowFps(v: Boolean) = setBool("island_show_fps", v)
 
+    // Detected cutout caches stored independently per orientation
     fun islandCutoutAlign(): Int = integer("island_cutout_align", 2).coerceIn(1, 3)
     fun setIslandCutoutAlign(v: Int) = setInt("island_cutout_align", v.coerceIn(1, 3))
     fun islandCutoutXRatio(): Float = flt("island_cutout_x_ratio", 0.5f).coerceIn(0.05f, 0.95f)
     fun setIslandCutoutXRatio(v: Float) = setFloat("island_cutout_x_ratio", v.coerceIn(0.05f, 0.95f))
     fun islandCutoutTopDp(): Int = integer("island_cutout_top_dp", 6).coerceIn(0, 48)
     fun setIslandCutoutTopDp(v: Int) = setInt("island_cutout_top_dp", v.coerceIn(0, 48))
+
+    fun islandCutoutLeftYRatio(): Float = flt("island_cutout_left_y_ratio", -1f)
+    fun setIslandCutoutLeftYRatio(v: Float) = setFloat("island_cutout_left_y_ratio", v.coerceIn(0.05f, 0.95f))
+    fun islandCutoutLeftInsetDp(): Int = integer("island_cutout_left_inset_dp", -1)
+    fun setIslandCutoutLeftInsetDp(v: Int) = setInt("island_cutout_left_inset_dp", v.coerceIn(0, 48))
+
+    fun islandCutoutRightYRatio(): Float = flt("island_cutout_right_y_ratio", -1f)
+    fun setIslandCutoutRightYRatio(v: Float) = setFloat("island_cutout_right_y_ratio", v.coerceIn(0.05f, 0.95f))
+    fun islandCutoutRightInsetDp(): Int = integer("island_cutout_right_inset_dp", -1)
+    fun setIslandCutoutRightInsetDp(v: Int) = setInt("island_cutout_right_inset_dp", v.coerceIn(0, 48))
 
     // ---- iPhone 17 / 18 Pro Max suite ----
     /** 0=Senter, 1=Kamera Foto, 2=Kamera Video, 3=Rekam Layar, 4=Mode Hening, 5=Kunci Layar, 6=Tangkap Layar, 7=Firewall, 8=StandBy, 9=Timer Fokus */

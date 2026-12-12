@@ -74,12 +74,15 @@ import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.Context
+import android.view.WindowManager
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.overlay.CutoutDetector
+import com.wakanakinme.aiservise.overlay.DynamicIslandController
 import com.wakanakinme.aiservise.overlay.DynamicIslandView
 import com.wakanakinme.aiservise.overlay.FpsBubbleView
 import com.wakanakinme.aiservise.overlay.Gestures
@@ -126,23 +129,52 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val wm = remember { context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager }
+    var currentPhoneMode by remember {
+        val dm = context.resources.displayMetrics
+        mutableIntStateOf(CutoutDetector.detectOrientationMode(context, wm, dm.widthPixels, dm.heightPixels))
+    }
+    var selectedIslandMode by remember { mutableIntStateOf(currentPhoneMode) }
+    var livePreviewOnScreen by remember { mutableStateOf(false) }
+
     var islandEnabled by remember { mutableStateOf(prefs.islandEnabled()) }
-    var islandScale by remember { mutableIntStateOf(prefs.islandScale()) }
-    var islandHeightDp by remember { mutableIntStateOf(prefs.islandHeightDp()) }
+
+    // Portrait (Berdiri) — independent state
+    var portEnabled by remember { mutableStateOf(prefs.islandPortEnabled()) }
+    var portScale by remember { mutableIntStateOf(prefs.islandScale()) }
+    var portHeightDp by remember { mutableIntStateOf(prefs.islandHeightDp()) }
+    var portAlign by remember { mutableIntStateOf(prefs.islandAlign()) }
+    var portOffsetX by remember { mutableIntStateOf(prefs.islandOffsetX()) }
+    var portOffsetY by remember { mutableIntStateOf(prefs.islandOffsetY()) }
+
+    // Horizontal Kiri (ROTATION_90) — independent state
+    var leftEnabled by remember { mutableStateOf(prefs.islandLeftEnabled()) }
+    var leftScale by remember { mutableIntStateOf(prefs.islandLeftScale()) }
+    var leftHeightDp by remember { mutableIntStateOf(prefs.islandLeftHeightDp()) }
+    var leftAlign by remember { mutableIntStateOf(prefs.islandLeftAlign()) }
+    var leftOffsetX by remember { mutableIntStateOf(prefs.islandLeftOffsetX()) }
+    var leftOffsetY by remember { mutableIntStateOf(prefs.islandLeftOffsetY()) }
+    var leftLockTouch by remember { mutableStateOf(prefs.islandLeftLockTouch()) }
+
+    // Horizontal Kanan (ROTATION_270) — independent state
+    var rightEnabled by remember { mutableStateOf(prefs.islandRightEnabled()) }
+    var rightScale by remember { mutableIntStateOf(prefs.islandRightScale()) }
+    var rightHeightDp by remember { mutableIntStateOf(prefs.islandRightHeightDp()) }
+    var rightAlign by remember { mutableIntStateOf(prefs.islandRightAlign()) }
+    var rightOffsetX by remember { mutableIntStateOf(prefs.islandRightOffsetX()) }
+    var rightOffsetY by remember { mutableIntStateOf(prefs.islandRightOffsetY()) }
+    var rightLockTouch by remember { mutableStateOf(prefs.islandRightLockTouch()) }
+
     var islandRecDotColor by remember { mutableIntStateOf(prefs.islandRecDotColor()) }
-    var islandAlign by remember { mutableIntStateOf(prefs.islandAlign()) }
-    var islandOffsetX by remember { mutableIntStateOf(prefs.islandOffsetX()) }
-    var islandOffsetY by remember { mutableIntStateOf(prefs.islandOffsetY()) }
-    var islandLandAlign by remember { mutableIntStateOf(prefs.islandLandAlign()) }
-    var islandLandOffsetX by remember { mutableIntStateOf(prefs.islandLandOffsetX()) }
-    var islandLandOffsetY by remember { mutableIntStateOf(prefs.islandLandOffsetY()) }
-    var islandLockInLandscape by remember { mutableStateOf(prefs.islandLockInLandscape()) }
     var islandShowRecorderDot by remember { mutableStateOf(prefs.islandShowRecorderDot()) }
     var islandShowMedia by remember { mutableStateOf(prefs.islandShowMedia()) }
     var islandShowNotif by remember { mutableStateOf(prefs.islandShowNotif()) }
     var islandShowFps by remember { mutableStateOf(prefs.islandShowFps()) }
+
     var detectedCutoutAlign by remember { mutableIntStateOf(prefs.islandCutoutAlign()) }
     var detectedCutoutRatio by remember { mutableFloatStateOf(prefs.islandCutoutXRatio()) }
+    var detectedLeftRatio by remember { mutableFloatStateOf(prefs.islandCutoutLeftYRatio()) }
+    var detectedRightRatio by remember { mutableFloatStateOf(prefs.islandCutoutRightYRatio()) }
     var notifListenerOk by remember { mutableStateOf(Perms.notificationListenerEnabled(context)) }
     var pendingIslandEnable by remember { mutableStateOf(false) }
 
@@ -191,20 +223,35 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    LaunchedEffect(selectedIslandMode, livePreviewOnScreen) {
+        DynamicIslandController.previewModeOverride = if (livePreviewOnScreen) selectedIslandMode else null
+        OverlayService.applyNow()
+    }
+
     DisposableEffect(view) {
         view.post {
             CutoutDetector.detectAndSave(view)
+            val dm = context.resources.displayMetrics
+            currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, view.width.takeIf { it > 0 } ?: dm.widthPixels, view.height.takeIf { it > 0 } ?: dm.heightPixels)
             detectedCutoutAlign = prefs.islandCutoutAlign()
             detectedCutoutRatio = prefs.islandCutoutXRatio()
+            detectedLeftRatio = prefs.islandCutoutLeftYRatio()
+            detectedRightRatio = prefs.islandCutoutRightYRatio()
         }
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
             CutoutDetector.detectAndSave(v)
+            val dm = context.resources.displayMetrics
+            currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, v.width.takeIf { it > 0 } ?: dm.widthPixels, v.height.takeIf { it > 0 } ?: dm.heightPixels)
             detectedCutoutAlign = prefs.islandCutoutAlign()
             detectedCutoutRatio = prefs.islandCutoutXRatio()
+            detectedLeftRatio = prefs.islandCutoutLeftYRatio()
+            detectedRightRatio = prefs.islandCutoutRightYRatio()
             insets
         }
         onDispose {
             ViewCompat.setOnApplyWindowInsetsListener(view, null)
+            DynamicIslandController.previewModeOverride = null
+            OverlayService.applyNow()
         }
     }
 
@@ -214,10 +261,14 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 overlayRunning = OverlayService.running
                 overlayHidden = OverlayService.isHidden()
                 notifListenerOk = Perms.notificationListenerEnabled(context)
-                islandOffsetX = prefs.islandOffsetX()
-                islandOffsetY = prefs.islandOffsetY()
-                islandLandOffsetX = prefs.islandLandOffsetX()
-                islandLandOffsetY = prefs.islandLandOffsetY()
+                val dm = context.resources.displayMetrics
+                currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, dm.widthPixels, dm.heightPixels)
+                portOffsetX = prefs.islandOffsetX()
+                portOffsetY = prefs.islandOffsetY()
+                leftOffsetX = prefs.islandLeftOffsetX()
+                leftOffsetY = prefs.islandLeftOffsetY()
+                rightOffsetX = prefs.islandRightOffsetX()
+                rightOffsetY = prefs.islandRightOffsetY()
                 if (pendingIslandEnable && Perms.canDrawOverlays(context)) {
                     pendingIslandEnable = false
                     islandEnabled = true
@@ -230,6 +281,11 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
             } else if (event == Lifecycle.Event.ON_PAUSE) {
                 alertHot = false
                 alertCharge = false
+                if (livePreviewOnScreen) {
+                    livePreviewOnScreen = false
+                }
+                DynamicIslandController.previewModeOverride = null
+                OverlayService.applyNow()
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -283,116 +339,40 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Dynamic Island (iPhone 18 Pro Max Style)
-                val detectedAlignLabel = when (detectedCutoutAlign) {
-                    1 -> "Kiri"
-                    3 -> "Kanan"
-                    else -> "Tengah"
+                val phoneModeLabel = when (currentPhoneMode) {
+                    CutoutDetector.MODE_LAND_LEFT -> "Miring Kiri"
+                    CutoutDetector.MODE_LAND_RIGHT -> "Miring Kanan"
+                    else -> "Berdiri (Portrait)"
                 }
-                val effectiveAlign = if (islandAlign == 0) detectedCutoutAlign else islandAlign
-                val cameraCenterRatio = when (effectiveAlign) {
-                    1 -> if (islandAlign == 0) detectedCutoutRatio.coerceIn(0.08f, 0.35f) else 0.16f
-                    3 -> if (islandAlign == 0) detectedCutoutRatio.coerceIn(0.65f, 0.92f) else 0.84f
-                    else -> if (islandAlign == 0) detectedCutoutRatio.coerceIn(0.35f, 0.65f) else 0.50f
+                val selectedModeName = when (selectedIslandMode) {
+                    CutoutDetector.MODE_LAND_LEFT -> "Miring Kiri"
+                    CutoutDetector.MODE_LAND_RIGHT -> "Miring Kanan"
+                    else -> "Berdiri"
+                }
+
+                val activeTabEnabled = when (selectedIslandMode) {
+                    CutoutDetector.MODE_LAND_LEFT -> leftEnabled
+                    CutoutDetector.MODE_LAND_RIGHT -> rightEnabled
+                    else -> portEnabled
+                }
+                val activeTabScale = when (selectedIslandMode) {
+                    CutoutDetector.MODE_LAND_LEFT -> leftScale
+                    CutoutDetector.MODE_LAND_RIGHT -> rightScale
+                    else -> portScale
+                }
+                val activeTabHeight = when (selectedIslandMode) {
+                    CutoutDetector.MODE_LAND_LEFT -> leftHeightDp
+                    CutoutDetector.MODE_LAND_RIGHT -> rightHeightDp
+                    else -> portHeightDp
                 }
 
                 WakanaCard {
                     WakanaSectionTitle("Dynamic Island (iPhone 17 / 18 Pro Max)")
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Live top bezel & punch-hole preview
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(104.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color(0xFF0A0D12), Color(0xFF040508)),
-                                ),
-                            )
-                            .border(1.dp, WakanaPalette.GlassEdgeBottom, RoundedCornerShape(22.dp)),
-                    ) {
-                        val previewW = maxWidth
-                        val pillScale = (islandScale / 100f).coerceIn(0.65f, 1.5f)
-                        val pillW = (84.dp * pillScale).coerceAtMost(previewW - 24.dp)
-                        val pillH = (islandHeightDp * 0.82f).coerceIn(18f, 40f).dp
-                        val punchSize = 9.dp
-                        val punchX = (previewW - punchSize) * cameraCenterRatio
-                        val basePillX = (previewW - pillW) * cameraCenterRatio
-                        val scaledOffsetX = (islandOffsetX * 0.42f).dp
-                        val scaledOffsetY = (6f + (islandOffsetY - 6) * 0.28f).coerceIn(2f, 52f).dp
-                        val clampedPillX = (basePillX + scaledOffsetX).coerceIn(8.dp, (previewW - pillW - 8.dp).coerceAtLeast(8.dp))
-
-                        // Subtle detected / chosen front camera guide
-                        Box(
-                            modifier = Modifier
-                                .offset(x = punchX, y = 8.dp)
-                                .size(punchSize)
-                                .clip(CircleShape)
-                                .border(0.8.dp, Color(0x2CA0B0C8), CircleShape),
-                        )
-
-                        // Seamless smooth pure-black OLED Dynamic Island capsule
-                        Row(
-                            modifier = Modifier
-                                .offset(x = clampedPillX, y = scaledOffsetY)
-                                .size(width = pillW, height = pillH)
-                                .clip(CircleShape)
-                                .background(Color(0xFF000000))
-                                .border(0.5.dp, Color(0x1CFFFFFF), CircleShape)
-                                .padding(start = 9.dp, end = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                if (islandShowFps) {
-                                    Text(
-                                        text = "120",
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = WakanaPalette.Silver,
-                                    )
-                                }
-                                if (islandShowMedia) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(Modifier.size(width = 2.dp, height = 5.dp).clip(CircleShape).background(Color.White))
-                                        Box(Modifier.size(width = 2.dp, height = 9.dp).clip(CircleShape).background(Color.White))
-                                        Box(Modifier.size(width = 2.dp, height = 4.dp).clip(CircleShape).background(WakanaPalette.Silver))
-                                    }
-                                }
-                                if (islandShowRecorderDot) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(4.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(DynamicIslandView.recDotColorValue(islandRecDotColor))),
-                                    )
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = "Kamera depan terdeteksi: $detectedAlignLabel · Ketuk Island untuk buka hub",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = WakanaPalette.Mist,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
                     WakanaSwitchRow(
                         title = "Aktifkan Dynamic Island",
-                        subtitle = "Otomatis mengikuti kamera depan di Portrait & Horizontal (kiri/kanan), animasi spring hemat RAM, serta logo notif privasi.",
+                        subtitle = "Posisi HP sekarang: $phoneModeLabel · Saat pratinjau mati, Island otomatis mengikuti posisi HP.",
                         checked = islandEnabled,
                         onCheckedChange = { checked ->
                             if (checked && !Perms.canDrawOverlays(context)) {
@@ -410,6 +390,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                 CutoutDetector.detectAndSave(view)
                                 detectedCutoutAlign = prefs.islandCutoutAlign()
                                 detectedCutoutRatio = prefs.islandCutoutXRatio()
+                                detectedLeftRatio = prefs.islandCutoutLeftYRatio()
+                                detectedRightRatio = prefs.islandCutoutRightYRatio()
                                 islandEnabled = checked
                                 prefs.setIslandEnabled(checked)
                                 OverlayService.syncOrStop(context)
@@ -419,34 +401,482 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         switchTestTag = "island_enable_switch",
                     )
 
-                    WakanaSliderRow(
-                        label = "Panjang tompel",
-                        value = islandScale,
-                        min = 65,
-                        max = 150,
-                        unit = "%",
-                        onValueChange = {
-                            islandScale = it
-                            prefs.setIslandScale(it)
-                            OverlayService.applyNow()
-                        },
-                        sliderTestTag = "island_scale_slider",
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Pilih mode yang ingin diatur (terpisah total)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
                     )
-                    WakanaSliderRow(
-                        label = "Besar / Tebal tompel",
-                        value = islandHeightDp,
-                        min = 20,
-                        max = 48,
-                        unit = "dp",
-                        onValueChange = {
-                            islandHeightDp = it
-                            prefs.setIslandHeightDp(it)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaSegmented(
+                        options = listOf("Berdiri", "Miring Kiri", "Miring Kanan"),
+                        selectedIndex = selectedIslandMode.coerceIn(0, 2),
+                        onSelected = { idx ->
+                            selectedIslandMode = idx
+                        },
+                        testTagPrefix = "island_mode_tab",
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Orientation-specific Live Mockup Box
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(126.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF0A0D12), Color(0xFF040508)),
+                                ),
+                            )
+                            .border(1.dp, WakanaPalette.GlassEdgeBottom, RoundedCornerShape(22.dp)),
+                    ) {
+                        val previewW = maxWidth
+                        val previewH = maxHeight
+                        val pillAlpha = if (activeTabEnabled) 1f else 0.28f
+                        val punchSize = 9.dp
+                        val pillScale = (activeTabScale / 100f).coerceIn(0.65f, 1.5f)
+                        val dotColor = Color(DynamicIslandView.recDotColorValue(islandRecDotColor))
+
+                        if (selectedIslandMode == CutoutDetector.MODE_PORTRAIT) {
+                            val effectiveAlign = if (portAlign == 0) detectedCutoutAlign else portAlign
+                            val cameraRatio = when (effectiveAlign) {
+                                1 -> if (portAlign == 0) detectedCutoutRatio.coerceIn(0.08f, 0.35f) else 0.16f
+                                3 -> if (portAlign == 0) detectedCutoutRatio.coerceIn(0.65f, 0.92f) else 0.84f
+                                else -> if (portAlign == 0) detectedCutoutRatio.coerceIn(0.35f, 0.65f) else 0.50f
+                            }
+                            val pillW = (84.dp * pillScale).coerceAtMost(previewW - 24.dp)
+                            val pillH = (portHeightDp * 0.82f).coerceIn(18f, 40f).dp
+                            val punchX = (previewW - punchSize) * cameraRatio
+                            val basePillX = (previewW - pillW) * cameraRatio
+                            val scaledOx = (portOffsetX * 0.42f).dp
+                            val scaledOy = (6f + (portOffsetY - 6) * 0.28f).coerceIn(2f, 64f).dp
+                            val clampedPillX = (basePillX + scaledOx).coerceIn(8.dp, (previewW - pillW - 8.dp).coerceAtLeast(8.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = punchX, y = 8.dp)
+                                    .size(punchSize)
+                                    .clip(CircleShape)
+                                    .border(0.8.dp, Color(0x3CA0B0C8), CircleShape),
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .offset(x = clampedPillX, y = scaledOy)
+                                    .size(width = pillW, height = pillH)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF000000).copy(alpha = pillAlpha))
+                                    .border(0.6.dp, Color(0x2AFFFFFF).copy(alpha = pillAlpha), CircleShape)
+                                    .padding(start = 9.dp, end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    if (islandShowFps) {
+                                        Text(
+                                            text = "120",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = WakanaPalette.Silver.copy(alpha = pillAlpha),
+                                        )
+                                    }
+                                    if (islandShowRecorderDot) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(4.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor.copy(alpha = pillAlpha)),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val isLeft = selectedIslandMode == CutoutDetector.MODE_LAND_LEFT
+                            val tabAlign = if (isLeft) leftAlign else rightAlign
+                            val tabOx = if (isLeft) leftOffsetX else rightOffsetX
+                            val tabOy = if (isLeft) leftOffsetY else rightOffsetY
+                            val camYRatio = when (tabAlign) {
+                                1 -> 0.16f
+                                2 -> 0.50f
+                                3 -> 0.84f
+                                else -> {
+                                    val cached = if (isLeft) detectedLeftRatio else detectedRightRatio
+                                    if (cached in 0.05f..0.95f) cached
+                                    else if (isLeft) (1f - detectedCutoutRatio).coerceIn(0.12f, 0.88f)
+                                    else detectedCutoutRatio.coerceIn(0.12f, 0.88f)
+                                }
+                            }
+                            val pillW = (activeTabHeight * 0.78f).coerceIn(16f, 38f).dp
+                            val pillH = (74.dp * pillScale).coerceAtMost(previewH - 22.dp)
+                            val insetDp = (8f + tabOx * 0.35f).coerceIn(4f, 64f).dp
+                            val pillX = if (isLeft) insetDp else (previewW - pillW - insetDp).coerceAtLeast(4.dp)
+                            val punchX = if (isLeft) 10.dp else previewW - 10.dp - punchSize
+                            val punchY = (previewH - punchSize) * camYRatio
+                            val basePillY = (previewH - pillH) * camYRatio
+                            val clampedPillY = (basePillY + (tabOy * 0.24f).dp).coerceIn(6.dp, (previewH - pillH - 6.dp).coerceAtLeast(6.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = punchX, y = punchY)
+                                    .size(punchSize)
+                                    .clip(CircleShape)
+                                    .border(0.8.dp, Color(0x3CA0B0C8), CircleShape),
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .offset(x = pillX, y = clampedPillY)
+                                    .size(width = pillW, height = pillH)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF000000).copy(alpha = pillAlpha))
+                                    .border(0.6.dp, Color(0x2AFFFFFF).copy(alpha = pillAlpha), CircleShape)
+                                    .padding(vertical = 7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                if (isLeft) {
+                                    if (islandShowRecorderDot) {
+                                        Box(Modifier.size(4.dp).clip(CircleShape).background(dotColor.copy(alpha = pillAlpha)))
+                                    } else {
+                                        Spacer(Modifier.height(2.dp))
+                                    }
+                                    if (islandShowFps) {
+                                        Text(
+                                            text = "120",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = WakanaPalette.Silver.copy(alpha = pillAlpha),
+                                        )
+                                    }
+                                } else {
+                                    if (islandShowFps) {
+                                        Text(
+                                            text = "120",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = WakanaPalette.Silver.copy(alpha = pillAlpha),
+                                        )
+                                    } else {
+                                        Spacer(Modifier.height(2.dp))
+                                    }
+                                    if (islandShowRecorderDot) {
+                                        Box(Modifier.size(4.dp).clip(CircleShape).background(dotColor.copy(alpha = pillAlpha)))
+                                    }
+                                }
+                            }
+                        }
+
+                        val previewCaption = if (!activeTabEnabled) {
+                            "Mode $selectedModeName nonaktif — Island sembunyi saat HP di posisi ini"
+                        } else {
+                            "Pratinjau $selectedModeName · Panjang $activeTabScale% · Tebal ${activeTabHeight}dp"
+                        }
+                        Text(
+                            text = previewCaption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WakanaPalette.Mist,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSwitchRow(
+                        title = "Pratinjau langsung di layar",
+                        subtitle = "Saat nyala: Island asli sementara mengunci mode $selectedModeName untuk dicocokkan ke kamera. Saat mati: otomatis pakai mode posisi HP sekarang.",
+                        checked = livePreviewOnScreen,
+                        onCheckedChange = { on ->
+                            livePreviewOnScreen = on
+                            DynamicIslandController.previewModeOverride = if (on) selectedIslandMode else null
                             OverlayService.applyNow()
                         },
-                        sliderTestTag = "island_height_slider",
+                        switchTestTag = "island_live_preview_switch",
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaHairline()
+
+                    when (selectedIslandMode) {
+                        CutoutDetector.MODE_LAND_LEFT -> {
+                            WakanaSwitchRow(
+                                title = "Aktifkan di Miring Kiri",
+                                subtitle = "Jika mati, Dynamic Island sembunyi otomatis saat HP diputar ke kiri.",
+                                checked = leftEnabled,
+                                onCheckedChange = {
+                                    leftEnabled = it
+                                    prefs.setIslandLeftEnabled(it)
+                                    OverlayService.applyNow()
+                                },
+                                switchTestTag = "island_left_enable_switch",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Posisi kamera Miring Kiri",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WakanaPalette.Mist,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaSegmented(
+                                options = listOf("Auto", "Atas", "Tengah", "Bawah"),
+                                selectedIndex = leftAlign.coerceIn(0, 3),
+                                onSelected = { idx ->
+                                    leftAlign = idx
+                                    prefs.setIslandLeftAlign(idx)
+                                    OverlayService.applyNow()
+                                },
+                                testTagPrefix = "island_left_align",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaSliderRow(
+                                label = "Panjang tompel (Kiri)",
+                                value = leftScale,
+                                min = 65,
+                                max = 150,
+                                unit = "%",
+                                onValueChange = {
+                                    leftScale = it
+                                    prefs.setIslandLeftScale(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_left_scale_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Besar / Tebal (Kiri)",
+                                value = leftHeightDp,
+                                min = 20,
+                                max = 48,
+                                unit = "dp",
+                                onValueChange = {
+                                    leftHeightDp = it
+                                    prefs.setIslandLeftHeightDp(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_left_height_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Jarak tepi kiri (X)",
+                                value = leftOffsetX,
+                                min = -30,
+                                max = 140,
+                                unit = "dp",
+                                onValueChange = {
+                                    leftOffsetX = it
+                                    prefs.setIslandLeftOffsetX(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_left_offset_x_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Geser atas/bawah (Y)",
+                                value = leftOffsetY,
+                                min = -180,
+                                max = 180,
+                                unit = "dp",
+                                onValueChange = {
+                                    leftOffsetY = it
+                                    prefs.setIslandLeftOffsetY(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_left_offset_y_slider",
+                            )
+                            WakanaSwitchRow(
+                                title = "Tembus sentuhan di Miring Kiri (Anti-Senggol)",
+                                subtitle = "Sentuhan langsung tembus ke game/layar di bawah tompel saat miring kiri.",
+                                checked = leftLockTouch,
+                                onCheckedChange = {
+                                    leftLockTouch = it
+                                    prefs.setIslandLeftLockTouch(it)
+                                    OverlayService.applyNow()
+                                },
+                                switchTestTag = "island_left_lock_switch",
+                            )
+                        }
+                        CutoutDetector.MODE_LAND_RIGHT -> {
+                            WakanaSwitchRow(
+                                title = "Aktifkan di Miring Kanan",
+                                subtitle = "Jika mati, Dynamic Island sembunyi otomatis saat HP diputar ke kanan.",
+                                checked = rightEnabled,
+                                onCheckedChange = {
+                                    rightEnabled = it
+                                    prefs.setIslandRightEnabled(it)
+                                    OverlayService.applyNow()
+                                },
+                                switchTestTag = "island_right_enable_switch",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Posisi kamera Miring Kanan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WakanaPalette.Mist,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaSegmented(
+                                options = listOf("Auto", "Atas", "Tengah", "Bawah"),
+                                selectedIndex = rightAlign.coerceIn(0, 3),
+                                onSelected = { idx ->
+                                    rightAlign = idx
+                                    prefs.setIslandRightAlign(idx)
+                                    OverlayService.applyNow()
+                                },
+                                testTagPrefix = "island_right_align",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaSliderRow(
+                                label = "Panjang tompel (Kanan)",
+                                value = rightScale,
+                                min = 65,
+                                max = 150,
+                                unit = "%",
+                                onValueChange = {
+                                    rightScale = it
+                                    prefs.setIslandRightScale(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_right_scale_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Besar / Tebal (Kanan)",
+                                value = rightHeightDp,
+                                min = 20,
+                                max = 48,
+                                unit = "dp",
+                                onValueChange = {
+                                    rightHeightDp = it
+                                    prefs.setIslandRightHeightDp(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_right_height_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Jarak tepi kanan (X)",
+                                value = rightOffsetX,
+                                min = -30,
+                                max = 140,
+                                unit = "dp",
+                                onValueChange = {
+                                    rightOffsetX = it
+                                    prefs.setIslandRightOffsetX(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_right_offset_x_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Geser atas/bawah (Y)",
+                                value = rightOffsetY,
+                                min = -180,
+                                max = 180,
+                                unit = "dp",
+                                onValueChange = {
+                                    rightOffsetY = it
+                                    prefs.setIslandRightOffsetY(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_right_offset_y_slider",
+                            )
+                            WakanaSwitchRow(
+                                title = "Tembus sentuhan di Miring Kanan (Anti-Senggol)",
+                                subtitle = "Sentuhan langsung tembus ke game/layar di bawah tompel saat miring kanan.",
+                                checked = rightLockTouch,
+                                onCheckedChange = {
+                                    rightLockTouch = it
+                                    prefs.setIslandRightLockTouch(it)
+                                    OverlayService.applyNow()
+                                },
+                                switchTestTag = "island_right_lock_switch",
+                            )
+                        }
+                        else -> {
+                            WakanaSwitchRow(
+                                title = "Aktifkan di Berdiri (Vertical)",
+                                subtitle = "Jika mati, Dynamic Island sembunyi otomatis saat HP berdiri.",
+                                checked = portEnabled,
+                                onCheckedChange = {
+                                    portEnabled = it
+                                    prefs.setIslandPortEnabled(it)
+                                    OverlayService.applyNow()
+                                },
+                                switchTestTag = "island_port_enable_switch",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Posisi kamera Berdiri",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WakanaPalette.Mist,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaSegmented(
+                                options = listOf("Auto", "Kiri", "Tengah", "Kanan"),
+                                selectedIndex = portAlign.coerceIn(0, 3),
+                                onSelected = { idx ->
+                                    portAlign = idx
+                                    prefs.setIslandAlign(idx)
+                                    OverlayService.applyNow()
+                                },
+                                testTagPrefix = "island_align",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaSliderRow(
+                                label = "Panjang tompel (Berdiri)",
+                                value = portScale,
+                                min = 65,
+                                max = 150,
+                                unit = "%",
+                                onValueChange = {
+                                    portScale = it
+                                    prefs.setIslandScale(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_scale_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Besar / Tebal (Berdiri)",
+                                value = portHeightDp,
+                                min = 20,
+                                max = 48,
+                                unit = "dp",
+                                onValueChange = {
+                                    portHeightDp = it
+                                    prefs.setIslandHeightDp(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_height_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Geser X (Berdiri)",
+                                value = portOffsetX,
+                                min = -150,
+                                max = 150,
+                                unit = "dp",
+                                onValueChange = {
+                                    portOffsetX = it
+                                    prefs.setIslandOffsetX(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_offset_x_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Geser Y (Berdiri)",
+                                value = portOffsetY,
+                                min = -12,
+                                max = 140,
+                                unit = "dp",
+                                onValueChange = {
+                                    portOffsetY = it
+                                    prefs.setIslandOffsetY(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_offset_y_slider",
+                            )
+                        }
+                    }
+
+                    WakanaHairline()
                     Text(
                         text = "Warna titik indikator rekam (gaya iPhone)",
                         style = MaterialTheme.typography.bodySmall,
@@ -465,116 +895,9 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     )
 
                     WakanaHairline()
-                    Text(
-                        text = "Posisi Portrait (Berdiri)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    WakanaSegmented(
-                        options = listOf("Auto", "Kiri", "Tengah", "Kanan"),
-                        selectedIndex = islandAlign.coerceIn(0, 3),
-                        onSelected = { idx ->
-                            islandAlign = idx
-                            prefs.setIslandAlign(idx)
-                            OverlayService.applyNow()
-                        },
-                        testTagPrefix = "island_align",
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    WakanaSliderRow(
-                        label = "Geser X (Portrait)",
-                        value = islandOffsetX,
-                        min = -150,
-                        max = 150,
-                        unit = "dp",
-                        onValueChange = {
-                            islandOffsetX = it
-                            prefs.setIslandOffsetX(it)
-                            OverlayService.applyNow()
-                        },
-                        sliderTestTag = "island_offset_x_slider",
-                    )
-                    WakanaSliderRow(
-                        label = "Geser Y (Portrait)",
-                        value = islandOffsetY,
-                        min = -12,
-                        max = 140,
-                        unit = "dp",
-                        onValueChange = {
-                            islandOffsetY = it
-                            prefs.setIslandOffsetY(it)
-                            OverlayService.applyNow()
-                        },
-                        sliderTestTag = "island_offset_y_slider",
-                    )
-
-                    WakanaHairline()
-                    Text(
-                        text = "Posisi Horizontal (Landscape)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Terpisah dari Portrait: tompel otomatis tegak di sisi kiri/kanan mengikuti kamera depan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = WakanaPalette.Mist,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    WakanaSegmented(
-                        options = listOf("Auto", "Kiri", "Kanan"),
-                        selectedIndex = islandLandAlign.coerceIn(0, 2),
-                        onSelected = { idx ->
-                            islandLandAlign = idx
-                            prefs.setIslandLandAlign(idx)
-                            OverlayService.applyNow()
-                        },
-                        testTagPrefix = "island_land_align",
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    WakanaSliderRow(
-                        label = "Jarak tepi (X)",
-                        value = islandLandOffsetX,
-                        min = -12,
-                        max = 140,
-                        unit = "dp",
-                        onValueChange = {
-                            islandLandOffsetX = it
-                            prefs.setIslandLandOffsetX(it)
-                            OverlayService.applyNow()
-                        },
-                        sliderTestTag = "island_land_offset_x_slider",
-                    )
-                    WakanaSliderRow(
-                        label = "Geser atas/bawah (Y)",
-                        value = islandLandOffsetY,
-                        min = -180,
-                        max = 180,
-                        unit = "dp",
-                        onValueChange = {
-                            islandLandOffsetY = it
-                            prefs.setIslandLandOffsetY(it)
-                            OverlayService.applyNow()
-                        },
-                        sliderTestTag = "island_land_offset_y_slider",
-                    )
-                    WakanaSwitchRow(
-                        title = "Tembus sentuhan saat Horizontal (Anti-Senggol)",
-                        subtitle = "Saat HP miring (mis. main game), tompel tetap terlihat tetapi sentuhan tembus ke layar.",
-                        checked = islandLockInLandscape,
-                        onCheckedChange = {
-                            islandLockInLandscape = it
-                            prefs.setIslandLockInLandscape(it)
-                            OverlayService.applyNow()
-                        },
-                        switchTestTag = "island_lock_landscape_switch",
-                    )
-
-                    WakanaHairline()
                     WakanaSwitchRow(
                         title = "Titik indikator rekam layar",
-                        subtitle = "Statis di kanan saat berdiri, di atas saat horizontal kiri, dan di bawah saat horizontal kanan.",
+                        subtitle = "Statis di kanan saat berdiri, di atas saat miring kiri, dan di bawah saat miring kanan.",
                         checked = islandShowRecorderDot,
                         onCheckedChange = {
                             islandShowRecorderDot = it
@@ -635,29 +958,55 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
 
                     Spacer(modifier = Modifier.height(8.dp))
                     WakanaButton(
-                        text = "Reset posisi & ukuran Island",
+                        text = "Reset posisi & ukuran semua mode",
                         primary = false,
                         onClick = {
-                            islandAlign = 0
-                            islandScale = 100
-                            islandHeightDp = 28
+                            portEnabled = true
+                            portAlign = 0
+                            portScale = 100
+                            portHeightDp = 28
+                            portOffsetX = 0
+                            portOffsetY = 6
+                            leftEnabled = true
+                            leftAlign = 0
+                            leftScale = 100
+                            leftHeightDp = 28
+                            leftOffsetX = 0
+                            leftOffsetY = 0
+                            leftLockTouch = false
+                            rightEnabled = true
+                            rightAlign = 0
+                            rightScale = 100
+                            rightHeightDp = 28
+                            rightOffsetX = 0
+                            rightOffsetY = 0
+                            rightLockTouch = false
                             islandRecDotColor = 0
-                            islandOffsetX = 0
-                            islandOffsetY = 6
-                            islandLandAlign = 0
-                            islandLandOffsetX = 6
-                            islandLandOffsetY = 0
-                            islandLockInLandscape = false
+
+                            prefs.setIslandPortEnabled(true)
                             prefs.setIslandAlign(0)
                             prefs.setIslandScale(100)
                             prefs.setIslandHeightDp(28)
-                            prefs.setIslandRecDotColor(0)
                             prefs.setIslandOffsetX(0)
                             prefs.setIslandOffsetY(6)
-                            prefs.setIslandLandAlign(0)
-                            prefs.setIslandLandOffsetX(6)
-                            prefs.setIslandLandOffsetY(0)
-                            prefs.setIslandLockInLandscape(false)
+
+                            prefs.setIslandLeftEnabled(true)
+                            prefs.setIslandLeftAlign(0)
+                            prefs.setIslandLeftScale(100)
+                            prefs.setIslandLeftHeightDp(28)
+                            prefs.setIslandLeftOffsetX(0)
+                            prefs.setIslandLeftOffsetY(0)
+                            prefs.setIslandLeftLockTouch(false)
+
+                            prefs.setIslandRightEnabled(true)
+                            prefs.setIslandRightAlign(0)
+                            prefs.setIslandRightScale(100)
+                            prefs.setIslandRightHeightDp(28)
+                            prefs.setIslandRightOffsetX(0)
+                            prefs.setIslandRightOffsetY(0)
+                            prefs.setIslandRightLockTouch(false)
+
+                            prefs.setIslandRecDotColor(0)
                             OverlayService.applyNow()
                         },
                         modifier = Modifier.testTag("island_reset_pos_button"),

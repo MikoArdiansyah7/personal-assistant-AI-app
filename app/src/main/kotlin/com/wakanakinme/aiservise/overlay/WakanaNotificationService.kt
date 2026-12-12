@@ -141,7 +141,7 @@ class WakanaNotificationService : NotificationListenerService() {
             pb?.state == PlaybackState.STATE_BUFFERING
         val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val art = if (rawArt != null) downscaleBitmap(rawArt, 96) else loadSmallAppIcon(this, pkg)
+        val art = rawArt?.let { downscaleBitmap(it, 96) }
         Bridge.updateMedia(
             MediaSnapshot(
                 hasSession = true,

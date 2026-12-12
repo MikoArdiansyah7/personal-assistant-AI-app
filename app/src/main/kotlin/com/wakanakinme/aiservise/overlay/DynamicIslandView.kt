@@ -78,6 +78,7 @@ class DynamicIslandView(
     private var scale = 1f
     private var heightDp = 28
     private var recDotColor = 0xFFFF9F0A.toInt()
+    private var orientationMode = CutoutDetector.MODE_PORTRAIT
     private var edgeSide = CutoutDetector.EDGE_TOP
     private var showFps = true
     private var showRecDot = true
@@ -401,8 +402,20 @@ class DynamicIslandView(
 
     fun applyPrefs() {
         val prefs = Prefs.get(context)
-        scale = (prefs.islandScale() / 100f).coerceIn(0.65f, 1.50f)
-        heightDp = prefs.islandHeightDp()
+        when (orientationMode) {
+            CutoutDetector.MODE_LAND_LEFT -> {
+                scale = (prefs.islandLeftScale() / 100f).coerceIn(0.65f, 1.50f)
+                heightDp = prefs.islandLeftHeightDp()
+            }
+            CutoutDetector.MODE_LAND_RIGHT -> {
+                scale = (prefs.islandRightScale() / 100f).coerceIn(0.65f, 1.50f)
+                heightDp = prefs.islandRightHeightDp()
+            }
+            else -> {
+                scale = (prefs.islandScale() / 100f).coerceIn(0.65f, 1.50f)
+                heightDp = prefs.islandHeightDp()
+            }
+        }
         recDotColor = recDotColorValue(prefs.islandRecDotColor())
         showFps = prefs.islandShowFps()
         showRecDot = prefs.islandShowRecorderDot()
@@ -415,12 +428,15 @@ class DynamicIslandView(
         invalidate()
     }
 
-    fun setEdgeSide(side: Int) {
-        if (edgeSide == side) return
+    fun setOrientationContext(oriMode: Int, side: Int) {
+        val changed = orientationMode != oriMode || edgeSide != side
+        orientationMode = oriMode
         edgeSide = side
-        applyVisibilityForMode()
-        updateDynamicTexts()
-        invalidate()
+        if (changed) {
+            applyPrefs()
+            updateDynamicTexts()
+            invalidate()
+        }
     }
 
     fun setFps(s: FpsState) {
@@ -493,8 +509,9 @@ class DynamicIslandView(
             return
         }
         val timerActive = ProFeaturesEngine.isTimerRunning()
+        val hasRenderableNotif = notif?.icon != null && showNotif
         val target = when {
-            notif != null && showNotif -> MODE_NOTIF
+            hasRenderableNotif -> MODE_NOTIF
             recording -> MODE_RECORDING
             timerActive -> MODE_TIMER
             isMediaVisible() -> MODE_MEDIA
@@ -528,7 +545,10 @@ class DynamicIslandView(
                 }
                 MODE_CHARGE -> thickPx to min(maxH, (dp(122f) * s).roundToInt())
                 MODE_TIMER -> thickPx to min(maxH, (dp(112f) * s).roundToInt())
-                MODE_MEDIA -> thickPx to min(maxH, (dp(126f) * s).roundToInt())
+                MODE_MEDIA -> {
+                    val baseLen = if (media.art != null) 126f else 104f
+                    thickPx to min(maxH, (dp(baseLen) * s).roundToInt())
+                }
                 MODE_RECORDING -> {
                     val baseLen = if (showFps && fpsState.ok()) 96f else 76f
                     thickPx to min(maxH, (dp(baseLen) * s).roundToInt())
@@ -558,7 +578,9 @@ class DynamicIslandView(
                 w to max(thickPx, dp(28f))
             }
             MODE_MEDIA -> {
-                val w = min(maxW, (dp(186f) * s).roundToInt())
+                val hasMeta = media.art != null || media.title.isNotEmpty()
+                val baseW = if (hasMeta) 186f else 120f
+                val w = min(maxW, (dp(baseW) * s).roundToInt())
                 w to max(thickPx, dp(28f))
             }
             else -> {
@@ -695,7 +717,7 @@ class DynamicIslandView(
                 } else {
                     compactArt.visibility = GONE
                 }
-                setTextIfChanged(compactTitle, if (vert) "" else media.title.ifEmpty { "Audio aktif" })
+                setTextIfChanged(compactTitle, if (vert) "" else media.title)
                 compactTitle.setTextColor(Ui.WHITE)
                 setTextIfChanged(compactBadge, if (vert && showFps && fpsState.ok()) fpsText else "")
             }
@@ -737,7 +759,13 @@ class DynamicIslandView(
             }
             MODE_NOTIF -> {
                 val n = notif
-                if (n?.icon != null) notifIcon.setImageBitmap(n.icon)
+                if (n?.icon != null) {
+                    notifIcon.setImageBitmap(n.icon)
+                    notifIcon.visibility = VISIBLE
+                } else {
+                    notifIcon.setImageDrawable(null)
+                    notifIcon.visibility = GONE
+                }
             }
             MODE_EXPANDED -> {
                 setTextIfChanged(expStatusLabel, if (fpsState.ok()) "$fpsText fps" else "Standby")
@@ -759,11 +787,11 @@ class DynamicIslandView(
                     } else if (expMediaArt.visibility != GONE) {
                         expMediaArt.visibility = GONE
                     }
-                    setTextIfChanged(expMediaTitle, media.title.ifEmpty { "Audio perangkat aktif" })
+                    setTextIfChanged(expMediaTitle, media.title.ifEmpty { "Musik / Video aktif" })
                     setTextIfChanged(
                         expMediaArtist,
                         media.artist.ifEmpty {
-                            if (media.hasSession) "Ketuk untuk buka pemutar" else "Buka izin notifikasi untuk kontrol lagu"
+                            if (media.hasSession) "Ketuk untuk buka pemutar" else "Pemutaran audio / video terdeteksi"
                         }
                     )
                     setTextIfChanged(expMediaPlayBtn, if (media.isPlaying) "❚❚" else "▶")
