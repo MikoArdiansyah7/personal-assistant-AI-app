@@ -17,6 +17,7 @@ import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.features.AudioBoostEngine
 import com.wakanakinme.aiservise.fps.FrameMonitor
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
@@ -111,6 +112,7 @@ class OverlayService : Service() {
         }
 
         ProFeaturesEngine.syncShakeDetector(this)
+        AudioBoostEngine.sync(this)
 
         val needFps = controller != null || islandController != null
         if (needFps && !fpsHeld) {
@@ -136,6 +138,7 @@ class OverlayService : Service() {
         }
         if (fpsHeld) FrameMonitor.release()
         fpsHeld = false
+        AudioBoostEngine.release()
         super.onDestroy()
     }
 

@@ -1,5 +1,15 @@
 # Riwayat perubahan
 
+## 1.8.2 - 2026-12-12
+Penambahan fitur **Cadangan Pengaturan (.json)** di tab Profil untuk menyimpan dan memulihkan semua setelan secara manual.
+- **Simpan & Muat Manual Tanpa Izin Penyimpanan Tambahan:** Pilih sendiri lokasi simpan dan file `.json` melalui pemilih dokumen sistem Android (Storage Access Framework), tanpa proses latar belakang.
+- **Kompatibel Lintas Versi APK:** File `.json` yang diekspor pada versi lama langsung terbaca dan diterapkan bersih di APK versi terbaru tanpa menghapus setelan bawaan fitur baru.
+
+## 1.8.1 - 2026-12-12
+Penambahan fitur ringan **Penguat Suara & Bass** langsung di menu overlay FPS (tab Suara).
+- **Penguat Suara (+0 hingga +12 dB) & Bass Boost (0–100%):** Hadir langsung di menu bola melayang pada tab **Suara**, memakai DSP audio bawaan Android (`LoudnessEnhancer` & `BassBoost`) tanpa proses latar belakang atau timer polling sehingga tidak memboroskan RAM maupun CPU.
+- **Pelepasan Resource Otomatis:** Efek DSP dilepas seketika saat saklar dimatikan atau layanan overlay berhenti.
+
 ## 1.8.0 - 2026-12-12
 Pembaruan besar Dynamic Island (Portrait & Horizontal), privasi logo notifikasi tanpa teks, kontrol ketebalan tompel, serta optimalisasi RAM/CPU/GPU agar lebih ringan.
 - **Pelacakan Kamera Horizontal (Landscape) Otomatis:** Saat HP diputar ke kanan (`ROTATION_270`) atau kiri (`ROTATION_90`), Dynamic Island kini otomatis berpindah tegak ke sisi kanan/kiri mengikuti posisi kamera depan beserta logo notifikasi di posisi tersebut.

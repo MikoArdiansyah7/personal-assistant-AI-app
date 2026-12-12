@@ -11,6 +11,7 @@ object FeatureRegistry {
         register(BrightnessFeature())
         register(VolumeFeature())
         register(NotificationSoundFeature())
+        register(AudioBoostFeature())
         register(RotationFeature())
         register(RefreshRateFeature())
         register(FlashlightFeature())

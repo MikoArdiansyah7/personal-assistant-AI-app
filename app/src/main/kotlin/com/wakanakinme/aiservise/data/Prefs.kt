@@ -9,6 +9,8 @@ class Prefs private constructor(context: Context) {
     private val sp: SharedPreferences =
         context.getSharedPreferences("wakana_prefs", Context.MODE_PRIVATE)
 
+    internal fun rawPrefs(): SharedPreferences = sp
+
     companion object {
         @Volatile
         private var inst: Prefs? = null
@@ -79,6 +81,14 @@ class Prefs private constructor(context: Context) {
     /** Headset full volume: lift the safe-volume cap without asking each time. */
     fun fullHeadsetVolume(): Boolean = bool("full_headset_volume", false)
     fun setFullHeadsetVolume(v: Boolean) = setBool("full_headset_volume", v)
+
+    // ---- audio boost & bass (overlay FPS sound tab) ----
+    fun audioBoostEnabled(): Boolean = bool("audio_boost_on", false)
+    fun setAudioBoostEnabled(v: Boolean) = setBool("audio_boost_on", v)
+    fun audioBoostGain(): Int = integer("audio_boost_gain", 40).coerceIn(0, 100)
+    fun setAudioBoostGain(v: Int) = setInt("audio_boost_gain", v.coerceIn(0, 100))
+    fun audioBassLevel(): Int = integer("audio_bass_level", 35).coerceIn(0, 100)
+    fun setAudioBassLevel(v: Int) = setInt("audio_bass_level", v.coerceIn(0, 100))
 
     /** Apps that keep internet while the firewall is on (comma separated package names). */
     fun fwExceptions(): Set<String> {

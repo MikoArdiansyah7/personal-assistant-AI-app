@@ -2,15 +2,19 @@ package com.wakanakinme.aiservise.app
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.wakanakinme.aiservise.core.Changelog
 import com.wakanakinme.aiservise.core.Diag
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.data.PrefsBackup
+import com.wakanakinme.aiservise.features.AudioBoostEngine
 import com.wakanakinme.aiservise.features.FeatureRegistry
 import com.wakanakinme.aiservise.features.RefreshRateFeature
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
@@ -19,9 +23,11 @@ import com.wakanakinme.aiservise.fps.FpsRepository
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.fps.FrameMonitor
 import com.wakanakinme.aiservise.overlay.OverlayService
+import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.record.RecorderText
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -29,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 data class FeatureUiItem(
@@ -419,6 +427,94 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     copyable = true,
                 ),
             )
+        }
+    }
+
+    fun exportSettingsToUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = try {
+                val exported = PrefsBackup.exportJson(app)
+                val out = try {
+                    app.contentResolver.openOutputStream(uri, "wt")
+                } catch (_: Throwable) {
+                    app.contentResolver.openOutputStream(uri)
+                }
+                if (out == null) {
+                    "Gagal membuka file tujuan"
+                } else {
+                    out.use { stream ->
+                        stream.write(exported.json.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    }
+                    "Tersimpan ${exported.count} pengaturan ke file JSON"
+                }
+            } catch (_: Throwable) {
+                "Gagal menyimpan file pengaturan JSON"
+            }
+            withContext(Dispatchers.Main) {
+                emitToast(result)
+            }
+        }
+    }
+
+    fun importSettingsFromUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = try {
+                val bytes = app.contentResolver.openInputStream(uri)?.use { stream ->
+                    val maxBytes = 512 * 1024
+                    val buf = ByteArray(maxBytes + 1)
+                    var total = 0
+                    while (total < buf.size) {
+                        val read = stream.read(buf, total, buf.size - total)
+                        if (read <= 0) break
+                        total += read
+                    }
+                    if (total > maxBytes) {
+                        return@use null
+                    }
+                    buf.copyOf(total)
+                }
+                if (bytes == null) {
+                    PrefsBackup.ImportResult(
+                        success = false,
+                        restoredCount = 0,
+                        sourceVersion = null,
+                        message = "File terlalu besar atau tidak bisa dibaca",
+                    )
+                } else {
+                    PrefsBackup.importJson(app, bytes.toString(Charsets.UTF_8))
+                }
+            } catch (_: Throwable) {
+                PrefsBackup.ImportResult(
+                    success = false,
+                    restoredCount = 0,
+                    sourceVersion = null,
+                    message = "Gagal membaca file pengaturan JSON",
+                )
+            }
+
+            withContext(Dispatchers.Main) {
+                if (outcome.success) {
+                    AudioBoostEngine.sync(app)
+                    ProFeaturesEngine.syncShakeDetector(app)
+                    val wantOverlayOrIsland = prefs.overlayEnabled() || prefs.islandEnabled()
+                    val canOverlay = Perms.canDrawOverlays(app)
+                    if (canOverlay) {
+                        OverlayService.syncOrStop(app)
+                        OverlayService.applyNow()
+                    } else {
+                        OverlayService.syncOrStop(app)
+                    }
+                    refresh()
+                    if (wantOverlayOrIsland && !canOverlay) {
+                        emitToast("${outcome.message}. Izinkan 'Tampil di atas aplikasi lain' agar overlay aktif.")
+                    } else {
+                        emitToast(outcome.message)
+                    }
+                } else {
+                    emitToast(outcome.message)
+                }
+            }
         }
     }
 

@@ -1082,6 +1082,17 @@ private fun ProfileTab(
     val creatorEmail = stringResource(R.string.creator_email)
     val creatorGithub = stringResource(R.string.creator_github)
 
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) viewModel.exportSettingsToUri(uri)
+    }
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.importSettingsFromUri(uri)
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1203,6 +1214,30 @@ private fun ProfileTab(
             WakanaInfoRow("Paket", state.packageName)
             WakanaInfoRow("Perangkat", state.deviceModel)
             WakanaInfoRow("Android", state.androidVersion)
+        }
+
+        WakanaCard {
+            WakanaSectionTitle(stringResource(R.string.backup_section_title))
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.backup_section_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = WakanaPalette.Mist,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            WakanaButton(
+                text = stringResource(R.string.backup_export_json),
+                primary = true,
+                onClick = { exportJsonLauncher.launch("wakana-kinme-settings.json") },
+                modifier = Modifier.testTag("profile_export_json_button"),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            WakanaButton(
+                text = stringResource(R.string.backup_import_json),
+                primary = false,
+                onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.testTag("profile_import_json_button"),
+            )
         }
 
         WakanaCard {

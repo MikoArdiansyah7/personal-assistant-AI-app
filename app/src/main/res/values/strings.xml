@@ -19,4 +19,8 @@
     <string name="creator_email">mikonvidia@gmail.com</string>
     <string name="creator_github">https://github.com/MikoArdiansyah7/WakanaKinmeAiServise</string>
     <string name="fps_test_url">https://drive.google.com/drive/folders/1kDnryk9Kz-YWy-IFjoKxa7OERtMfWGr5?usp=drive_link</string>
+    <string name="backup_section_title">Cadangan Pengaturan (.json)</string>
+    <string name="backup_section_desc">Simpan dan pilih file .json secara manual agar setelan tetap aman saat aplikasi dicopot lalu dipasang ulang. Cadangan dari versi lama langsung terbaca di APK versi terbaru.</string>
+    <string name="backup_export_json">Simpan Pengaturan (.json)</string>
+    <string name="backup_import_json">Muat Pengaturan (.json)</string>
 </resources>

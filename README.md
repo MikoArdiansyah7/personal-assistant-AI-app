@@ -2,9 +2,9 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.8.0` (`versionCode 10800`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.8.2` (`versionCode 10802`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.8.0)
+## 1. Fitur Utama (hingga v1.8.2)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik, timer fokus, atau pengisian daya.
@@ -21,7 +21,7 @@ Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan mo
 - **Menu bola 3x3:**
   - **Aksi:** Tangkapan layar, Menu daya, Senter / Notifikasi, Panel cepat, Kunci layar / Kembali, Beranda, Terbaru.
   - **Layar:** Kecerahan (+ otomatis), Rotasi, Auto FPS, **Firewall**, Refresh Rate (Hz), Mode **StandBy OLED**.
-  - **Suara:** Volume media (+ lepas batas aman headset), dering, notifikasi, alarm, dan Ring/Getar/Mute.
+  - **Suara:** Volume media (+ lepas batas aman headset), dering, notifikasi, alarm, Ring/Getar/Mute, **Penguat Suara (+0..+12 dB) & Bass Boost** berbasis DSP bawaan Android (0% beban CPU), serta pemutar suara latar fokus.
   - **Info:** RAM, CPU, daya Watt, suhu baterai, **Bersihkan RAM**, serta Ping TCP & kecepatan jaringan real-time.
 - **Kontrol Visibilitas SS & Rekam:** Saklar On/Off terpisah untuk menampilkan atau menyembunyikan otomatis bola & Dynamic Island saat tangkap layar (SS) maupun saat perekaman layar.
 
@@ -42,10 +42,11 @@ Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan mo
 - **FPS Terukur (Shizuku & Root):** Mengambil data frame SurfaceFlinger asli aplikasi aktif (atau page flip layar); menampilkan `–` jika izin belum tersedia (tidak pernah menampilkan angka palsu).
 - **Firewall Privasi Offline Ketat (VPN lokal, tanpa root):** Memutus akses internet seluruh aplikasi termasuk sistem/Google kecuali aplikasi yang sedang dibuka di layar (serta daftar pengecualian pengguna).
 
-### Ringan & Hemat Sumber Daya
+### Ringan, Hemat Sumber Daya & Cadangan Pengaturan (.json)
 - Pengukuran RAM hanya aktif saat panel/hub dibuka; interval pembaruan latar belakang efisien.
 - Loop animasi equalizer dan bintang RGB berhenti otomatis ketika overlay disembunyikan.
 - Ikon notifikasi dan sampul media diperkecil secara otomatis demi menekan pemakaian RAM dan tekstur GPU.
+- **Cadangan Pengaturan (.json):** Simpan dan muat ulang seluruh setelan secara manual lewat pemilih file sistem (di tab **Profil**) tanpa izin penyimpanan tambahan; file cadangan dari versi lama langsung terbaca pada APK versi baru.
 
 ## 2. Struktur Project
 ```text
@@ -53,7 +54,7 @@ WakanaKinmeAiServise
 ├─ gradle/                    libs.versions.toml, Gradle Wrapper
 ├─ build.gradle.kts           konfigurasi root Gradle
 ├─ settings.gradle.kts        modul `:app`
-├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.0 / 10800)
+├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.2 / 10802)
 ├─ app/
 │  ├─ build.gradle.kts        konfigurasi Android & Jetpack Compose Material 3
 │  └─ src/main/
@@ -64,8 +65,8 @@ WakanaKinmeAiServise
 │        ├─ app/              MainActivity, MainViewModel, OverlaySettingsActivity, RecorderSettingsActivity
 │        ├─ access/           WakanaAccessibilityService
 │        ├─ core/             ApiCompat, Changelog, CpuMath, Dbg, Diag, NetMath, Perms, PowerMath
-│        ├─ data/             Prefs
-│        ├─ features/         FeatureRegistry & modul kontrol cepat
+│        ├─ data/             Prefs, PrefsBackup
+│        ├─ features/         FeatureRegistry, AudioBoostEngine/Feature & modul kontrol cepat
 │        ├─ firewall/         FirewallVpnService, VpnPermissionActivity
 │        ├─ fps/              FpsDetector, FrameMonitor, FpsRepository, ForegroundTracker
 │        ├─ overlay/          OverlayService, OverlayController, DynamicIslandController, DynamicIslandView, CutoutDetector, WakanaNotificationService, FpsBubbleView, ScreenTintOverlay
