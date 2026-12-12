@@ -81,8 +81,8 @@ class WakanaNotificationService : NotificationListenerService() {
                 key = sbn.key,
                 pkg = sbn.packageName,
                 appName = appName,
-                title = title.ifEmpty { appName },
-                text = text,
+                title = appName,
+                text = "",
                 timeMs = sbn.postTime,
                 icon = iconBmp,
                 contentIntent = n.contentIntent
@@ -139,9 +139,9 @@ class WakanaNotificationService : NotificationListenerService() {
             ?: ""
         val playing = pb?.state == PlaybackState.STATE_PLAYING ||
             pb?.state == PlaybackState.STATE_BUFFERING
-        val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: loadSmallAppIcon(this, pkg)
+        val art = if (rawArt != null) downscaleBitmap(rawArt, 96) else loadSmallAppIcon(this, pkg)
         Bridge.updateMedia(
             MediaSnapshot(
                 hasSession = true,
@@ -265,9 +265,17 @@ class WakanaNotificationService : NotificationListenerService() {
 
         private fun loadSmallAppIcon(ctx: Context, pkg: String): Bitmap? = try {
             val d = ctx.packageManager.getApplicationIcon(pkg)
-            drawableToBitmap(d, 72)
+            drawableToBitmap(d, 48)
         } catch (_: Throwable) {
             null
+        }
+
+        private fun downscaleBitmap(bmp: Bitmap, maxPx: Int): Bitmap {
+            return if (bmp.width > maxPx || bmp.height > maxPx) {
+                Bitmap.createScaledBitmap(bmp, maxPx, maxPx, true)
+            } else {
+                bmp
+            }
         }
 
         private fun drawableToBitmap(d: Drawable, size: Int): Bitmap {

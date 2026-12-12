@@ -80,6 +80,7 @@ import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.overlay.CutoutDetector
+import com.wakanakinme.aiservise.overlay.DynamicIslandView
 import com.wakanakinme.aiservise.overlay.FpsBubbleView
 import com.wakanakinme.aiservise.overlay.Gestures
 import com.wakanakinme.aiservise.overlay.OverlayService
@@ -127,9 +128,15 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
 
     var islandEnabled by remember { mutableStateOf(prefs.islandEnabled()) }
     var islandScale by remember { mutableIntStateOf(prefs.islandScale()) }
+    var islandHeightDp by remember { mutableIntStateOf(prefs.islandHeightDp()) }
+    var islandRecDotColor by remember { mutableIntStateOf(prefs.islandRecDotColor()) }
     var islandAlign by remember { mutableIntStateOf(prefs.islandAlign()) }
     var islandOffsetX by remember { mutableIntStateOf(prefs.islandOffsetX()) }
     var islandOffsetY by remember { mutableIntStateOf(prefs.islandOffsetY()) }
+    var islandLandAlign by remember { mutableIntStateOf(prefs.islandLandAlign()) }
+    var islandLandOffsetX by remember { mutableIntStateOf(prefs.islandLandOffsetX()) }
+    var islandLandOffsetY by remember { mutableIntStateOf(prefs.islandLandOffsetY()) }
+    var islandLockInLandscape by remember { mutableStateOf(prefs.islandLockInLandscape()) }
     var islandShowRecorderDot by remember { mutableStateOf(prefs.islandShowRecorderDot()) }
     var islandShowMedia by remember { mutableStateOf(prefs.islandShowMedia()) }
     var islandShowNotif by remember { mutableStateOf(prefs.islandShowNotif()) }
@@ -209,6 +216,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 notifListenerOk = Perms.notificationListenerEnabled(context)
                 islandOffsetX = prefs.islandOffsetX()
                 islandOffsetY = prefs.islandOffsetY()
+                islandLandOffsetX = prefs.islandLandOffsetX()
+                islandLandOffsetY = prefs.islandLandOffsetY()
                 if (pendingIslandEnable && Perms.canDrawOverlays(context)) {
                     pendingIslandEnable = false
                     islandEnabled = true
@@ -306,12 +315,12 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         val previewW = maxWidth
                         val pillScale = (islandScale / 100f).coerceIn(0.65f, 1.5f)
                         val pillW = (84.dp * pillScale).coerceAtMost(previewW - 24.dp)
-                        val pillH = 23.dp
+                        val pillH = (islandHeightDp * 0.82f).coerceIn(18f, 40f).dp
                         val punchSize = 9.dp
                         val punchX = (previewW - punchSize) * cameraCenterRatio
                         val basePillX = (previewW - pillW) * cameraCenterRatio
                         val scaledOffsetX = (islandOffsetX * 0.42f).dp
-                        val scaledOffsetY = (6f + (islandOffsetY - 6) * 0.28f).coerceIn(2f, 56f).dp
+                        val scaledOffsetY = (6f + (islandOffsetY - 6) * 0.28f).coerceIn(2f, 52f).dp
                         val clampedPillX = (basePillX + scaledOffsetX).coerceIn(8.dp, (previewW - pillW - 8.dp).coerceAtLeast(8.dp))
 
                         // Subtle detected / chosen front camera guide
@@ -323,7 +332,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                 .border(0.8.dp, Color(0x2CA0B0C8), CircleShape),
                         )
 
-                        // Seamless smooth pure-black OLED Dynamic Island capsule (no inner dots when idle)
+                        // Seamless smooth pure-black OLED Dynamic Island capsule
                         Row(
                             modifier = Modifier
                                 .offset(x = clampedPillX, y = scaledOffsetY)
@@ -362,7 +371,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                         modifier = Modifier
                                             .size(4.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFFFFCC00)),
+                                            .background(Color(DynamicIslandView.recDotColorValue(islandRecDotColor))),
                                     )
                                 }
                             }
@@ -383,7 +392,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     Spacer(modifier = Modifier.height(6.dp))
                     WakanaSwitchRow(
                         title = "Aktifkan Dynamic Island",
-                        subtitle = "Otomatis mengikuti kamera depan (kiri/tengah/kanan), mendukung Android 8+, animasi spring, media, notifikasi & titik kuning rekam.",
+                        subtitle = "Otomatis mengikuti kamera depan di Portrait & Horizontal (kiri/kanan), animasi spring hemat RAM, serta logo notif privasi.",
                         checked = islandEnabled,
                         onCheckedChange = { checked ->
                             if (checked && !Perms.canDrawOverlays(context)) {
@@ -411,7 +420,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     )
 
                     WakanaSliderRow(
-                        label = "Ukuran",
+                        label = "Panjang tompel",
                         value = islandScale,
                         min = 65,
                         max = 150,
@@ -423,14 +432,45 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         sliderTestTag = "island_scale_slider",
                     )
+                    WakanaSliderRow(
+                        label = "Besar / Tebal tompel",
+                        value = islandHeightDp,
+                        min = 20,
+                        max = 48,
+                        unit = "dp",
+                        onValueChange = {
+                            islandHeightDp = it
+                            prefs.setIslandHeightDp(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "island_height_slider",
+                    )
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Posisi kamera / Island (bisa juga digeser langsung di layar)",
+                        text = "Warna titik indikator rekam (gaya iPhone)",
                         style = MaterialTheme.typography.bodySmall,
                         color = WakanaPalette.Mist,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
+                    WakanaSegmented(
+                        options = listOf("Oranye", "Kuning", "Merah", "Hijau"),
+                        selectedIndex = islandRecDotColor.coerceIn(0, 3),
+                        onSelected = { idx ->
+                            islandRecDotColor = idx
+                            prefs.setIslandRecDotColor(idx)
+                            OverlayService.applyNow()
+                        },
+                        testTagPrefix = "island_dot_color",
+                    )
+
+                    WakanaHairline()
+                    Text(
+                        text = "Posisi Portrait (Berdiri)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                     WakanaSegmented(
                         options = listOf("Auto", "Kiri", "Tengah", "Kanan"),
                         selectedIndex = islandAlign.coerceIn(0, 3),
@@ -441,10 +481,9 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         testTagPrefix = "island_align",
                     )
-
                     Spacer(modifier = Modifier.height(8.dp))
                     WakanaSliderRow(
-                        label = "Geser X",
+                        label = "Geser X (Portrait)",
                         value = islandOffsetX,
                         min = -150,
                         max = 150,
@@ -457,7 +496,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         sliderTestTag = "island_offset_x_slider",
                     )
                     WakanaSliderRow(
-                        label = "Geser Y",
+                        label = "Geser Y (Portrait)",
                         value = islandOffsetY,
                         min = -12,
                         max = 140,
@@ -471,9 +510,71 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     )
 
                     WakanaHairline()
+                    Text(
+                        text = "Posisi Horizontal (Landscape)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Terpisah dari Portrait: tompel otomatis tegak di sisi kiri/kanan mengikuti kamera depan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaSegmented(
+                        options = listOf("Auto", "Kiri", "Kanan"),
+                        selectedIndex = islandLandAlign.coerceIn(0, 2),
+                        onSelected = { idx ->
+                            islandLandAlign = idx
+                            prefs.setIslandLandAlign(idx)
+                            OverlayService.applyNow()
+                        },
+                        testTagPrefix = "island_land_align",
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaSliderRow(
+                        label = "Jarak tepi (X)",
+                        value = islandLandOffsetX,
+                        min = -12,
+                        max = 140,
+                        unit = "dp",
+                        onValueChange = {
+                            islandLandOffsetX = it
+                            prefs.setIslandLandOffsetX(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "island_land_offset_x_slider",
+                    )
+                    WakanaSliderRow(
+                        label = "Geser atas/bawah (Y)",
+                        value = islandLandOffsetY,
+                        min = -180,
+                        max = 180,
+                        unit = "dp",
+                        onValueChange = {
+                            islandLandOffsetY = it
+                            prefs.setIslandLandOffsetY(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "island_land_offset_y_slider",
+                    )
                     WakanaSwitchRow(
-                        title = "Titik kuning rekam layar",
-                        subtitle = "Tampilkan titik kuning statis sedikit ke dalam di sisi kanan tompel saat merekam.",
+                        title = "Tembus sentuhan saat Horizontal (Anti-Senggol)",
+                        subtitle = "Saat HP miring (mis. main game), tompel tetap terlihat tetapi sentuhan tembus ke layar.",
+                        checked = islandLockInLandscape,
+                        onCheckedChange = {
+                            islandLockInLandscape = it
+                            prefs.setIslandLockInLandscape(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "island_lock_landscape_switch",
+                    )
+
+                    WakanaHairline()
+                    WakanaSwitchRow(
+                        title = "Titik indikator rekam layar",
+                        subtitle = "Statis di kanan saat berdiri, di atas saat horizontal kiri, dan di bawah saat horizontal kanan.",
                         checked = islandShowRecorderDot,
                         onCheckedChange = {
                             islandShowRecorderDot = it
@@ -494,8 +595,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         switchTestTag = "island_media_switch",
                     )
                     WakanaSwitchRow(
-                        title = "Banner notifikasi masuk",
-                        subtitle = "Tampilkan pratinjau pesan dan notifikasi di Dynamic Island.",
+                        title = "Logo notifikasi masuk (Mode Privasi)",
+                        subtitle = "Hanya menampilkan logo aplikasi tanpa teks atau isi pesan (WhatsApp/chat aman).",
                         checked = islandShowNotif,
                         onCheckedChange = {
                             islandShowNotif = it
@@ -506,7 +607,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     )
                     WakanaSwitchRow(
                         title = "Angka FPS di Island",
-                        subtitle = "Tampilkan FPS real-time di sisi kanan tompel.",
+                        subtitle = "Tampilkan FPS real-time di dalam tompel.",
                         checked = islandShowFps,
                         onCheckedChange = {
                             islandShowFps = it
@@ -520,9 +621,9 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     WakanaStatusRow(
                         title = "Akses Notifikasi & Media",
                         subtitle = if (notifListenerOk) {
-                            "Aktif — kontrol musik, judul lagu, dan pop-up notifikasi tersambung."
+                            "Aktif — kontrol musik & pop-up logo notifikasi tersambung."
                         } else {
-                            "Opsional agar Dynamic Island dapat menampilkan lagu aktif dan notifikasi masuk."
+                            "Opsional agar Dynamic Island dapat menampilkan lagu aktif dan logo notifikasi masuk."
                         },
                         ready = notifListenerOk,
                         fixLabel = if (notifListenerOk) null else "Izinkan",
@@ -539,12 +640,24 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         onClick = {
                             islandAlign = 0
                             islandScale = 100
+                            islandHeightDp = 28
+                            islandRecDotColor = 0
                             islandOffsetX = 0
                             islandOffsetY = 6
+                            islandLandAlign = 0
+                            islandLandOffsetX = 6
+                            islandLandOffsetY = 0
+                            islandLockInLandscape = false
                             prefs.setIslandAlign(0)
                             prefs.setIslandScale(100)
+                            prefs.setIslandHeightDp(28)
+                            prefs.setIslandRecDotColor(0)
                             prefs.setIslandOffsetX(0)
                             prefs.setIslandOffsetY(6)
+                            prefs.setIslandLandAlign(0)
+                            prefs.setIslandLandOffsetX(6)
+                            prefs.setIslandLandOffsetY(0)
+                            prefs.setIslandLockInLandscape(false)
                             OverlayService.applyNow()
                         },
                         modifier = Modifier.testTag("island_reset_pos_button"),

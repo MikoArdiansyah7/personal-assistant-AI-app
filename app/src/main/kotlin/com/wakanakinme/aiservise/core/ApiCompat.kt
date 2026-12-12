@@ -10,6 +10,8 @@ import android.media.AudioRecord
 import android.media.MediaCodecInfo
 import android.media.projection.MediaProjection
 import android.os.Build
+import android.view.Display
+import android.view.DisplayCutout
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
 
@@ -23,6 +25,17 @@ object ApiCompat {
         lp.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
+
+    @JvmStatic
+    @RequiresApi(Build.VERSION_CODES.Q)
+    @Suppress("DEPRECATION")
+    fun displayCutoutCompat(display: Display): DisplayCutout? =
+        display.cutout
+
+    @JvmStatic
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun maxWindowDisplayCutout(wm: WindowManager): DisplayCutout? =
+        wm.maximumWindowMetrics.windowInsets.displayCutout
 
     @JvmStatic
     @RequiresApi(Build.VERSION_CODES.Q)

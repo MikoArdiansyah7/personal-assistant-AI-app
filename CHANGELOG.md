@@ -1,5 +1,14 @@
 # Riwayat perubahan
 
+## 1.8.0 - 2026-12-12
+Pembaruan besar Dynamic Island (Portrait & Horizontal), privasi logo notifikasi tanpa teks, kontrol ketebalan tompel, serta optimalisasi RAM/CPU/GPU agar lebih ringan.
+- **Pelacakan Kamera Horizontal (Landscape) Otomatis:** Saat HP diputar ke kanan (`ROTATION_270`) atau kiri (`ROTATION_90`), Dynamic Island kini otomatis berpindah tegak ke sisi kanan/kiri mengikuti posisi kamera depan beserta logo notifikasi di posisi tersebut.
+- **Titik Rekam Mengikuti Orientasi Kamera & Warna Gaya iPhone:** Titik indikator rekam otomatis berada di sisi atas saat horizontal kiri, di bawah saat horizontal kanan, dan sedikit ke dalam di kanan saat berdiri. Tersedia pilihan warna Oranye iPhone (bawaan), Kuning, Merah, dan Hijau.
+- **Pengaturan Posisi Portrait & Horizontal Terpisah:** Slider posisi dan jarak tepi untuk Horizontal (Landscape) dipisah dari Portrait, ditambah fitur baru **Tembus Sentuhan saat Horizontal (Anti-Senggol)** untuk kenyamanan bermain game.
+- **Pengaturan Besar / Tebal Tompel:** Selain panjang tompel (65–150%), kini tersedia pengatur ketebalan (20–48 dp) agar kamera depan berukuran lebih besar tetap tertutup rapi.
+- **Privasi Notifikasi (Logo Saja, Tanpa Teks):** Notifikasi masuk (termasuk WhatsApp/chat) pada Dynamic Island kini hanya menampilkan logo aplikasinya saja tanpa teks maupun isi pesan.
+- **Lebih Ringan (Hemat RAM, CPU & GPU):** Interval polling diperkecil, pembacaan `MemoryInfo` dilewati saat hub tertutup, pembaruan `TextView` berulang dihindari, equalizer/bintang RGB berhenti otomatis saat tersembunyi, serta ikon notifikasi dan sampul album diperkecil.
+
 ## 1.7.2 - 2026-12-11
 Perbaikan perekam layar, penyesuaian titik kuning Dynamic Island, serta kontrol visibilitas overlay saat SS & rekam layar.
 - Perbaikan error `MPEG4Writer: Stop() called but track is not started or stopped` dengan menunda `MediaMuxer.start()` hingga sampel semua track siap, fallback otomatis video-only bila audio belum masuk, serta pelepasan aman untuk segmen kosong.

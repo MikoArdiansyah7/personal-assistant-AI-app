@@ -41,9 +41,9 @@ class FpsBubbleView(context: Context) : View(context) {
 
     private val rgbTick = object : Runnable {
         override fun run() {
-            if (!recording) return
+            if (!recording || visibility != VISIBLE) return
             invalidate()
-            postDelayed(this, 40)
+            postDelayed(this, 60L)
         }
     }
 
@@ -72,6 +72,7 @@ class FpsBubbleView(context: Context) : View(context) {
 
     private val tick = object : Runnable {
         override fun run() {
+            if (visibility != VISIBLE) return
             invalidate()
             scheduleTick()
         }
@@ -108,7 +109,7 @@ class FpsBubbleView(context: Context) : View(context) {
         if (recording == on) return
         recording = on
         removeCallbacks(rgbTick)
-        if (on && isAttachedToWindow) post(rgbTick)
+        if (on && isAttachedToWindow && visibility == VISIBLE) post(rgbTick)
         invalidate()
     }
 
@@ -158,23 +159,33 @@ class FpsBubbleView(context: Context) : View(context) {
             chg = newChg
             alertStart = SystemClock.uptimeMillis()
             removeCallbacks(tick)
-            if (alerts.isNotEmpty() && isAttachedToWindow) scheduleTick()
+            if (alerts.isNotEmpty() && isAttachedToWindow && visibility == VISIBLE) scheduleTick()
         }
         invalidate()
     }
 
     private fun scheduleTick() {
-        if (alerts.isEmpty()) return
+        if (alerts.isEmpty() || visibility != VISIBLE) return
         val since = SystemClock.uptimeMillis() - alertStart
         postDelayed(tick, BatteryRing.delayToNext(since, alerts.size) + 5)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        removeCallbacks(tick)
+        removeCallbacks(rgbTick)
+        if (visibility == VISIBLE && isAttachedToWindow) {
+            if (alerts.isNotEmpty()) scheduleTick()
+            if (recording) post(rgbTick)
+        }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         removeCallbacks(tick)
-        if (alerts.isNotEmpty()) scheduleTick()
+        if (alerts.isNotEmpty() && visibility == VISIBLE) scheduleTick()
         removeCallbacks(rgbTick)
-        if (recording) post(rgbTick)
+        if (recording && visibility == VISIBLE) post(rgbTick)
     }
 
     override fun onDetachedFromWindow() {

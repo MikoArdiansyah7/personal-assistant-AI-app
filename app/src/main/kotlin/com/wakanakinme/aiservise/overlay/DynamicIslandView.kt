@@ -2,16 +2,12 @@ package com.wakanakinme.aiservise.overlay
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
@@ -28,6 +24,7 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
 import com.wakanakinme.aiservise.fps.FpsState
+import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.ui.overlay.Ui
 import java.util.Locale
@@ -38,9 +35,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * iPhone 18 Pro Max-inspired Dynamic Island ("tompel") view compatible with Android 8+.
- * Supports compact pill with camera-lens silhouette, static right-side yellow recording dot ("titik kuning"),
- * live audio equalizer, notification banner, charging pop-in, and expanded Liquid Glass hub.
+ * iPhone 17 / 18 Pro Max-inspired Dynamic Island ("tompel") view supporting:
+ * - Portrait horizontal pill & Landscape vertical side-edge pill (Left / Right)
+ * - Adjustable length (scale) & thickness (heightDp) to cover larger punch-hole cameras
+ * - Icon-only privacy notifications (no message text/snippets)
+ * - Configurable iPhone recording dot color (Amber-Orange default, top in Left-landscape, bottom in Right-landscape)
  */
 class DynamicIslandView(
     context: Context,
@@ -62,16 +61,31 @@ class DynamicIslandView(
         const val MODE_NOTIF = 4
         const val MODE_EXPANDED = 5
         const val MODE_TIMER = 6
+
+        fun recDotColorValue(idx: Int): Int = when (idx) {
+            1 -> 0xFFFFCC00.toInt() // Kuning
+            2 -> 0xFFFF3B30.toInt() // Merah
+            3 -> 0xFF30D158.toInt() // Hijau
+            else -> 0xFFFF9F0A.toInt() // Oranye iPhone
+        }
     }
 
     var mode: Int = MODE_IDLE
         private set
 
+    private val density = resources.displayMetrics.density.coerceAtLeast(1f)
+
     private var scale = 1f
+    private var heightDp = 28
+    private var recDotColor = 0xFFFF9F0A.toInt()
+    private var edgeSide = CutoutDetector.EDGE_TOP
     private var showFps = true
     private var showRecDot = true
     private var showMedia = true
     private var showNotif = true
+
+    private val isVertical: Boolean
+        get() = mode != MODE_EXPANDED && edgeSide != CutoutDetector.EDGE_TOP
 
     private var fpsState = FpsState.of(FpsState.IDLE, 0f, "", "")
     private var recording = false
@@ -102,31 +116,33 @@ class DynamicIslandView(
     private var animRunning = false
     private val animTick = object : Runnable {
         override fun run() {
-            if (!animRunning) return
+            if (!animRunning || visibility != VISIBLE) {
+                animRunning = false
+                return
+            }
             updateDynamicTexts()
             invalidate()
-            postDelayed(this, 60)
+            postDelayed(this, 90L)
         }
     }
 
-    // Compact container
+    // Compact container (morphs Horizontal <-> Vertical)
     private val compactRow: LinearLayout
-    private val compactLeftDotSpacer: View
+    private val compactLeadSpacer: View
     private val compactArt: ImageView
     private val compactTitle: TextView
-    private val compactRightBadge: TextView
-    private val compactEqSpacer: View
+    private val compactBadge: TextView
+    private val compactTrailSpacer: View
 
-    // Notification banner container
+    // Icon-only notification container (zero text for privacy)
     private val notifRow: LinearLayout
     private val notifIcon: ImageView
-    private val notifTitle: TextView
-    private val notifBody: TextView
 
     // Expanded Liquid Glass container
     private val expandedCol: LinearLayout
     private val expStatusLabel: TextView
     private val expRecRow: LinearLayout
+    private val expRecDot: View
     private val expRecTimer: TextView
     private val expMediaRow: LinearLayout
     private val expMediaArt: ImageView
@@ -157,7 +173,7 @@ class DynamicIslandView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        compactLeftDotSpacer = View(context)
+        compactLeadSpacer = View(context)
         compactArt = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = GONE
@@ -167,53 +183,30 @@ class DynamicIslandView(
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
         }
-        compactRightBadge = Ui.text(context, "", 10.5f, Ui.SILVER, Ui.MEDIUM).apply {
+        compactBadge = Ui.text(context, "", 10.5f, Ui.SILVER, Ui.MEDIUM).apply {
             isSingleLine = true
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        compactEqSpacer = View(context)
+        compactTrailSpacer = View(context)
 
-        compactRow.addView(compactLeftDotSpacer, LinearLayout.LayoutParams(0, 1))
+        compactRow.addView(compactLeadSpacer, LinearLayout.LayoutParams(0, 0))
         compactRow.addView(compactArt, LinearLayout.LayoutParams(dp(18f), dp(18f)))
         compactRow.addView(compactTitle, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        compactRow.addView(compactRightBadge, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        compactRow.addView(compactEqSpacer, LinearLayout.LayoutParams(0, 1))
+        compactRow.addView(compactBadge, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        compactRow.addView(compactTrailSpacer, LinearLayout.LayoutParams(0, 0))
         addView(compactRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        // --- Notification Banner Row ---
+        // --- Privacy Icon-Only Notification Banner ---
         notifRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             visibility = GONE
             setOnClickListener { openLatestNotif() }
         }
         notifIcon = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        val notifTextCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        notifTitle = Ui.text(context, "", 12f, Ui.WHITE, Ui.MEDIUM).apply {
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        notifBody = Ui.text(context, "", 11f, Ui.SILVER, Ui.REGULAR).apply {
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        notifTextCol.addView(notifTitle)
-        notifTextCol.addView(notifBody)
-        val notifDismiss = pillAction(context, "Tutup") {
-            WakanaNotificationService.Bridge.dismissNotif()
-            recomputeMode()
-        }
-        notifRow.addView(notifIcon, LinearLayout.LayoutParams(dp(30f), dp(30f)))
-        notifRow.addView(
-            notifTextCol,
-            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = dp(10f)
-                rightMargin = dp(8f)
-            }
-        )
-        notifRow.addView(notifDismiss)
+        notifRow.addView(notifIcon, LinearLayout.LayoutParams(dp(24f), dp(24f)))
         addView(notifRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // --- Expanded Hub ---
@@ -264,13 +257,13 @@ class DynamicIslandView(
             gravity = Gravity.CENTER_VERTICAL
             visibility = GONE
         }
-        val recDot = View(context).apply {
+        expRecDot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFFFFCC00.toInt())
+                setColor(recDotColor)
             }
         }
-        expRecRow.addView(recDot, LinearLayout.LayoutParams(dp(10f), dp(10f)).apply { rightMargin = dp(8f) })
+        expRecRow.addView(expRecDot, LinearLayout.LayoutParams(dp(10f), dp(10f)).apply { rightMargin = dp(8f) })
         expRecTimer = Ui.text(context, "Merekam layar · 00:00", 12f, 0xFFFFD84D.toInt(), Ui.MEDIUM).apply {
             isSingleLine = true
         }
@@ -315,7 +308,7 @@ class DynamicIslandView(
         expMediaRow.addView(nextBtn)
         expandedCol.addView(expMediaRow, sectionLp())
 
-        // Notification strip inside expanded
+        // Notification strip inside expanded (app name only, private content hidden)
         expNotifRow = glassSection(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -373,18 +366,18 @@ class DynamicIslandView(
         actionRow.addView(appBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         expandedCol.addView(actionRow, sectionLp())
 
-        // Quick action bar 2 (iPhone 17/18 Pro Max Pro Tools)
+        // Quick action bar 2 (Pro Tools)
         val proRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val actBtn = quickActionBtn(context, "Action") {
             actions.onCollapse()
-            com.wakanakinme.aiservise.pro.ProFeaturesEngine.executeActionButton(context)
+            ProFeaturesEngine.executeActionButton(context)
         }
         val standByBtn = quickActionBtn(context, "StandBy") {
             actions.onCollapse()
-            com.wakanakinme.aiservise.pro.ProFeaturesEngine.launchStandBy(context)
+            ProFeaturesEngine.launchStandBy(context)
         }
         expBtnTimer = quickActionBtn(context, "Timer") {
-            com.wakanakinme.aiservise.pro.ProFeaturesEngine.toggleFocusTimer(context)
+            ProFeaturesEngine.toggleFocusTimer(context)
             syncProState()
         }
         expBtnNight = quickActionBtn(context, "Night") {
@@ -409,11 +402,25 @@ class DynamicIslandView(
     fun applyPrefs() {
         val prefs = Prefs.get(context)
         scale = (prefs.islandScale() / 100f).coerceIn(0.65f, 1.50f)
+        heightDp = prefs.islandHeightDp()
+        recDotColor = recDotColorValue(prefs.islandRecDotColor())
         showFps = prefs.islandShowFps()
         showRecDot = prefs.islandShowRecorderDot()
         showMedia = prefs.islandShowMedia()
         showNotif = prefs.islandShowNotif()
+        (expRecDot.background as? GradientDrawable)?.setColor(recDotColor)
+        expRecTimer.setTextColor(recDotColor)
+        applyVisibilityForMode()
         recomputeMode()
+        invalidate()
+    }
+
+    fun setEdgeSide(side: Int) {
+        if (edgeSide == side) return
+        edgeSide = side
+        applyVisibilityForMode()
+        updateDynamicTexts()
+        invalidate()
     }
 
     fun setFps(s: FpsState) {
@@ -474,7 +481,7 @@ class DynamicIslandView(
     }
 
     fun syncProState() {
-        torchOn = com.wakanakinme.aiservise.pro.ProFeaturesEngine.torchOn
+        torchOn = ProFeaturesEngine.torchOn
         recomputeMode()
         invalidate()
     }
@@ -485,7 +492,7 @@ class DynamicIslandView(
             applyVisibilityForMode()
             return
         }
-        val timerActive = com.wakanakinme.aiservise.pro.ProFeaturesEngine.isTimerRunning()
+        val timerActive = ProFeaturesEngine.isTimerRunning()
         val target = when {
             notif != null && showNotif -> MODE_NOTIF
             recording -> MODE_RECORDING
@@ -496,44 +503,67 @@ class DynamicIslandView(
         setMode(target)
     }
 
-    fun computeTargetSizePx(screenW: Int): Pair<Int, Int> {
+    fun computeTargetSizePx(screenW: Int, screenH: Int): Pair<Int, Int> {
         val s = scale
-        val maxW = max(dp(180f), screenW - dp(20f))
-        return when (mode) {
-            MODE_EXPANDED -> {
-                val w = min(maxW, (dp(312f) * max(0.88f, min(1.16f, s))).roundToInt())
-                expandedCol.measure(
-                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                )
-                w to max(dp(170f), expandedCol.measuredHeight)
+        if (mode == MODE_EXPANDED) {
+            val maxW = max(dp(200f), screenW - dp(24f))
+            val w = min(maxW, (dp(312f) * max(0.88f, min(1.16f, s))).roundToInt())
+            expandedCol.measure(
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            )
+            val maxH = max(dp(160f), screenH - dp(24f))
+            return w to min(maxH, max(dp(170f), expandedCol.measuredHeight))
+        }
+
+        val thickPx = dp(heightDp.toFloat())
+        if (edgeSide != CutoutDetector.EDGE_TOP) {
+            // Landscape vertical capsule along Left or Right edge
+            val maxH = max(dp(120f), screenH - dp(20f))
+            return when (mode) {
+                MODE_NOTIF -> {
+                    val w = max(thickPx, dp(36f))
+                    val h = min(maxH, (dp(88f) * max(0.82f, min(1.25f, s))).roundToInt())
+                    w to h
+                }
+                MODE_CHARGE -> thickPx to min(maxH, (dp(122f) * s).roundToInt())
+                MODE_TIMER -> thickPx to min(maxH, (dp(112f) * s).roundToInt())
+                MODE_MEDIA -> thickPx to min(maxH, (dp(126f) * s).roundToInt())
+                MODE_RECORDING -> {
+                    val baseLen = if (showFps && fpsState.ok()) 96f else 76f
+                    thickPx to min(maxH, (dp(baseLen) * s).roundToInt())
+                }
+                else -> {
+                    val baseLen = if (showFps && fpsState.ok()) 92f else 72f
+                    thickPx to min(maxH, (dp(baseLen) * s).roundToInt())
+                }
             }
+        }
+
+        // Portrait horizontal capsule along Top edge
+        val maxW = max(dp(160f), screenW - dp(20f))
+        return when (mode) {
             MODE_NOTIF -> {
-                val w = min(maxW, (dp(294f) * max(0.85f, min(1.22f, s))).roundToInt())
-                val h = dp(52f)
+                // Privacy icon-only capsule (compact pill showing app icon without text)
+                val w = min(maxW, (dp(104f) * max(0.82f, min(1.25f, s))).roundToInt())
+                val h = max(thickPx, dp(36f))
                 w to h
             }
             MODE_CHARGE -> {
                 val w = min(maxW, (dp(198f) * s).roundToInt())
-                val h = dp(30f)
-                w to h
+                w to max(thickPx, dp(30f))
             }
             MODE_TIMER -> {
                 val w = min(maxW, (dp(152f) * s).roundToInt())
-                val h = dp(28f)
-                w to h
+                w to max(thickPx, dp(28f))
             }
             MODE_MEDIA -> {
                 val w = min(maxW, (dp(186f) * s).roundToInt())
-                val h = dp(28f)
-                w to h
+                w to max(thickPx, dp(28f))
             }
             else -> {
-                // Short, sleek iPhone 18/17 Pro Max idle pill; expands only when notif/media/charge/timer arrives.
                 val baseW = if (showFps && fpsState.ok()) 98f else 74f
-                val w = min(maxW, (dp(baseW) * s).roundToInt())
-                val h = dp(26f)
-                w to h
+                min(maxW, (dp(baseW) * s).roundToInt()) to thickPx
             }
         }
     }
@@ -542,142 +572,248 @@ class DynamicIslandView(
         showMedia && (media.isPlaying || musicActive)
 
     private fun applyVisibilityForMode() {
-        compactRow.visibility = if (mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE || mode == MODE_TIMER) VISIBLE else GONE
+        val compactVisible = mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE || mode == MODE_TIMER
+        compactRow.visibility = if (compactVisible) VISIBLE else GONE
         notifRow.visibility = if (mode == MODE_NOTIF) VISIBLE else GONE
         expandedCol.visibility = if (mode == MODE_EXPANDED) VISIBLE else GONE
 
-        val padH = dp(10f)
+        val vert = isVertical
+        val wantOri = if (vert) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        if (compactRow.orientation != wantOri) {
+            compactRow.orientation = wantOri
+        }
+        compactRow.gravity = if (vert) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
+        if (vert) {
+            compactTitle.textSize = 9.5f
+            compactTitle.gravity = Gravity.CENTER
+            compactTitle.layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            compactBadge.textSize = 9.5f
+            compactBadge.gravity = Gravity.CENTER
+        } else {
+            compactTitle.textSize = 11.5f
+            compactTitle.gravity = Gravity.CENTER_VERTICAL
+            compactTitle.layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            compactBadge.textSize = 10.5f
+            compactBadge.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        // Adjust notification icon alignment so it never collides with camera hole or recording dot
+        when {
+            edgeSide == CutoutDetector.EDGE_LEFT -> {
+                // Recording dot is at TOP -> app logo sits cleanly at BOTTOM
+                notifRow.orientation = LinearLayout.VERTICAL
+                notifRow.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+            }
+            edgeSide == CutoutDetector.EDGE_RIGHT -> {
+                // Recording dot is at BOTTOM -> app logo sits cleanly at TOP
+                notifRow.orientation = LinearLayout.VERTICAL
+                notifRow.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
+            }
+            else -> {
+                notifRow.orientation = LinearLayout.HORIZONTAL
+                notifRow.gravity = if (CutoutDetector.effectiveAlign(context) == 1) {
+                    Gravity.END or Gravity.CENTER_VERTICAL
+                } else {
+                    Gravity.START or Gravity.CENTER_VERTICAL
+                }
+            }
+        }
+
+        val iconSize = if (vert) {
+            min(dp(24f), max(dp(18f), dp(heightDp - 6f)))
+        } else {
+            min(dp(26f), max(dp(18f), dp(heightDp - 6f)))
+        }
+        val nlp = notifIcon.layoutParams as LinearLayout.LayoutParams
+        if (nlp.width != iconSize || nlp.height != iconSize) {
+            nlp.width = iconSize
+            nlp.height = iconSize
+            notifIcon.layoutParams = nlp
+        }
+
         when (mode) {
             MODE_EXPANDED -> {
                 val p = dp(14f)
                 setPadding(p, dp(12f), p, dp(14f))
             }
             MODE_NOTIF -> {
-                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                if (vert) setPadding(0, dp(9f), 0, dp(9f))
+                else setPadding(dp(10f), 0, dp(10f), 0)
             }
             else -> {
-                setPadding(padH, 0, padH, 0)
+                if (vert) setPadding(dp(2f), dp(7f), dp(2f), dp(7f))
+                else setPadding(dp(10f), 0, dp(10f), 0)
             }
+        }
+    }
+
+    private fun updateSpacers(leadPx: Int, trailPx: Int) {
+        val vert = isVertical
+        val lw = if (vert) 1 else leadPx
+        val lh = if (vert) leadPx else 1
+        val llp = compactLeadSpacer.layoutParams as LinearLayout.LayoutParams
+        if (llp.width != lw || llp.height != lh) {
+            llp.width = lw
+            llp.height = lh
+            compactLeadSpacer.layoutParams = llp
+        }
+
+        val tw = if (vert) 1 else trailPx
+        val th = if (vert) trailPx else 1
+        val tlp = compactTrailSpacer.layoutParams as LinearLayout.LayoutParams
+        if (tlp.width != tw || tlp.height != th) {
+            tlp.width = tw
+            tlp.height = th
+            compactTrailSpacer.layoutParams = tlp
         }
     }
 
     private fun updateDynamicTexts() {
         val fpsText = if (fpsState.ok()) "${min(999, fpsState.fps.roundToInt())}" else "–"
+        val vert = isVertical
+        val recDotActive = recording && showRecDot
+
         when (mode) {
             MODE_MEDIA -> {
-                compactLeftDotSpacer.layoutParams = (compactLeftDotSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = 0
-                }
-                compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(34f) else dp(22f)
+                if (vert) {
+                    val topSpace = if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0
+                    val botSpace = if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
+                    updateSpacers(
+                        if (edgeSide == CutoutDetector.EDGE_RIGHT) dp(18f) else topSpace,
+                        if (edgeSide == CutoutDetector.EDGE_LEFT) dp(18f) else botSpace
+                    )
+                } else {
+                    updateSpacers(0, if (recDotActive) dp(34f) else dp(22f))
                 }
                 if (media.art != null) {
                     compactArt.setImageBitmap(media.art)
                     compactArt.visibility = VISIBLE
-                    (compactArt.layoutParams as LinearLayout.LayoutParams).rightMargin = dp(6f)
+                    (compactArt.layoutParams as LinearLayout.LayoutParams).apply {
+                        rightMargin = if (vert) 0 else dp(6f)
+                        bottomMargin = if (vert) dp(3f) else 0
+                    }
                 } else {
                     compactArt.visibility = GONE
                 }
-                compactTitle.text = media.title.ifEmpty { "Audio aktif" }
+                setTextIfChanged(compactTitle, if (vert) "" else media.title.ifEmpty { "Audio aktif" })
                 compactTitle.setTextColor(Ui.WHITE)
-                compactRightBadge.text = ""
+                setTextIfChanged(compactBadge, if (vert && showFps && fpsState.ok()) fpsText else "")
             }
             MODE_CHARGE -> {
-                compactLeftDotSpacer.layoutParams = (compactLeftDotSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = 0
-                }
-                compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(18f) else 0
+                if (vert) {
+                    updateSpacers(
+                        if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0,
+                        if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
+                    )
+                } else {
+                    updateSpacers(0, if (recDotActive) dp(18f) else 0)
                 }
                 compactArt.visibility = GONE
-                compactTitle.text = if (battPct >= 0) "⚡ Mengisi $battPct%" else "⚡ Mengisi daya"
+                val txt = if (vert) {
+                    if (battPct >= 0) "⚡$battPct%" else "⚡"
+                } else {
+                    if (battPct >= 0) "⚡ Mengisi $battPct%" else "⚡ Mengisi daya"
+                }
+                setTextIfChanged(compactTitle, txt)
                 compactTitle.setTextColor(0xFF9DF0B8.toInt())
-                compactRightBadge.text = if (abs(battWatts) > 0.2) {
-                    String.format(Locale.US, "+%.1fW", abs(battWatts))
-                } else ""
+                val badge = if (!vert && abs(battWatts) > 0.2) String.format(Locale.US, "+%.1fW", abs(battWatts)) else ""
+                setTextIfChanged(compactBadge, badge)
             }
             MODE_TIMER -> {
-                val rem = com.wakanakinme.aiservise.pro.ProFeaturesEngine.remainingTimerSeconds()
-                compactLeftDotSpacer.layoutParams = (compactLeftDotSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = 0
-                }
-                compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(18f) else 0
+                val rem = ProFeaturesEngine.remainingTimerSeconds()
+                if (vert) {
+                    updateSpacers(
+                        if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0,
+                        if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
+                    )
+                } else {
+                    updateSpacers(0, if (recDotActive) dp(18f) else 0)
                 }
                 compactArt.visibility = GONE
-                compactTitle.text = String.format(Locale.US, "⏳ %02d:%02d", rem / 60, rem % 60)
+                val timeStr = String.format(Locale.US, "%02d:%02d", rem / 60, rem % 60)
+                setTextIfChanged(compactTitle, if (vert) timeStr else "⏳ $timeStr")
                 compactTitle.setTextColor(0xFFFFD666.toInt())
-                compactRightBadge.text = if (showFps && fpsState.ok()) fpsText else ""
+                setTextIfChanged(compactBadge, if (!vert && showFps && fpsState.ok()) fpsText else "")
             }
             MODE_NOTIF -> {
                 val n = notif
-                if (n != null) {
-                    if (n.icon != null) notifIcon.setImageBitmap(n.icon)
-                    notifTitle.text = n.title
-                    notifBody.text = n.text.ifEmpty { n.appName }
-                }
+                if (n?.icon != null) notifIcon.setImageBitmap(n.icon)
             }
             MODE_EXPANDED -> {
-                expStatusLabel.text = if (fpsState.ok()) "$fpsText fps" else "Standby"
+                setTextIfChanged(expStatusLabel, if (fpsState.ok()) "$fpsText fps" else "Standby")
                 if (recording) {
                     val elapsed = max(0L, (System.currentTimeMillis() - recStartedAt) / 1000L)
-                    expRecTimer.text = String.format(Locale.US, "Merekam layar · %02d:%02d", elapsed / 60L, elapsed % 60L)
-                    expRecRow.visibility = VISIBLE
-                } else {
+                    setTextIfChanged(expRecTimer, String.format(Locale.US, "Merekam layar · %02d:%02d", elapsed / 60L, elapsed % 60L))
+                    if (expRecRow.visibility != VISIBLE) expRecRow.visibility = VISIBLE
+                } else if (expRecRow.visibility != GONE) {
                     expRecRow.visibility = GONE
                 }
                 val showMed = showMedia && (media.hasSession || musicActive)
-                expMediaRow.visibility = if (showMed) VISIBLE else GONE
+                if (expMediaRow.visibility != (if (showMed) VISIBLE else GONE)) {
+                    expMediaRow.visibility = if (showMed) VISIBLE else GONE
+                }
                 if (showMed) {
                     if (media.art != null) {
                         expMediaArt.setImageBitmap(media.art)
-                        expMediaArt.visibility = VISIBLE
-                    } else {
+                        if (expMediaArt.visibility != VISIBLE) expMediaArt.visibility = VISIBLE
+                    } else if (expMediaArt.visibility != GONE) {
                         expMediaArt.visibility = GONE
                     }
-                    expMediaTitle.text = media.title.ifEmpty { "Audio perangkat aktif" }
-                    expMediaArtist.text = media.artist.ifEmpty {
-                        if (media.hasSession) "Ketuk untuk buka pemutar" else "Buka izin notifikasi untuk kontrol lagu"
-                    }
-                    expMediaPlayBtn.text = if (media.isPlaying) "❚❚" else "▶"
+                    setTextIfChanged(expMediaTitle, media.title.ifEmpty { "Audio perangkat aktif" })
+                    setTextIfChanged(
+                        expMediaArtist,
+                        media.artist.ifEmpty {
+                            if (media.hasSession) "Ketuk untuk buka pemutar" else "Buka izin notifikasi untuk kontrol lagu"
+                        }
+                    )
+                    setTextIfChanged(expMediaPlayBtn, if (media.isPlaying) "❚❚" else "▶")
                 }
                 val n = notif
                 if (n != null && showNotif) {
-                    expNotifRow.visibility = VISIBLE
-                    expNotifTitle.text = "${n.appName} · ${n.title}"
-                    expNotifBody.text = n.text.ifEmpty { "Ketuk untuk membuka" }
-                } else {
+                    if (expNotifRow.visibility != VISIBLE) expNotifRow.visibility = VISIBLE
+                    // Privacy: never expose chat/message body text
+                    setTextIfChanged(expNotifTitle, n.appName)
+                    setTextIfChanged(expNotifBody, "Notifikasi baru · Ketuk untuk buka")
+                } else if (expNotifRow.visibility != GONE) {
                     expNotifRow.visibility = GONE
                 }
-                expChipFps.text = if (fpsState.ok()) "FPS\n$fpsText" else "FPS\n–"
-                expChipRam.text = "RAM\n$ramPct%"
+                setTextIfChanged(expChipFps, if (fpsState.ok()) "FPS\n$fpsText" else "FPS\n–")
+                setTextIfChanged(expChipRam, "RAM\n$ramPct%")
                 val tempStr = if (!battTemp.isNaN()) String.format(Locale.US, "%.0f°", battTemp) else ""
                 val pctStr = if (battPct >= 0) "$battPct%" else "–"
-                expChipBatt.text = "BAT\n$pctStr $tempStr".trim()
-                expChipFw.text = if (firewallOn) "VPN\nAKTIF" else "VPN\nOFF"
+                setTextIfChanged(expChipBatt, "BAT\n$pctStr $tempStr".trim())
+                setTextIfChanged(expChipFw, if (firewallOn) "VPN\nAKTIF" else "VPN\nOFF")
 
                 styleQuickAction(expBtnRec, recording, "Rekam")
                 styleQuickAction(expBtnFw, firewallOn, "Firewall")
-                styleQuickAction(expBtnTorch, com.wakanakinme.aiservise.pro.ProFeaturesEngine.torchOn, "Senter")
-                styleQuickAction(expBtnTimer, com.wakanakinme.aiservise.pro.ProFeaturesEngine.isTimerRunning(), "Timer")
+                styleQuickAction(expBtnTorch, ProFeaturesEngine.torchOn, "Senter")
+                styleQuickAction(expBtnTimer, ProFeaturesEngine.isTimerRunning(), "Timer")
                 styleQuickAction(expBtnNight, Prefs.get(context).nightShiftEnabled(), "Night")
             }
             else -> {
-                compactLeftDotSpacer.layoutParams = (compactLeftDotSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = 0
-                }
-                compactEqSpacer.layoutParams = (compactEqSpacer.layoutParams as LinearLayout.LayoutParams).apply {
-                    width = if (recording && showRecDot) dp(18f) else 0
+                if (vert) {
+                    updateSpacers(
+                        if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0,
+                        if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
+                    )
+                } else {
+                    updateSpacers(0, if (recDotActive) dp(18f) else 0)
                 }
                 compactArt.visibility = GONE
-                compactTitle.text = ""
-                compactRightBadge.text = if (showFps && fpsState.ok()) fpsText else ""
+                setTextIfChanged(compactTitle, "")
+                setTextIfChanged(compactBadge, if (showFps && fpsState.ok()) fpsText else "")
             }
         }
     }
 
+    private fun setTextIfChanged(tv: TextView, newText: CharSequence) {
+        if (tv.text.toString() != newText.toString()) {
+            tv.text = newText
+        }
+    }
+
     private fun syncAnimLoop() {
-        val needAnim = mode == MODE_MEDIA && isMediaVisible()
+        val needAnim = mode == MODE_MEDIA && isMediaVisible() && visibility == VISIBLE
         if (needAnim && !animRunning && isAttachedToWindow) {
             animRunning = true
             removeCallbacks(animTick)
@@ -686,6 +822,11 @@ class DynamicIslandView(
             animRunning = false
             removeCallbacks(animTick)
         }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncAnimLoop()
     }
 
     override fun onAttachedToWindow() {
@@ -703,21 +844,20 @@ class DynamicIslandView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w > 2f && h > 2f) {
-            val d = resources.displayMetrics.density
-            val isExpandedOrNotif = mode == MODE_EXPANDED || mode == MODE_NOTIF
-            val rad = if (mode == MODE_EXPANDED) dp(26f).toFloat() else min(w, h) / 2f
+            val d = density
+            val isExpanded = mode == MODE_EXPANDED
+            val isGlassSurface = isExpanded || mode == MODE_NOTIF
+            val rad = if (isExpanded) dp(26f).toFloat() else min(w, h) / 2f
             val inset = 0.5f * d
             bgRect.set(inset, inset, w - inset, h - inset)
-            // Seamless smooth pitch-black OLED capsule when compact; obsidian glass when expanded
-            bgPaint.color = if (mode == MODE_EXPANDED) 0xF5020305.toInt() else 0xFF000000.toInt()
+            bgPaint.color = if (isExpanded) 0xF5020305.toInt() else 0xFF000000.toInt()
             c.drawRoundRect(bgRect, rad, rad, bgPaint)
 
-            // Ultra-subtle hairline rim so compact pill stays smooth black without harsh edges
-            if (borderGrad == null || abs(lastGradH - h) > 2f || lastBorderExpanded != isExpandedOrNotif) {
+            if (borderGrad == null || abs(lastGradH - h) > 2f || lastBorderExpanded != isGlassSurface) {
                 borderGrad = LinearGradient(
                     0f, 0f, 0f, h,
-                    if (isExpandedOrNotif) {
-                        intArrayOf(0x52FFFFFF, 0x16FFFFFF, 0x2EFFFFFF)
+                    if (isGlassSurface) {
+                        intArrayOf(0x46FFFFFF, 0x14FFFFFF, 0x26FFFFFF)
                     } else {
                         intArrayOf(0x18FFFFFF, 0x06FFFFFF, 0x10FFFFFF)
                     },
@@ -725,15 +865,14 @@ class DynamicIslandView(
                     Shader.TileMode.CLAMP
                 )
                 lastGradH = h
-                lastBorderExpanded = isExpandedOrNotif
+                lastBorderExpanded = isGlassSurface
             }
             borderRect.set(inset, inset, w - inset, h - inset)
-            borderPaint.strokeWidth = max(1f, (if (isExpandedOrNotif) 0.95f else 0.5f) * d)
+            borderPaint.strokeWidth = max(1f, (if (isGlassSurface) 0.9f else 0.5f) * d)
             borderPaint.shader = borderGrad
             c.drawRoundRect(borderRect, rad, rad, borderPaint)
 
-            // Subtle upper sheen only on expanded/notification glass surfaces so idle pill stays smooth pure black
-            if (isExpandedOrNotif) {
+            if (isExpanded) {
                 sheenPaint.strokeWidth = max(1f, 0.7f * d)
                 sheenPaint.color = 0x24FFFFFF
                 val sheenMargin = max(dp(12f).toFloat(), rad * 0.85f)
@@ -744,37 +883,77 @@ class DynamicIslandView(
         }
         super.dispatchDraw(c)
 
-        // Draw tiny static right-side yellow privacy dot ("titik kuning") ONLY when recording, plus media equalizer
         if (w <= 0f || h <= 0f) return
-        val d = resources.displayMetrics.density
-        if (mode != MODE_EXPANDED && mode != MODE_NOTIF && recording && showRecDot) {
-            val noRightBadge = mode == MODE_RECORDING && !(showFps && fpsState.ok())
-            val dotX = if (noRightBadge) {
-                (w * 0.64f).coerceAtLeast(w - dp(25f).toFloat())
+        val d = density
+        val vert = isVertical
+
+        // Draw static recording indicator dot ONLY when recording
+        if (mode != MODE_EXPANDED && recording && showRecDot) {
+            val dotR = dp(2.0f).toFloat()
+            val dotX: Float
+            val dotY: Float
+            if (edgeSide == CutoutDetector.EDGE_LEFT) {
+                // Landscape Left (ROTATION_90): dot sits at TOP following rotated camera orientation
+                dotX = w / 2f
+                val bare = (mode == MODE_IDLE || mode == MODE_RECORDING) && !(showFps && fpsState.ok())
+                dotY = if (bare) (h * 0.28f).coerceAtMost(dp(20f).toFloat()) else dp(11f).toFloat()
+            } else if (edgeSide == CutoutDetector.EDGE_RIGHT) {
+                // Landscape Right (ROTATION_270): dot sits at BOTTOM
+                dotX = w / 2f
+                val bare = (mode == MODE_IDLE || mode == MODE_RECORDING) && !(showFps && fpsState.ok())
+                dotY = if (bare) (h * 0.72f).coerceAtLeast(h - dp(20f).toFloat()) else h - dp(11f).toFloat()
             } else {
-                w - dp(16.5f).toFloat()
+                // Portrait Top: dot sits slightly inward on the right (or left if icon-only notif has camera on left)
+                val dotOnLeft = mode == MODE_NOTIF && CutoutDetector.effectiveAlign(context) == 1
+                dotX = if (dotOnLeft) {
+                    dp(14f).toFloat()
+                } else {
+                    val noRightBadge = mode == MODE_RECORDING && !(showFps && fpsState.ok())
+                    if (noRightBadge) (w * 0.64f).coerceAtLeast(w - dp(25f).toFloat()) else w - dp(16.5f).toFloat()
+                }
+                dotY = h / 2f
             }
-            val dotY = h / 2f
-            val r = dp(2.0f).toFloat()
-            dotPaint.color = 0xFFFFCC00.toInt()
-            c.drawCircle(dotX, dotY, r, dotPaint)
+            dotPaint.color = recDotColor
+            c.drawCircle(dotX, dotY, dotR, dotPaint)
         }
+
+        // Media equalizer bars
         if (mode == MODE_MEDIA && isMediaVisible()) {
             val bars = 4
-            val barW = max(1.6f * d, dp(2f).toFloat())
+            val barT = max(1.6f * d, dp(2f).toFloat())
             val gap = dp(2f).toFloat()
-            val rightAnchor = w - (if (recording && showRecDot) dp(24f) else dp(10f)).toFloat()
-            val totalW = bars * barW + (bars - 1) * gap
-            if (rightAnchor > totalW + dp(40f)) {
-                val t = SystemClock.uptimeMillis() / 160.0
-                val maxBarH = h * 0.46f
-                eqPaint.color = 0xFFE5E9F0.toInt()
+            val t = SystemClock.uptimeMillis() / 170.0
+            eqPaint.color = 0xFFE5E9F0.toInt()
+
+            if (!vert) {
+                val rightAnchor = w - (if (recording && showRecDot) dp(24f) else dp(10f)).toFloat()
+                val totalW = bars * barT + (bars - 1) * gap
+                if (rightAnchor > totalW + dp(40f)) {
+                    val maxBarH = h * 0.46f
+                    for (i in 0 until bars) {
+                        val phase = abs(sin(t + i * 1.15)).toFloat()
+                        val bh = max(dp(3f).toFloat(), maxBarH * (0.28f + 0.72f * phase))
+                        val bx = rightAnchor - totalW + i * (barT + gap)
+                        val top = (h - bh) / 2f
+                        c.drawRoundRect(bx, top, bx + barT, top + bh, barT / 2f, barT / 2f, eqPaint)
+                    }
+                }
+            } else {
+                val totalH = bars * barT + (bars - 1) * gap
+                val startY = if (edgeSide == CutoutDetector.EDGE_LEFT) {
+                    // Dot at TOP -> bars near BOTTOM
+                    h - dp(12f) - totalH
+                } else {
+                    // Dot at BOTTOM -> bars near TOP
+                    dp(12f).toFloat()
+                }
+                val maxBarW = w * 0.46f
                 for (i in 0 until bars) {
                     val phase = abs(sin(t + i * 1.15)).toFloat()
-                    val bh = max(dp(3f).toFloat(), maxBarH * (0.28f + 0.72f * phase))
-                    val bx = rightAnchor - totalW + i * (barW + gap)
-                    val top = (h - bh) / 2f
-                    c.drawRoundRect(bx, top, bx + barW, top + bh, barW / 2f, barW / 2f, eqPaint)
+                    val bw = max(dp(3f).toFloat(), maxBarW * (0.28f + 0.72f * phase))
+                    val by = startY + i * (barT + gap)
+                    val left = (w - bw) / 2f
+                    c.drawRoundRect(left, by, left + bw, by + barT, barT / 2f, barT / 2f, eqPaint)
                 }
             }
         }
@@ -815,12 +994,12 @@ class DynamicIslandView(
     }
 
     private fun toggleTorch() {
-        com.wakanakinme.aiservise.pro.ProFeaturesEngine.toggleTorch(context)
-        torchOn = com.wakanakinme.aiservise.pro.ProFeaturesEngine.torchOn
+        ProFeaturesEngine.toggleTorch(context)
+        torchOn = ProFeaturesEngine.torchOn
         updateDynamicTexts()
     }
 
-    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
+    private fun dp(v: Float): Int = (v * density).roundToInt()
 
     private fun sectionLp(): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -872,12 +1051,17 @@ class DynamicIslandView(
         }
 
     private fun styleQuickAction(btn: TextView, active: Boolean, baseLabel: String) {
-        btn.text = if (active) "● $baseLabel" else baseLabel
+        val targetText = if (active) "● $baseLabel" else baseLabel
+        setTextIfChanged(btn, targetText)
         btn.setTextColor(if (active) 0xFF050608.toInt() else Ui.WHITE)
-        btn.background = if (active) {
-            Ui.press(context, 0xFFEAECEF.toInt(), 0xFFD0D4DA.toInt(), 14f, 0, 0f)
-        } else {
-            Ui.press(context, 0x1EFFFFFF, 0x38FFFFFF, 14f, 0x36FFFFFF, 0.9f)
+        val wantBgTag = active
+        if (btn.tag != wantBgTag) {
+            btn.tag = wantBgTag
+            btn.background = if (active) {
+                Ui.press(context, 0xFFEAECEF.toInt(), 0xFFD0D4DA.toInt(), 14f, 0, 0f)
+            } else {
+                Ui.press(context, 0x1EFFFFFF, 0x38FFFFFF, 14f, 0x36FFFFFF, 0.9f)
+            }
         }
     }
 }

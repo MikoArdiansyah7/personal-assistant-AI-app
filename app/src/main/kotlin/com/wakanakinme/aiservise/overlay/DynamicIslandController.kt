@@ -32,6 +32,7 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.fps.FpsRepository
 import com.wakanakinme.aiservise.fps.FpsState
+import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.ui.overlay.Ui
 import kotlin.math.hypot
@@ -39,8 +40,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Owns the Dynamic Island overlay window, camera-cutout alignment, drag-repositioning,
- * spring morph animations, and live system/notification/media event bindings.
+ * Owns the Dynamic Island overlay window, Portrait/Landscape camera-cutout tracking,
+ * separate Portrait/Landscape drag-repositioning, spring morph animations, and low-overhead telemetry.
  */
 class DynamicIslandController(private val ctx: Context) :
     DynamicIslandView.ActionListener,
@@ -61,6 +62,7 @@ class DynamicIslandController(private val ctx: Context) :
 
     private var screenW = 1080
     private var screenH = 2400
+    private var anchor = CutoutDetector.IslandAnchor(CutoutDetector.EDGE_TOP, 0.5f, 6)
     private var morphAnim: ValueAnimator? = null
 
     private var battPct = -1
@@ -69,6 +71,7 @@ class DynamicIslandController(private val ctx: Context) :
     private var battWatts = 0.0
     private var lastWasCharging = false
     private var chargeLimitAlerted = false
+    private var cachedRamPct = 0
 
     private var cfgReceiver: BroadcastReceiver? = null
     private var batReceiver: BroadcastReceiver? = null
@@ -77,6 +80,8 @@ class DynamicIslandController(private val ctx: Context) :
     private var tDownY = 0f
     private var tStartOffsetX = 0
     private var tStartOffsetY = 0
+    private var tDragLandscape = false
+    private var tDragEdge = CutoutDetector.EDGE_TOP
     private var tMoved = false
 
     private var hiddenForShot = false
@@ -99,22 +104,28 @@ class DynamicIslandController(private val ctx: Context) :
         syncIslandVisibility()
     }
     private val fwListener = Runnable {
-        pushSystemStats()
+        pushSystemStats(measureRam = false)
     }
     private val proListener = Runnable {
         main.post { island?.syncProState() }
     }
+    private var lastMusicActive = false
     private val statsTick = object : Runnable {
         override fun run() {
             if (!shown) return
-            pushSystemStats()
+            val iv = island
+            val isExp = iv?.mode == DynamicIslandView.MODE_EXPANDED
+            pushSystemStats(measureRam = isExp)
             val activeAudio = try {
                 audio?.isMusicActive == true
             } catch (_: Throwable) {
                 false
             }
-            island?.setMusicActive(activeAudio, WakanaNotificationService.Bridge.media)
-            main.postDelayed(this, 900L)
+            if (activeAudio != lastMusicActive || isExp || iv?.mode == DynamicIslandView.MODE_MEDIA) {
+                lastMusicActive = activeAudio
+                iv?.setMusicActive(activeAudio, WakanaNotificationService.Bridge.media)
+            }
+            main.postDelayed(this, if (isExp) 900L else 1600L)
         }
     }
 
@@ -122,16 +133,18 @@ class DynamicIslandController(private val ctx: Context) :
         if (shown) return
         shown = true
         readMetrics()
+        refreshAnchor()
         addIslandWindow()
         FpsRepository.addListener(this)
         RecorderService.addListener(recListener)
         FirewallVpnService.addListener(fwListener)
         WakanaNotificationService.Bridge.addListener(this)
-        com.wakanakinme.aiservise.pro.ProFeaturesEngine.addListener(proListener)
+        ProFeaturesEngine.addListener(proListener)
         registerConfigReceiver()
         registerBatteryReceiver()
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
-        island?.setMusicActive(audio?.isMusicActive == true, WakanaNotificationService.Bridge.media)
+        lastMusicActive = audio?.isMusicActive == true
+        island?.setMusicActive(lastMusicActive, WakanaNotificationService.Bridge.media)
         island?.syncProState()
         syncIslandVisibility()
         main.post(statsTick)
@@ -140,15 +153,12 @@ class DynamicIslandController(private val ctx: Context) :
     fun destroy() {
         shown = false
         morphAnim?.cancel()
-        main.removeCallbacks(statsTick)
-        main.removeCallbacks(clearNotifTask)
-        main.removeCallbacks(clearChargeTask)
-        main.removeCallbacks(restoreShotTask)
+        main.removeCallbacksAndMessages(null)
         FpsRepository.removeListener(this)
         RecorderService.removeListener(recListener)
         FirewallVpnService.removeListener(fwListener)
         WakanaNotificationService.Bridge.removeListener(this)
-        com.wakanakinme.aiservise.pro.ProFeaturesEngine.removeListener(proListener)
+        ProFeaturesEngine.removeListener(proListener)
         cfgReceiver?.let {
             try {
                 ctx.unregisterReceiver(it)
@@ -176,6 +186,8 @@ class DynamicIslandController(private val ctx: Context) :
 
     fun applyPrefs() {
         readMetrics()
+        refreshAnchor()
+        island?.setEdgeSide(anchor.edge)
         island?.applyPrefs()
         syncIslandVisibility()
         updateLayoutAnimated(animate = true)
@@ -202,17 +214,14 @@ class DynamicIslandController(private val ctx: Context) :
     @SuppressLint("ClickableViewAccessibility")
     private fun addIslandWindow() {
         val v = DynamicIslandView(ctx, this)
-        val (w, h) = v.computeTargetSizePx(screenW)
-        val (x, y) = computeTargetPos(w, h)
+        v.setEdgeSide(anchor.edge)
+        val (w, h) = v.computeTargetSizePx(screenW, screenH)
+        val (x, y) = computeTargetPos(w, h, v.mode)
         val lp = WindowManager.LayoutParams(
             w,
             h,
             overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            computeFlags(v.mode),
             PixelFormat.RGBA_8888
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -226,10 +235,28 @@ class DynamicIslandController(private val ctx: Context) :
         try {
             wm.addView(v, lp)
             v.setFps(FpsRepository.get())
+            v.post {
+                if (shown) refreshOrientationAndLayout()
+            }
         } catch (t: Throwable) {
             Dbg.d("island", "gagal menambah Dynamic Island: $t")
             island = null
         }
+    }
+
+    private fun computeFlags(mode: Int): Int {
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        val touchThroughLandscape = (screenW > screenH) &&
+            prefs.islandLockInLandscape() &&
+            mode != DynamicIslandView.MODE_EXPANDED
+        if (touchThroughLandscape) {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        return flags
     }
 
     private fun addScrim() {
@@ -251,7 +278,6 @@ class DynamicIslandController(private val ctx: Context) :
         try {
             wm.addView(scrim, lp)
             dismissScrim = scrim
-            // Re-add island above scrim so clicks on the expanded hub stay on top
             val iv = island
             val ilp = islandLp
             if (iv != null && ilp != null) {
@@ -279,6 +305,7 @@ class DynamicIslandController(private val ctx: Context) :
         } else {
             iv.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             addScrim()
+            pushSystemStats(measureRam = true)
             iv.setMode(DynamicIslandView.MODE_EXPANDED)
         }
     }
@@ -313,7 +340,7 @@ class DynamicIslandController(private val ctx: Context) :
             iv.setTransientNotif(notif)
             main.removeCallbacks(clearNotifTask)
             if (notif != null) {
-                main.postDelayed(clearNotifTask, 4200L)
+                main.postDelayed(clearNotifTask, 4000L)
             }
         }
     }
@@ -325,38 +352,77 @@ class DynamicIslandController(private val ctx: Context) :
             } catch (_: Throwable) {
                 false
             }
+            lastMusicActive = activeAudio
             island?.setMusicActive(activeAudio, media)
         }
     }
 
-    private fun computeTargetPos(w: Int, h: Int): Pair<Int, Int> {
-        val sidePad = Ui.dp(ctx, 10f)
-        val userAlign = prefs.islandAlign()
-        val effectiveAlign = if (userAlign == 0) prefs.islandCutoutAlign() else userAlign
-        val baseX = when (userAlign) {
-            0 -> {
-                val ratio = prefs.islandCutoutXRatio()
-                (screenW * ratio - w / 2f).roundToInt()
+    private fun refreshAnchor() {
+        val viewCutout = if (Build.VERSION.SDK_INT >= 28) {
+            island?.rootWindowInsets?.displayCutout
+        } else null
+        anchor = CutoutDetector.resolveAnchor(ctx, wm, screenW, screenH, viewCutout)
+    }
+
+    private fun computeTargetPos(w: Int, h: Int, mode: Int): Pair<Int, Int> {
+        val sidePad = Ui.dp(ctx, 8f)
+        val isLandscape = screenW > screenH
+
+        if (mode == DynamicIslandView.MODE_EXPANDED) {
+            if (isLandscape) {
+                val tx = ((screenW - w) / 2).coerceIn(sidePad, max(sidePad, screenW - w - sidePad))
+                val ty = ((screenH - h) / 2).coerceIn(sidePad, max(sidePad, screenH - h - sidePad))
+                return tx to ty
             }
-            else -> when (effectiveAlign) {
-                1 -> sidePad + Ui.dp(ctx, 6f)
-                3 -> screenW - w - sidePad - Ui.dp(ctx, 6f)
-                else -> (screenW - w) / 2
+            val baseX = (screenW * anchor.ratioAlongEdge - w / 2f).roundToInt()
+            val offsetXPx = Ui.dp(ctx, prefs.islandOffsetX().toFloat())
+            val baseTopDp = if (prefs.islandAlign() == 0) anchor.baseInsetDp else 6
+            val targetX = (baseX + offsetXPx).coerceIn(sidePad, max(sidePad, screenW - w - sidePad))
+            val targetY = Ui.dp(ctx, (baseTopDp + prefs.islandOffsetY()).toFloat())
+                .coerceIn(sidePad, max(sidePad, screenH - h - sidePad))
+            return targetX to targetY
+        }
+
+        return when (anchor.edge) {
+            CutoutDetector.EDGE_LEFT -> {
+                val baseInset = if (prefs.islandLandAlign() == 0) anchor.baseInsetDp else 0
+                val targetX = Ui.dp(ctx, (baseInset + prefs.islandLandOffsetX()).toFloat())
+                    .coerceIn(0, max(0, screenW - w - sidePad))
+                val baseY = (screenH * anchor.ratioAlongEdge - h / 2f).roundToInt()
+                val targetY = (baseY + Ui.dp(ctx, prefs.islandLandOffsetY().toFloat()))
+                    .coerceIn(sidePad, max(sidePad, screenH - h - sidePad))
+                targetX to targetY
+            }
+            CutoutDetector.EDGE_RIGHT -> {
+                val baseInset = if (prefs.islandLandAlign() == 0) anchor.baseInsetDp else 0
+                val insetPx = Ui.dp(ctx, (baseInset + prefs.islandLandOffsetX()).toFloat())
+                val targetX = (screenW - w - insetPx)
+                    .coerceIn(sidePad, max(sidePad, screenW - w))
+                val baseY = (screenH * anchor.ratioAlongEdge - h / 2f).roundToInt()
+                val targetY = (baseY + Ui.dp(ctx, prefs.islandLandOffsetY().toFloat()))
+                    .coerceIn(sidePad, max(sidePad, screenH - h - sidePad))
+                targetX to targetY
+            }
+            else -> {
+                val baseX = (screenW * anchor.ratioAlongEdge - w / 2f).roundToInt()
+                val offsetXPx = Ui.dp(ctx, prefs.islandOffsetX().toFloat())
+                val baseTopDp = if (prefs.islandAlign() == 0) anchor.baseInsetDp else 6
+                val targetY = Ui.dp(ctx, (baseTopDp + prefs.islandOffsetY()).toFloat())
+                    .coerceIn(0, max(0, screenH - h - sidePad))
+                val targetX = (baseX + offsetXPx).coerceIn(sidePad, max(sidePad, screenW - w - sidePad))
+                targetX to targetY
             }
         }
-        val offsetXPx = Ui.dp(ctx, prefs.islandOffsetX().toFloat())
-        val baseTopDp = if (userAlign == 0) prefs.islandCutoutTopDp() else 6
-        val targetY = Ui.dp(ctx, (baseTopDp + prefs.islandOffsetY()).toFloat())
-            .coerceIn(0, max(0, screenH - h - sidePad))
-        val targetX = (baseX + offsetXPx).coerceIn(sidePad, max(sidePad, screenW - w - sidePad))
-        return targetX to targetY
     }
 
     private fun updateLayoutAnimated(animate: Boolean) {
         val iv = island ?: return
         val lp = islandLp ?: return
-        val (tw, th) = iv.computeTargetSizePx(screenW)
-        val (tx, ty) = computeTargetPos(tw, th)
+        iv.setEdgeSide(anchor.edge)
+        val wantFlags = computeFlags(iv.mode)
+        lp.flags = wantFlags
+        val (tw, th) = iv.computeTargetSizePx(screenW, screenH)
+        val (tx, ty) = computeTargetPos(tw, th, iv.mode)
         if (!animate || !iv.isAttachedToWindow) {
             lp.width = tw
             lp.height = th
@@ -369,13 +435,16 @@ class DynamicIslandController(private val ctx: Context) :
         val sh = lp.height
         val sx = lp.x
         val sy = lp.y
-        if (sw == tw && sh == th && sx == tx && sy == ty) return
+        if (sw == tw && sh == th && sx == tx && sy == ty) {
+            safeUpdate(iv, lp)
+            return
+        }
 
         morphAnim?.cancel()
         val expanding = tw > sw || th > sh
         morphAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (expanding) 300L else 230L
-            interpolator = if (expanding) OvershootInterpolator(1.05f) else DecelerateInterpolator(1.5f)
+            duration = if (expanding) 280L else 210L
+            interpolator = if (expanding) OvershootInterpolator(1.04f) else DecelerateInterpolator(1.5f)
             addUpdateListener { a ->
                 val f = a.animatedValue as Float
                 val curView = island ?: return@addUpdateListener
@@ -397,17 +466,19 @@ class DynamicIslandController(private val ctx: Context) :
         }
     }
 
-    private fun pushSystemStats() {
-        var ram = 0
-        try {
-            val mi = ActivityManager.MemoryInfo()
-            am?.getMemoryInfo(mi)
-            if (mi.totalMem > 0) {
-                ram = (((mi.totalMem - mi.availMem) * 100.0) / mi.totalMem).roundToInt().coerceIn(0, 100)
+    private fun pushSystemStats(measureRam: Boolean) {
+        if (measureRam) {
+            try {
+                val mi = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(mi)
+                if (mi.totalMem > 0) {
+                    cachedRamPct = (((mi.totalMem - mi.availMem) * 100.0) / mi.totalMem)
+                        .roundToInt().coerceIn(0, 100)
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
-        island?.setSystemStats(ram, battPct, battTemp, battCharging, battWatts, FirewallVpnService.running)
+        island?.setSystemStats(cachedRamPct, battPct, battTemp, battCharging, battWatts, FirewallVpnService.running)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -419,8 +490,15 @@ class DynamicIslandController(private val ctx: Context) :
                 morphAnim?.cancel()
                 tDownX = e.rawX
                 tDownY = e.rawY
-                tStartOffsetX = prefs.islandOffsetX()
-                tStartOffsetY = prefs.islandOffsetY()
+                tDragLandscape = screenW > screenH
+                tDragEdge = anchor.edge
+                if (tDragLandscape && tDragEdge != CutoutDetector.EDGE_TOP) {
+                    tStartOffsetX = prefs.islandLandOffsetX()
+                    tStartOffsetY = prefs.islandLandOffsetY()
+                } else {
+                    tStartOffsetX = prefs.islandOffsetX()
+                    tStartOffsetY = prefs.islandOffsetY()
+                }
                 tMoved = false
                 true
             }
@@ -432,10 +510,18 @@ class DynamicIslandController(private val ctx: Context) :
                 }
                 if (tMoved) {
                     val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
-                    val newOx = (tStartOffsetX + dx / density).roundToInt().coerceIn(-150, 150)
-                    val newOy = (tStartOffsetY + dy / density).roundToInt().coerceIn(-12, 140)
-                    prefs.setIslandOffsetX(newOx)
-                    prefs.setIslandOffsetY(newOy)
+                    if (tDragLandscape && tDragEdge != CutoutDetector.EDGE_TOP) {
+                        val deltaInset = if (tDragEdge == CutoutDetector.EDGE_RIGHT) -dx else dx
+                        val newOx = (tStartOffsetX + deltaInset / density).roundToInt().coerceIn(-12, 140)
+                        val newOy = (tStartOffsetY + dy / density).roundToInt().coerceIn(-180, 180)
+                        prefs.setIslandLandOffsetX(newOx)
+                        prefs.setIslandLandOffsetY(newOy)
+                    } else {
+                        val newOx = (tStartOffsetX + dx / density).roundToInt().coerceIn(-150, 150)
+                        val newOy = (tStartOffsetY + dy / density).roundToInt().coerceIn(-12, 140)
+                        prefs.setIslandOffsetX(newOx)
+                        prefs.setIslandOffsetY(newOy)
+                    }
                     updateLayoutAnimated(animate = false)
                 }
                 true
@@ -455,16 +541,21 @@ class DynamicIslandController(private val ctx: Context) :
         val dm = DisplayMetrics()
         wm.defaultDisplay.getRealMetrics(dm)
         screenW = max(320, dm.widthPixels)
-        screenH = max(480, dm.heightPixels)
+        screenH = max(320, dm.heightPixels)
+    }
+
+    private fun refreshOrientationAndLayout() {
+        readMetrics()
+        refreshAnchor()
+        island?.setEdgeSide(anchor.edge)
+        updateLayoutAnimated(animate = false)
     }
 
     private fun registerConfigReceiver() {
         val r = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent?) {
-                main.post {
-                    readMetrics()
-                    updateLayoutAnimated(animate = false)
-                }
+                main.post { refreshOrientationAndLayout() }
+                main.postDelayed({ if (shown) refreshOrientationAndLayout() }, 140L)
             }
         }
         cfgReceiver = r
@@ -520,7 +611,7 @@ class DynamicIslandController(private val ctx: Context) :
             }
         } catch (_: Throwable) {
         }
-        pushSystemStats()
+        pushSystemStats(measureRam = island?.mode == DynamicIslandView.MODE_EXPANDED)
         if (battCharging && !lastWasCharging) {
             lastWasCharging = true
             chargeLimitAlerted = false
@@ -542,7 +633,7 @@ class DynamicIslandController(private val ctx: Context) :
     }
 
     private fun notifyChargeLimitReached(limitPct: Int) {
-        com.wakanakinme.aiservise.pro.ProFeaturesEngine.vibratePulse(ctx, longArrayOf(0, 180, 100, 220))
+        ProFeaturesEngine.vibratePulse(ctx, longArrayOf(0, 180, 100, 220))
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
             if (Build.VERSION.SDK_INT >= 26) {

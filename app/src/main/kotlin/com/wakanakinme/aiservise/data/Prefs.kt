@@ -195,18 +195,40 @@ class Prefs private constructor(context: Context) {
     fun setIslandEnabled(v: Boolean) = setBool("island_enabled", v)
     fun islandScale(): Int = integer("island_scale", 100).coerceIn(65, 150)
     fun setIslandScale(v: Int) = setInt("island_scale", v.coerceIn(65, 150))
+    fun islandHeightDp(): Int = integer("island_height_dp", 28).coerceIn(20, 48)
+    fun setIslandHeightDp(v: Int) = setInt("island_height_dp", v.coerceIn(20, 48))
 
-    /** 0 = auto (follow camera), 1 = left, 2 = center, 3 = right */
+    /** 0 = Oranye iPhone (#FF9F0A), 1 = Kuning (#FFCC00), 2 = Merah (#FF3B30), 3 = Hijau (#30D158) */
+    fun islandRecDotColor(): Int = integer("island_rec_dot_color", 0).coerceIn(0, 3)
+    fun setIslandRecDotColor(v: Int) = setInt("island_rec_dot_color", v.coerceIn(0, 3))
+
+    /** Portrait: 0 = auto (follow camera), 1 = left, 2 = center, 3 = right */
     fun islandAlign(): Int = integer("island_align", 0).coerceIn(0, 3)
     fun setIslandAlign(v: Int) = setInt("island_align", v.coerceIn(0, 3))
 
-    /** Fine horizontal offset in dp (-150..150). */
+    /** Portrait fine horizontal offset in dp (-150..150). */
     fun islandOffsetX(): Int = integer("island_offset_x", 0).coerceIn(-150, 150)
     fun setIslandOffsetX(v: Int) = setInt("island_offset_x", v.coerceIn(-150, 150))
 
-    /** Vertical offset in dp (-12..140). */
+    /** Portrait vertical offset in dp (-12..140). */
     fun islandOffsetY(): Int = integer("island_offset_y", 6).coerceIn(-12, 140)
     fun setIslandOffsetY(v: Int) = setInt("island_offset_y", v.coerceIn(-12, 140))
+
+    /** Landscape: 0 = auto (follow camera edge & rotation), 1 = kiri, 2 = kanan */
+    fun islandLandAlign(): Int = integer("island_land_align", 0).coerceIn(0, 2)
+    fun setIslandLandAlign(v: Int) = setInt("island_land_align", v.coerceIn(0, 2))
+
+    /** Landscape inset distance from active left/right edge in dp (-12..140). */
+    fun islandLandOffsetX(): Int = integer("island_land_offset_x", 6).coerceIn(-12, 140)
+    fun setIslandLandOffsetX(v: Int) = setInt("island_land_offset_x", v.coerceIn(-12, 140))
+
+    /** Landscape vertical offset along active side edge in dp (-180..180). */
+    fun islandLandOffsetY(): Int = integer("island_land_offset_y", 0).coerceIn(-180, 180)
+    fun setIslandLandOffsetY(v: Int) = setInt("island_land_offset_y", v.coerceIn(-180, 180))
+
+    /** Prevent accidental taps/drags on compact Dynamic Island while in Landscape (gaming touch-through). */
+    fun islandLockInLandscape(): Boolean = bool("island_lock_landscape", false)
+    fun setIslandLockInLandscape(v: Boolean) = setBool("island_lock_landscape", v)
 
     fun islandShowNotif(): Boolean = bool("island_show_notif", true)
     fun setIslandShowNotif(v: Boolean) = setBool("island_show_notif", v)
