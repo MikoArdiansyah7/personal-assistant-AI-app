@@ -52,12 +52,16 @@ internal class ScreenRecorder(
     private val listener: Listener,
     private var preProjection: MediaProjection? = null,
     private val allowMic: Boolean = true,
+    private var onCaptureReady: (() -> Unit)? = null,
 ) : SegmentRotator.Hooks, MediaSegmentSink.Notes {
 
     interface Listener {
         fun onSegment(index: Int, name: String)
         fun onWarning(msg: String)
         fun onStopped(reason: String?, error: Boolean, report: String)
+        fun ensureForeground()
+        fun isForegroundInAm(): Boolean
+        fun foregroundSnapshot(): String
     }
 
     private class PendingAudioSample(
@@ -244,7 +248,15 @@ internal class ScreenRecorder(
                 TAG,
                 "mulai: $summaryText" + if (cfg.splitOn) " · potong tiap ${cfg.splitMb} MB" else ""
             )
+            onCaptureReady?.also { cb ->
+                onCaptureReady = null
+                try {
+                    cb.invoke()
+                } catch (_: Throwable) {
+                }
+            }
         } catch (t: Throwable) {
+            onCaptureReady = null
             stopping.set(true)
             teardown(null, error = true, silent = true)
             failReport = buildReport("Gagal memulai: $t", true)
@@ -257,27 +269,34 @@ internal class ScreenRecorder(
         val attempts = if (Build.VERSION.SDK_INT >= 34) 1 else 3
         var last: SecurityException? = null
         val t0 = SystemClock.elapsedRealtime()
+        var currentProj: MediaProjection? = preProjection.also { preProjection = null }
+        var registeredProj: MediaProjection? = null
+
         for (i in 1..attempts) {
             if (stopping.get()) throw IOException("Dihentikan sebelum layar virtual dibuat")
-            val pre = if (i == 1) preProjection.also { preProjection = null } else null
-            if (pre == null) {
+            if (i > 1 || currentProj == null) {
                 try {
-                    Thread.sleep(if (i == 1) 150L else 250L)
+                    Thread.sleep(if (i == 1) 150L else 220L)
                 } catch (_: InterruptedException) {
                 }
             }
-            val p = pre ?: mpm.getMediaProjection(resultCode, resultData)
-                ?: throw IOException("Izin perekaman layar tidak berlaku (hasil izin kosong)")
-            projection = p
-            p.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    projLog("sistem menghentikan proyeksi (onStop); aplikasi di depan: ${fgApp()}")
-                    if (projection === p && !stopping.get()) {
-                        resumeCapture("Android menghentikan proyeksi layar")
-                    }
-                }
-            }, main)
+            var p: MediaProjection? = null
             try {
+                p = currentProj ?: mpm.getMediaProjection(resultCode, resultData)
+                    ?: throw IOException("Izin perekaman layar tidak berlaku (hasil izin kosong)")
+                currentProj = p
+                projection = p
+                if (registeredProj !== p) {
+                    registeredProj = p
+                    p.registerCallback(object : MediaProjection.Callback() {
+                        override fun onStop() {
+                            projLog("sistem menghentikan proyeksi (onStop); aplikasi di depan: ${fgApp()}; ${listener.foregroundSnapshot()}")
+                            if (projection === p && !stopping.get()) {
+                                resumeCapture("Android menghentikan proyeksi layar")
+                            }
+                        }
+                    }, main)
+                }
                 val v = p.createVirtualDisplay(
                     "WakanaRec",
                     outW,
@@ -294,11 +313,18 @@ internal class ScreenRecorder(
                 return
             } catch (e: SecurityException) {
                 last = e
-                projLog("percobaan $i gagal: ${e.message}")
-                projection = null
-                try {
-                    p.stop()
-                } catch (_: Throwable) {
+                projLog("percobaan $i gagal: ${e.message} | ${listener.foregroundSnapshot()}")
+                val isTokenDead = (e.message ?: "").contains("invalid media projection", ignoreCase = true)
+                if (i == attempts || isTokenDead) {
+                    projection = null
+                    currentProj = null
+                    registeredProj = null
+                    try {
+                        p?.stop()
+                    } catch (_: Throwable) {
+                    }
+                } else {
+                    listener.ensureForeground()
                 }
             }
         }
@@ -732,6 +758,7 @@ internal class ScreenRecorder(
         if (p == null || Build.VERSION.SDK_INT >= 34) return
         if (!resuming.compareAndSet(false, true)) return
         try {
+            listener.ensureForeground()
             recreateCount++
             try {
                 vd?.release()
@@ -774,6 +801,8 @@ internal class ScreenRecorder(
                 resumeCount++
                 projLog("melanjutkan ke-$resumeCount: $why")
                 warn("Android menghentikan perekaman layar ($why). Dilanjutkan otomatis.")
+                listener.ensureForeground()
+                projLog("setelah ensureForeground: ${listener.foregroundSnapshot()}")
                 val oldVd = vd
                 vd = null
                 try { oldVd?.release() } catch (_: Throwable) {}
@@ -783,11 +812,16 @@ internal class ScreenRecorder(
                 acquireProjectionAndDisplay(dpi)
                 relinkInternalAudio()
             } catch (t: Throwable) {
-                projLog("gagal melanjutkan: $t")
-                stop(
-                    "Android menghentikan izin rekam layar dan perekaman tidak bisa dilanjutkan (${t.message})",
-                    true
-                )
+                projLog("gagal melanjutkan: $t | ${listener.foregroundSnapshot()}")
+                val msg = (t.message ?: t.toString())
+                val fgsDropped = (msg.contains("foreground service", ignoreCase = true) ||
+                    msg.contains("MEDIA_PROJECTION", ignoreCase = true)) && !listener.isForegroundInAm()
+                val userMsg = if (fgsDropped) {
+                    "Sistem HP (${Build.MANUFACTURER}) mencabut layanan latar depan perekam saat pindah dari aplikasi ($msg). Buka Pengaturan perekam → Atur izin latar belakang HP."
+                } else {
+                    "Android menghentikan izin rekam layar dan perekaman tidak bisa dilanjutkan ($msg)"
+                }
+                stop(userMsg, true)
             } finally {
                 resuming.set(false)
             }
@@ -1010,6 +1044,7 @@ internal class ScreenRecorder(
         synchronized(projLog) {
             for (s in projLog) append("Proyeksi: ").append(s).append('\n')
         }
+        append("Layanan: ").append(listener.foregroundSnapshot()).append('\n')
         append("Pemulihan: dilanjutkan ").append(resumeCount)
             .append(" kali, layar virtual dibuat ulang ").append(recreateCount).append(" kali\n")
         append("Encoder video: ").append(encoderLine.ifEmpty { "belum dibuat" }).append('\n')

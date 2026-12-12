@@ -95,6 +95,61 @@ object Perms {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))
 
     @JvmStatic
+    fun duraSpeedEnabled(c: Context): Int = try {
+        Settings.Global.getInt(c.contentResolver, "setting.duraspeed.enabled", -1)
+    } catch (_: Throwable) {
+        -1
+    }
+
+    @JvmStatic
+    fun hasPackage(c: Context, pkg: String): Boolean = try {
+        c.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    @JvmStatic
+    fun isTranssionOrMtk(c: Context): Boolean {
+        val mfg = Build.MANUFACTURER.lowercase()
+        if (mfg.contains("infinix") || mfg.contains("tecno") || mfg.contains("itel")) return true
+        return hasPackage(c, "com.transsion.phonemaster") ||
+            hasPackage(c, "com.mediatek.duraspeed")
+    }
+
+    @JvmStatic
+    fun openOemBackgroundSettings(c: Context): Boolean {
+        val pm = c.packageManager
+        val candidates = listOf(
+            ComponentName("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"),
+            ComponentName("com.transsion.phonemaster", "com.transsion.phonemaster.startupmanager.StartupManagerActivity"),
+            ComponentName("com.transsion.phonemaster", "com.cyin.himgr.application.StartupManagerActivity"),
+            ComponentName("com.transsion.batterymanagement", "com.transsion.batterymanagement.PowerManagementActivity"),
+            ComponentName("com.mediatek.duraspeed", "com.mediatek.duraspeed.MainActivity"),
+        )
+        for (cn in candidates) {
+            val i = Intent().setComponent(cn)
+            if (pm.resolveActivity(i, 0) != null && launchDirect(c, i)) return true
+        }
+        val pkgIntents = listOf("com.transsion.phonemaster", "com.mediatek.duraspeed")
+        for (pkg in pkgIntents) {
+            val i = pm.getLaunchIntentForPackage(pkg)
+            if (i != null && launchDirect(c, i)) return true
+        }
+        if (!ignoringBattery(c) && launchDirect(c, batteryRequest(c))) return true
+        if (launchDirect(c, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) return true
+        return launch(c, appDetails(c))
+    }
+
+    private fun launchDirect(c: Context, i: Intent): Boolean = try {
+        if (c !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        c.startActivity(i)
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    @JvmStatic
     fun launch(c: Context, i: Intent): Boolean = try {
         if (c !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         c.startActivity(i)

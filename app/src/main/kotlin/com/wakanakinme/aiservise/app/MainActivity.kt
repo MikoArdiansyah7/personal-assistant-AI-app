@@ -848,18 +848,35 @@ private fun HomeTab(
                 onCheckedChange = { viewModel.setRestoreOnBoot(it) },
                 switchTestTag = "home_restore_boot_switch",
             )
+            val appCtx = LocalContextHelper.get(viewModel)
+            val showOemBg = remember(state.ignoringBattery) {
+                Perms.isTranssionOrMtk(appCtx) || Perms.duraSpeedEnabled(appCtx) == 1
+            }
             Text(
-                text = "Bila overlay atau firewall sering dimatikan sistem: kunci aplikasi di Terbaru dan matikan optimasi baterai.",
+                text = "Bila rekaman layar, overlay, atau firewall berhenti saat keluar ke Beranda: kunci aplikasi di Terbaru, matikan optimasi baterai, serta aktifkan Mulai Otomatis (Auto-Start) / matikan DuraSpeed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = WakanaPalette.Mist,
                 modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
             )
-            WakanaButton(
-                text = "Buka info aplikasi",
-                primary = false,
-                onClick = { viewModel.openAppDetails() },
-                modifier = Modifier.testTag("home_app_info_button"),
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showOemBg) {
+                    WakanaButton(
+                        text = "Atur latar belakang & Auto-Start HP",
+                        primary = false,
+                        onClick = { Perms.openOemBackgroundSettings(appCtx) },
+                        modifier = Modifier.testTag("home_oem_bg_button"),
+                    )
+                }
+                WakanaButton(
+                    text = "Buka info aplikasi",
+                    primary = false,
+                    onClick = { viewModel.openAppDetails() },
+                    modifier = Modifier.testTag("home_app_info_button"),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

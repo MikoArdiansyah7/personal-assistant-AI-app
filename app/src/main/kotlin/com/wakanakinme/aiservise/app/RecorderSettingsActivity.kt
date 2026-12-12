@@ -67,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.R
+import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.EncoderProbe
@@ -179,6 +180,9 @@ private fun RecorderSettingsScreen(
     var recRunning by remember { mutableStateOf(RecorderService.running) }
     var recFileCount by remember { mutableIntStateOf(max(1, RecorderService.fileCount)) }
     var tickNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var ignoringBattery by remember { mutableStateOf(Perms.ignoringBattery(context)) }
+    var duraSpeed by remember { mutableIntStateOf(Perms.duraSpeedEnabled(context)) }
+    val oemDevice = remember { Perms.isTranssionOrMtk(context) }
 
     var activeDialog by remember { mutableStateOf<RecorderDialogKind?>(null) }
     var showCustomSizeDialog by remember { mutableStateOf(false) }
@@ -228,6 +232,8 @@ private fun RecorderSettingsScreen(
                     listener.run()
                     showOverlayOnShot = prefs.showOverlayOnShot()
                     showOverlayOnRecord = prefs.showOverlayOnRecord()
+                    ignoringBattery = Perms.ignoringBattery(context)
+                    duraSpeed = Perms.duraSpeedEnabled(context)
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     RecorderService.removeListener(listener)
@@ -371,6 +377,34 @@ private fun RecorderSettingsScreen(
                         },
                         modifier = Modifier.testTag("recorder_start_stop_button"),
                     )
+                    val reportMentionsBg = lastReport.contains("latar depan", ignoreCase = true) ||
+                        lastReport.contains("foreground", ignoreCase = true) ||
+                        lastReport.contains("OEM", ignoreCase = true)
+                    if (supported && (!ignoringBattery || duraSpeed == 1 || oemDevice || reportMentionsBg)) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val bgHint = buildString {
+                            append("Jika rekaman berhenti saat keluar ke Beranda atau pindah aplikasi: ")
+                            val tips = ArrayList<String>()
+                            if (!ignoringBattery) tips.add("matikan optimasi baterai")
+                            if (duraSpeed == 1) tips.add("matikan DuraSpeed / kecualikan aplikasi ini")
+                            if (oemDevice) tips.add("aktifkan Mulai Otomatis (Auto-Start) di Phone Master & kunci aplikasi di Terbaru")
+                            if (tips.isEmpty()) tips.add("matikan pembatasan latar belakang sistem & kunci aplikasi di Terbaru")
+                            append(tips.joinToString(", "))
+                            append(".")
+                        }
+                        Text(
+                            text = bgHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (!ignoringBattery || duraSpeed == 1) WakanaPalette.Warn else WakanaPalette.Mist,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        WakanaButton(
+                            text = "Atur izin latar belakang HP",
+                            primary = false,
+                            onClick = { Perms.openOemBackgroundSettings(context) },
+                            modifier = Modifier.testTag("recorder_oem_bg_button"),
+                        )
+                    }
                 }
 
                 // Video Card

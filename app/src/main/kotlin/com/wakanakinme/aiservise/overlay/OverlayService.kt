@@ -20,6 +20,7 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.AudioBoostEngine
 import com.wakanakinme.aiservise.fps.FrameMonitor
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
+import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 
 /** Foreground service that keeps the floating ball and/or Dynamic Island alive. */
@@ -125,6 +126,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        RecorderService.unbindKeepAliveFrom(this)
         running = false
         instance = null
         controller?.destroy()
@@ -294,5 +296,8 @@ class OverlayService : Service() {
 
         @JvmStatic
         fun isHidden(): Boolean = instance?.hidden == true
+
+        @JvmStatic
+        internal fun current(): OverlayService? = instance
     }
 }

@@ -12,6 +12,7 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.overlay.OverlayService
+import com.wakanakinme.aiservise.record.RecorderService
 
 /**
  * Performs AssistiveTouch-style system actions, tells the firewall which app is in front,
@@ -49,12 +50,14 @@ class WakanaAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        RecorderService.unbindKeepAliveFrom(this)
         instance = null
         FirewallVpnService.setTrackingLost(true)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        RecorderService.unbindKeepAliveFrom(this)
         instance = null
         FirewallVpnService.setTrackingLost(true)
         super.onDestroy()

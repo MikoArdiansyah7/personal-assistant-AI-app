@@ -2,9 +2,9 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.8.4` (`versionCode 10804`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.8.7` (`versionCode 10807`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.8.4)
+## 1. Fitur Utama (hingga v1.8.7)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
@@ -54,7 +54,7 @@ WakanaKinmeAiServise
 ├─ gradle/                    libs.versions.toml, Gradle Wrapper
 ├─ build.gradle.kts           konfigurasi root Gradle
 ├─ settings.gradle.kts        modul `:app`
-├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.4 / 10804)
+├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.7 / 10807)
 ├─ app/
 │  ├─ build.gradle.kts        konfigurasi Android & Jetpack Compose Material 3
 │  └─ src/main/

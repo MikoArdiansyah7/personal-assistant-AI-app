@@ -7,27 +7,35 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.os.Binder
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.widget.Toast
 import androidx.core.app.ServiceCompat
 import androidx.core.content.IntentCompat
 import com.wakanakinme.aiservise.R
+import com.wakanakinme.aiservise.access.WakanaAccessibilityService
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.overlay.OverlayService
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Foreground service that owns one recording. Start it only after the system screen-capture question was answered. */
 class RecorderService : Service(), ScreenRecorder.Listener {
@@ -39,8 +47,17 @@ class RecorderService : Service(), ScreenRecorder.Listener {
     private var starting = false
     private var lastLine = "Menyiapkan perekaman…"
     private var notifFiles = 0
+    @Volatile
+    private var activeFgsTypes = 0
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val localBinder = Binder()
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder = localBinder
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (running) applyForeground(lastLine)
+        return false
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
@@ -62,6 +79,7 @@ class RecorderService : Service(), ScreenRecorder.Listener {
         val types = if (Build.VERSION.SDK_INT >= 29) {
             projOnlyType or (if (allowMic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         } else 0
+        activeFgsTypes = types
         createChannels()
         instance = this
         running = true
@@ -77,6 +95,7 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                     if (allowMic) {
                         Dbg.d("rec", "startForeground dengan mikrofon ditolak, coba tanpa mikrofon: $micErr")
                         allowMic = false
+                        activeFgsTypes = projOnlyType
                         ApiCompat.startForeground(this, NOTIF_ID, buildNotification(lastLine), projOnlyType)
                     } else {
                         throw micErr
@@ -97,6 +116,8 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             finishService()
             return START_NOT_STICKY
         }
+        acquireWakeLock()
+        syncKeepAliveBindings()
         fire()
         val code = intent.getIntExtra("code", 0)
         val data = IntentCompat.getParcelableExtra(intent, "data", Intent::class.java)
@@ -108,9 +129,11 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             return START_NOT_STICKY
         }
         val mpm = app.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        var preErr: Throwable? = null
         val preProjection: MediaProjection? = try {
             mpm.getMediaProjection(code, data)
         } catch (t: Throwable) {
+            preErr = t
             Dbg.d("rec", "getMediaProjection awal gagal: $t")
             if (Build.VERSION.SDK_INT >= 34) {
                 starting = false
@@ -132,14 +155,24 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             finishService()
             return START_NOT_STICKY
         }
-        notifyStartupHandshake()
         Thread({
             var r: ScreenRecorder? = null
             try {
-                r = ScreenRecorder(app, cfg, mpm, code, data, this@RecorderService, preProjection, allowMic)
+                r = ScreenRecorder(
+                    context = app,
+                    cfg = cfg,
+                    mpm = mpm,
+                    resultCode = code,
+                    resultData = data,
+                    listener = this@RecorderService,
+                    preProjection = preProjection,
+                    allowMic = allowMic,
+                    onCaptureReady = { notifyStartupHandshake() },
+                )
                 r.start()
                 recorder = r
                 starting = false
+                notifyStartupHandshake()
                 if (stopRequested) {
                     r.stop("Perekaman dihentikan", false)
                     return@Thread
@@ -147,7 +180,8 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                 lastLine = r.summary()
                 MAIN.post { refreshNotification() }
             } catch (t: Throwable) {
-                Dbg.d("rec", "gagal mulai: $t")
+                Dbg.d("rec", "gagal mulai: $t (awal=$preErr)")
+                notifyStartupHandshake()
                 try {
                     preProjection?.stop()
                 } catch (_: Throwable) {
@@ -155,10 +189,10 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                 starting = false
                 recorder = null
                 try {
-                    Prefs.get(app).setRecLastReport(
-                        if (r != null && r.failureReport().isNotEmpty()) r.failureReport()
-                        else buildFailureDetail(app, "Gagal memulai perekaman", t)
-                    )
+                    val base = if (r != null && r.failureReport().isNotEmpty()) r.failureReport()
+                    else buildFailureDetail(app, "Gagal memulai perekaman", t)
+                    val extra = preErr?.let { "\ngetMediaProjection awal: ${it.javaClass.simpleName}: ${it.message}" } ?: ""
+                    Prefs.get(app).setRecLastReport(base + extra)
                 } catch (_: Throwable) {
                 }
                 val msg = friendlyStartError(app, t)
@@ -177,10 +211,35 @@ class RecorderService : Service(), ScreenRecorder.Listener {
         if (r != null) r.stop(reason, false) else if (!starting) stopSelf()
     }
 
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wakana:recorder").apply {
+                setReferenceCounted(false)
+                acquire(4L * 60L * 60L * 1000L)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        val wl = wakeLock
+        wakeLock = null
+        if (wl != null) {
+            try {
+                if (wl.isHeld) wl.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun finishService() {
         running = false
         if (instance === this) instance = null
         recorder = null
+        releaseWakeLock()
+        unbindKeepAlive()
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (_: Throwable) {
@@ -193,6 +252,8 @@ class RecorderService : Service(), ScreenRecorder.Listener {
         recorder?.stop("Layanan perekaman dihentikan oleh sistem Android", false)
         running = false
         if (instance === this) instance = null
+        releaseWakeLock()
+        unbindKeepAlive()
         super.onDestroy()
         fire()
     }
@@ -238,6 +299,57 @@ class RecorderService : Service(), ScreenRecorder.Listener {
         }
     }
 
+    override fun ensureForeground() {
+        if (!running) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyForeground(lastLine)
+            return
+        }
+        val latch = CountDownLatch(1)
+        MAIN.post {
+            try {
+                if (running) applyForeground(lastLine)
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(450L, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun isForegroundInAm(): Boolean = try {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        val target = RecorderService::class.java.name
+        am.getRunningServices(100)?.any {
+            it.service?.className == target && it.foreground
+        } == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun hasActiveNotif(): Boolean = try {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        nm.activeNotifications?.any { it.id == NOTIF_ID } == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    override fun foregroundSnapshot(): String {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val pwrSave = try {
+            pm?.isPowerSaveMode == true
+        } catch (_: Throwable) {
+            false
+        }
+        return "fgs=${isForegroundInAm()}, notif=${hasActiveNotif()}, types=$activeFgsTypes, " +
+            "abaikanBaterai=${Perms.ignoringBattery(this)}, bgRestricted=${isBgRestricted(this)}, " +
+            "hematDaya=$pwrSave, duraSpeed=${Perms.duraSpeedEnabled(this)}, " +
+            "overlay=${OverlayService.running}, a11y=${WakanaAccessibilityService.instance != null}"
+    }
+
     private fun toast(s: String) {
         Toast.makeText(applicationContext, s, Toast.LENGTH_LONG).show()
     }
@@ -245,8 +357,11 @@ class RecorderService : Service(), ScreenRecorder.Listener {
     private fun createChannels() {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val a = NotificationChannel(CHANNEL, "Perekam layar", NotificationManager.IMPORTANCE_LOW).apply {
+        val a = NotificationChannel(CHANNEL, "Perekam layar", NotificationManager.IMPORTANCE_DEFAULT).apply {
             setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
         }
         nm.createNotificationChannel(a)
         val b = NotificationChannel(CHANNEL_DONE, "Hasil perekaman", NotificationManager.IMPORTANCE_LOW)
@@ -261,13 +376,13 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             Notification.Builder(this)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
-        val stopPi = PendingIntent.getService(
-            this,
-            4,
-            Intent(this, RecorderService::class.java).setAction(ACTION_STOP),
-            flags
-        )
+        val open = PendingIntent.getActivity(this, 10, Intent(this, MainActivity::class.java), flags)
+        val stopIntent = Intent(this, RecorderService::class.java).setAction(ACTION_STOP)
+        val stopPi = if (Build.VERSION.SDK_INT >= 26) {
+            PendingIntent.getForegroundService(this, 11, stopIntent, flags)
+        } else {
+            PendingIntent.getService(this, 11, stopIntent, flags)
+        }
         val icon = Icon.createWithResource(this, R.drawable.ic_stat_w)
         val nl = text.indexOf('\n')
         b.setSmallIcon(R.drawable.ic_stat_w)
@@ -275,20 +390,47 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             .setContentText(if (nl > 0) text.substring(0, nl) else text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setUsesChronometer(true)
             .setWhen(if (startedAt > 0) startedAt else System.currentTimeMillis())
             .setShowWhen(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(icon, "Berhenti", stopPi).build())
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
         return b.build()
     }
 
-    private fun refreshNotification() {
+    private fun applyForeground(text: String) {
         try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            if (nm != null && running) nm.notify(NOTIF_ID, buildNotification(lastLine))
-        } catch (_: Throwable) {
+            val n = buildNotification(text)
+            if (Build.VERSION.SDK_INT >= 29) {
+                val projOnly = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                val t = if (activeFgsTypes != 0) activeFgsTypes else projOnly
+                try {
+                    ApiCompat.startForeground(this, NOTIF_ID, n, t)
+                } catch (_: Throwable) {
+                    activeFgsTypes = projOnly
+                    ApiCompat.startForeground(this, NOTIF_ID, n, projOnly)
+                }
+                if (t != projOnly && !isForegroundInAm()) {
+                    ApiCompat.startForeground(this, NOTIF_ID, n, projOnly)
+                    if (isForegroundInAm()) activeFgsTypes = projOnly
+                }
+            } else {
+                startForeground(NOTIF_ID, n)
+            }
+        } catch (t: Throwable) {
+            Dbg.d("rec", "applyForeground gagal: $t")
         }
+    }
+
+    private fun refreshNotification() {
+        if (!running) return
+        applyForeground(lastLine)
     }
 
     private fun showDone(title: String, text: String) {
@@ -301,7 +443,7 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                 Notification.Builder(this)
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
+            val open = PendingIntent.getActivity(this, 12, Intent(this, MainActivity::class.java), flags)
             val nl = text.indexOf('\n')
             b.setSmallIcon(R.drawable.ic_stat_w)
                 .setContentTitle(title)
@@ -317,7 +459,7 @@ class RecorderService : Service(), ScreenRecorder.Listener {
     companion object {
         const val ACTION_START = "com.wakanakinme.aiservise.REC_START"
         const val ACTION_STOP = "com.wakanakinme.aiservise.REC_STOP"
-        private const val CHANNEL = "recorder"
+        private const val CHANNEL = "recorder_active"
         private const val CHANNEL_DONE = "recorder_done"
         private const val NOTIF_ID = 1003
         private const val NOTIF_DONE = 1004
@@ -338,6 +480,82 @@ class RecorderService : Service(), ScreenRecorder.Listener {
 
         @Volatile
         private var instance: RecorderService? = null
+
+        @Volatile
+        private var boundOverlay: OverlayService? = null
+        @Volatile
+        private var boundA11y: WakanaAccessibilityService? = null
+
+        private val overlayConn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+            override fun onServiceDisconnected(name: ComponentName?) {
+                boundOverlay = null
+            }
+        }
+
+        private val a11yConn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+            override fun onServiceDisconnected(name: ComponentName?) {
+                boundA11y = null
+            }
+        }
+
+        private fun syncKeepAliveBindings() {
+            if (!running) return
+            val bindFlags = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
+            val ov = OverlayService.current()
+            if (ov != null && boundOverlay == null) {
+                try {
+                    if (ov.bindService(Intent(ov, RecorderService::class.java), overlayConn, bindFlags)) {
+                        boundOverlay = ov
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            val a11y = WakanaAccessibilityService.instance
+            if (a11y != null && boundA11y == null) {
+                try {
+                    if (a11y.bindService(Intent(a11y, RecorderService::class.java), a11yConn, bindFlags)) {
+                        boundA11y = a11y
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        private fun unbindKeepAlive() {
+            boundOverlay?.let { svc ->
+                boundOverlay = null
+                try {
+                    svc.unbindService(overlayConn)
+                } catch (_: Throwable) {
+                }
+            }
+            boundA11y?.let { svc ->
+                boundA11y = null
+                try {
+                    svc.unbindService(a11yConn)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        @JvmStatic
+        fun unbindKeepAliveFrom(svc: Service) {
+            if (svc === boundOverlay) {
+                boundOverlay = null
+                try {
+                    svc.unbindService(overlayConn)
+                } catch (_: Throwable) {
+                }
+            } else if (svc === boundA11y) {
+                boundA11y = null
+                try {
+                    svc.unbindService(a11yConn)
+                } catch (_: Throwable) {
+                }
+            }
+        }
 
         @Volatile
         private var startupCallback: Runnable? = null
@@ -412,10 +630,9 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                 stop(c)
                 return
             }
-            c.startActivity(
-                Intent(c, RecordPermissionActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            val i = Intent(c, RecordPermissionActivity::class.java)
+            if (c !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            c.startActivity(i)
         }
 
         @JvmStatic
@@ -440,37 +657,41 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             }
         }
 
-        private fun buildFailureDetail(c: Context, title: String, t: Throwable): String =
-            "$title: ${t.javaClass.simpleName}: ${t.message ?: t}\n" +
-                "abaikanBaterai=${Perms.ignoringBattery(c)}, bgRestricted=${isBgRestricted(c)}, " +
-                "API=${Build.VERSION.SDK_INT}"
+        private fun buildFailureDetail(c: Context, title: String, t: Throwable): String {
+            val cause = t.cause?.let { "\npenyebab=${it.javaClass.simpleName}: ${it.message}" } ?: ""
+            val snap = instance?.foregroundSnapshot()
+                ?: "abaikanBaterai=${Perms.ignoringBattery(c)}, bgRestricted=${isBgRestricted(c)}, duraSpeed=${Perms.duraSpeedEnabled(c)}"
+            return "$title: ${t.javaClass.simpleName}: ${t.message ?: t}$cause\n" +
+                "$snap, API=${Build.VERSION.SDK_INT}, perangkat=${Build.MANUFACTURER} ${Build.MODEL}"
+        }
 
         private fun friendlyStartError(c: Context, t: Throwable): String {
-            val m = t.message ?: t.toString()
-            val ml = m.lowercase()
-            val battBypass = Perms.ignoringBattery(c)
-            val bgRestricted = isBgRestricted(c)
-            val fgsError = ml.contains("foreground service") ||
-                ml.contains("startforeground") ||
-                ml.contains("fgs") ||
-                ml.contains("eligib") ||
-                t.javaClass.simpleName.contains("ForegroundService")
+            val msg = (t.message ?: t.toString()).trim()
+            val ml = msg.lowercase()
+            val cls = t.javaClass.simpleName
 
-            if (ml.contains("invalid media projection")) {
-                return if (!battBypass || bgRestricted) {
-                    "Android membatalkan izin rekam layar sebelum dipakai. Pastikan optimasi baterai tidak membatasi aplikasi dan tutup perekam/mode game lain, lalu coba lagi."
-                } else {
-                    "Android membatalkan izin rekam layar (kemungkinan ada perekam bawaan/mode game lain yang sedang memakai proyeksi layar, atau sistem membatasi layar). Detailnya ada di Laporan rekaman terakhir."
-                }
+            if (ml.contains("invalid media projection") ||
+                ml.contains("media projection") ||
+                ml.contains("mediaprojection") ||
+                ml.contains("foreground_service_type_media_projection") ||
+                ml.contains("require a foreground service")
+            ) {
+                return "Izin proyeksi layar ditolak sistem ($cls: $msg). Tutup perekam layar lain atau mode game jika aktif, lalu coba lagi."
             }
-            if (fgsError) {
-                return if (!battBypass || bgRestricted) {
-                    "Android menolak layanan perekam. Matikan pembatasan baterai (Tidak dibatasi) untuk aplikasi ini lalu coba lagi."
-                } else {
-                    "Layanan perekam gagal dimulai oleh sistem (${t.javaClass.simpleName}). Coba ketuk Rekam lagi atau cek Laporan rekaman terakhir."
-                }
+            if (cls.contains("ForegroundServiceStartNotAllowed") ||
+                ml.contains("startforegroundservice") ||
+                ml.contains("not allowed to start service") ||
+                ml.contains("eligib")
+            ) {
+                return "Sistem membatasi layanan latar depan ($cls: $msg). Periksa izin latar belakang aplikasi di setelan HP, lalu coba lagi."
             }
-            return "Gagal memulai perekaman: $m"
+            if (ml.contains("foreground service") ||
+                ml.contains("startforeground") ||
+                cls.contains("ForegroundService")
+            ) {
+                return "Layanan perekam ditolak sistem ($cls: $msg). Cek Laporan rekaman terakhir."
+            }
+            return "Gagal memulai perekaman ($cls): $msg"
         }
     }
 }

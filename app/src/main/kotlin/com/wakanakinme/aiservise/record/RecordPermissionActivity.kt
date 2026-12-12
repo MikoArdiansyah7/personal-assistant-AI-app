@@ -1,12 +1,19 @@
 package com.wakanakinme.aiservise.record
 
 import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,14 +22,24 @@ import com.wakanakinme.aiservise.data.Prefs
 /**
  * Transparent screen that asks for the permissions a recording needs (microphone for any sound, storage on Android 8
  * and 9 when the default folder is used), then for Android's "start recording or casting" consent, and starts the
- * recorder service.
+ * recorder service while keeping a foreground service binding until projection + VirtualDisplay are ready.
  */
 class RecordPermissionActivity : ComponentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var finishedAlready = false
+    private var serviceBound = false
+
+    private val serviceConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+        override fun onServiceDisconnected(name: ComponentName?) {
+            serviceBound = false
+        }
+    }
+
     private val finishTask = Runnable {
         if (!finishedAlready && !isFinishing && !isDestroyed) {
             finishedAlready = true
+            unbindRecorder()
             finish()
         }
     }
@@ -51,13 +68,16 @@ class RecordPermissionActivity : ComponentActivity() {
             val data = res.data
             if (res.resultCode == RESULT_OK && data != null) {
                 RecorderService.setStartupCallback(finishTask)
-                mainHandler.postDelayed(finishTask, 3500L)
-                window.decorView.post {
-                    if (!isFinishing && !isDestroyed) {
-                        RecorderService.start(this, res.resultCode, data)
-                    } else {
-                        RecorderService.clearStartupCallback(finishTask)
-                    }
+                mainHandler.postDelayed(finishTask, 7000L)
+                RecorderService.start(this, res.resultCode, data)
+                try {
+                    serviceBound = bindService(
+                        Intent(this, RecorderService::class.java),
+                        serviceConn,
+                        Context.BIND_AUTO_CREATE
+                    )
+                } catch (_: Throwable) {
+                    serviceBound = false
                 }
             } else {
                 Toast.makeText(this, "Perekaman dibatalkan", Toast.LENGTH_SHORT).show()
@@ -67,6 +87,12 @@ class RecordPermissionActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(
+            View(this).apply {
+                alpha = 0f
+            },
+            ViewGroup.LayoutParams(1, 1)
+        )
         if (savedInstanceState != null) return
         if (RecorderService.running) {
             finish()
@@ -96,7 +122,17 @@ class RecordPermissionActivity : ComponentActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(finishTask)
         RecorderService.clearStartupCallback(finishTask)
+        unbindRecorder()
         super.onDestroy()
+    }
+
+    private fun unbindRecorder() {
+        if (!serviceBound) return
+        serviceBound = false
+        try {
+            unbindService(serviceConn)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun askCapture() {

@@ -1,5 +1,22 @@
 # Riwayat perubahan
 
+## 1.8.7 - 2026-12-12
+Penguatan layanan latar depan perekam layar saat keluar ke Beranda atau pindah aplikasi (khususnya Android 11 / XOS / MediaTek) serta pintasan pengaturan latar belakang HP.
+- **Keep-Alive `BIND_IMPORTANT` & `WakeLock` Saat Merekam:** Selama perekaman berjalan, `RecorderService` kini diikat dengan `BIND_IMPORTANT` dari layanan Overlay / Aksesibilitas yang aktif, memegang `PARTIAL_WAKE_LOCK` sementara, serta memakai `PendingIntent` unik dan `PendingIntent.getForegroundService` untuk tombol Hentikan agar layanan `mediaProjection` tidak diturunkan sistem saat aplikasi keluar dari layar utama.
+- **Fallback `MICROPHONE` & Pembacaan Status `ActivityManager`:** Bila status foreground `RecorderService` ditolak saat meminta `MEDIA_PROJECTION | MICROPHONE`, perekam otomatis beralih ke `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` saja dan memperbarui laporan diagnostik (`fgs`, `notif`, `duraSpeed`, `abaikanBaterai`) di **Laporan rekaman terakhir**.
+- **Pintasan Pengaturan Auto-Start / DuraSpeed / Latar Belakang HP:** Menambahkan deteksi MediaTek DuraSpeed & Transsion Phone Master serta tombol **Atur izin latar belakang HP** di Pengaturan Perekam Layar dan kartu Pengaturan sistem di Beranda.
+
+## 1.8.6 - 2026-12-12
+Perbaikan lanjutan kestabilan layanan latar depan perekam layar pada Android 11 agar izin proyeksi layar tidak terputus di tengah rekaman.
+- **Pertahankan `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` Secara Konsisten:** Pembaruan notifikasi perekaman dan event `onUnbind` kini selalu memakai `startForeground(..., activeFgsTypes)` alih-alih `NotificationManager.notify()`, dengan kanal senyap prioritas standar agar tipe layanan proyeksi layar tidak gugur di Android 11 / XOS.
+- **Sinkronisasi Pemulihan Proyeksi & Audio:** `RecordPermissionActivity` tetap terikat sampai penyiapan video dan audio selesai, dan `ScreenRecorder` memastikan status foreground aktif kembali sebelum `recreateDisplay()` maupun `resumeCapture()`.
+
+## 1.8.5 - 2026-12-12
+Perbaikan mendalam perekam layar pada Android 11 (serta Android 10–13) dan pelaporan penyebab error yang akurat.
+- **Ikatan Layanan Latar Depan (`BIND_AUTO_CREATE`) & Tanpa `decorView.post`:** `RecordPermissionActivity` kini memanggil layanan perekam secara langsung dan mempertahankan binding aktif sampai `VirtualDisplay` benar-benar dibuat, mencegah kegagalan senyap atau penolakan foreground service pada ROM Android 11/XOS.
+- **Perbaikan Coba Ulang `MediaProjection` Android 10–13:** Tidak lagi menghentikan (`stop()`) token proyeksi di tengah percobaan ulang `createVirtualDisplay`, sehingga percobaan ulang berikutnya tetap memegang token valid dan tidak memicu `Invalid media projection`.
+- **Pesan Error Jelas Tanpa Menyalahkan Baterai Palsu:** Penolakan `MediaProjection` / `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` kini dipisahkan dari pembatasan latar belakang dan langsung menampilkan detail error asli di toast maupun **Laporan rekaman terakhir**.
+
 ## 1.8.4 - 2026-12-12
 Perbaikan penolakan palsu baterai saat mulai rekam layar dan pengaturan posisi titik indikator rekam di setiap mode Dynamic Island.
 - **Perbaikan Mulai Rekam Layar (FGS & MediaProjection):** Aktivitas izin rekam layar (`RecordPermissionActivity`) kini tetap aktif sampai layanan perekam benar-benar masuk latar depan dan memegang token `MediaProjection` (mencegah penolakan Android 12–17 akibat penutupan dini yang sebelumnya kerap disalahpahami sebagai penolakan baterai).
