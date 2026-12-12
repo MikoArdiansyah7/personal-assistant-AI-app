@@ -49,7 +49,9 @@ internal class ScreenRecorder(
     private val mpm: MediaProjectionManager,
     private val resultCode: Int,
     private val resultData: Intent,
-    private val listener: Listener
+    private val listener: Listener,
+    private var preProjection: MediaProjection? = null,
+    private val allowMic: Boolean = true,
 ) : SegmentRotator.Hooks, MediaSegmentSink.Notes {
 
     interface Listener {
@@ -257,11 +259,14 @@ internal class ScreenRecorder(
         val t0 = SystemClock.elapsedRealtime()
         for (i in 1..attempts) {
             if (stopping.get()) throw IOException("Dihentikan sebelum layar virtual dibuat")
-            try {
-                Thread.sleep(if (i == 1) 150L else 250L)
-            } catch (_: InterruptedException) {
+            val pre = if (i == 1) preProjection.also { preProjection = null } else null
+            if (pre == null) {
+                try {
+                    Thread.sleep(if (i == 1) 150L else 250L)
+                } catch (_: InterruptedException) {
+                }
             }
-            val p = mpm.getMediaProjection(resultCode, resultData)
+            val p = pre ?: mpm.getMediaProjection(resultCode, resultData)
                 ?: throw IOException("Izin perekaman layar tidak berlaku (hasil izin kosong)")
             projection = p
             p.registerCallback(object : MediaProjection.Callback() {
@@ -911,6 +916,9 @@ internal class ScreenRecorder(
         try { aEnc?.release() } catch (_: Throwable) {}
         try { inSurface?.release() } catch (_: Throwable) {}
         releaseRecorders()
+        val prePj = preProjection
+        preProjection = null
+        try { prePj?.stop() } catch (_: Throwable) {}
         val pj = projection
         projection = null
         try { pj?.stop() } catch (_: Throwable) {}

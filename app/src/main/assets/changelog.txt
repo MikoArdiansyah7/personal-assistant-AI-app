@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## 1.8.4 - 2026-12-12
+Perbaikan penolakan palsu baterai saat mulai rekam layar dan pengaturan posisi titik indikator rekam di setiap mode Dynamic Island.
+- **Perbaikan Mulai Rekam Layar (FGS & MediaProjection):** Aktivitas izin rekam layar (`RecordPermissionActivity`) kini tetap aktif sampai layanan perekam benar-benar masuk latar depan dan memegang token `MediaProjection` (mencegah penolakan Android 12–17 akibat penutupan dini yang sebelumnya kerap disalahpahami sebagai penolakan baterai).
+- **Audio Internal Lebih Aman & Pesan Error Akurat:** Perekaman audio internal tidak lagi memicu syarat layanan mikrofon bila mikrofon tidak dipakai, disertai fallback otomatis ke video/audio internal jika layanan mikrofon dibatasi, serta deteksi status optimasi baterai yang akurat pada laporan kegagalan.
+- **Titik Indikator Rekam Dekat Tengah + Pengaturan Tiap Posisi:** Posisi bawaan titik rekam pada mode Berdiri kini berada di tengah agak kanan (`58%`, tidak terlalu pinggir), dan masing-masing mode **Berdiri**, **Miring Kiri**, serta **Miring Kanan** kini punya slider pengatur posisi titik (`0–100%`) yang langsung bergerak di kotak pratinjau maupun di layar.
+
 ## 1.8.3 - 2026-12-12
 Pemisahan penuh pengaturan Dynamic Island untuk **Berdiri**, **Miring Kiri**, dan **Miring Kanan**, peningkatan presisi kamera & rotasi, serta mode musik/video tanpa menarik logo aplikasi lain.
 - **3 Mode Terpisah Total (Berdiri, Miring Kiri, Miring Kanan):** Masing-masing orientasi kini memiliki saklar aktif On/Off sendiri, panjang tompel sendiri, tebal tompel sendiri, perataan kamera sendiri, geser X/Y sendiri, dan tembus sentuhan sendiri—mengubah Miring Kiri/Kanan tidak pernah lagi menggeser atau mengubah ukuran mode Berdiri maupun sebaliknya.

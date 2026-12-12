@@ -77,6 +77,7 @@ class DynamicIslandView(
 
     private var scale = 1f
     private var heightDp = 28
+    private var dotPos = 58
     private var recDotColor = 0xFFFF9F0A.toInt()
     private var orientationMode = CutoutDetector.MODE_PORTRAIT
     private var edgeSide = CutoutDetector.EDGE_TOP
@@ -406,14 +407,17 @@ class DynamicIslandView(
             CutoutDetector.MODE_LAND_LEFT -> {
                 scale = (prefs.islandLeftScale() / 100f).coerceIn(0.65f, 1.50f)
                 heightDp = prefs.islandLeftHeightDp()
+                dotPos = prefs.islandLeftDotPos()
             }
             CutoutDetector.MODE_LAND_RIGHT -> {
                 scale = (prefs.islandRightScale() / 100f).coerceIn(0.65f, 1.50f)
                 heightDp = prefs.islandRightHeightDp()
+                dotPos = prefs.islandRightDotPos()
             }
             else -> {
                 scale = (prefs.islandScale() / 100f).coerceIn(0.65f, 1.50f)
                 heightDp = prefs.islandHeightDp()
+                dotPos = prefs.islandPortDotPos()
             }
         }
         recDotColor = recDotColorValue(prefs.islandRecDotColor())
@@ -695,17 +699,20 @@ class DynamicIslandView(
         val vert = isVertical
         val recDotActive = recording && showRecDot
 
+        val dotLead = if (recDotActive && dotPos <= 22) dp(15f) else 0
+        val dotTrail = if (recDotActive && dotPos >= 78) dp(15f) else 0
+
         when (mode) {
             MODE_MEDIA -> {
                 if (vert) {
-                    val topSpace = if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0
-                    val botSpace = if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
+                    val barsAtBottom = dotPos < 50
                     updateSpacers(
-                        if (edgeSide == CutoutDetector.EDGE_RIGHT) dp(18f) else topSpace,
-                        if (edgeSide == CutoutDetector.EDGE_LEFT) dp(18f) else botSpace
+                        max(dotLead, if (!barsAtBottom) dp(18f) else 0),
+                        max(dotTrail, if (barsAtBottom) dp(18f) else 0)
                     )
                 } else {
-                    updateSpacers(0, if (recDotActive) dp(34f) else dp(22f))
+                    val eqReserve = if (recDotActive && dotPos >= 72) dp(34f) else dp(22f)
+                    updateSpacers(dotLead, eqReserve)
                 }
                 if (media.art != null) {
                     compactArt.setImageBitmap(media.art)
@@ -722,14 +729,7 @@ class DynamicIslandView(
                 setTextIfChanged(compactBadge, if (vert && showFps && fpsState.ok()) fpsText else "")
             }
             MODE_CHARGE -> {
-                if (vert) {
-                    updateSpacers(
-                        if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0,
-                        if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
-                    )
-                } else {
-                    updateSpacers(0, if (recDotActive) dp(18f) else 0)
-                }
+                updateSpacers(dotLead, dotTrail)
                 compactArt.visibility = GONE
                 val txt = if (vert) {
                     if (battPct >= 0) "⚡$battPct%" else "⚡"
@@ -743,14 +743,7 @@ class DynamicIslandView(
             }
             MODE_TIMER -> {
                 val rem = ProFeaturesEngine.remainingTimerSeconds()
-                if (vert) {
-                    updateSpacers(
-                        if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0,
-                        if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
-                    )
-                } else {
-                    updateSpacers(0, if (recDotActive) dp(18f) else 0)
-                }
+                updateSpacers(dotLead, dotTrail)
                 compactArt.visibility = GONE
                 val timeStr = String.format(Locale.US, "%02d:%02d", rem / 60, rem % 60)
                 setTextIfChanged(compactTitle, if (vert) timeStr else "⏳ $timeStr")
@@ -819,14 +812,7 @@ class DynamicIslandView(
                 styleQuickAction(expBtnNight, Prefs.get(context).nightShiftEnabled(), "Night")
             }
             else -> {
-                if (vert) {
-                    updateSpacers(
-                        if (edgeSide == CutoutDetector.EDGE_LEFT && recDotActive) dp(16f) else 0,
-                        if (edgeSide == CutoutDetector.EDGE_RIGHT && recDotActive) dp(16f) else 0
-                    )
-                } else {
-                    updateSpacers(0, if (recDotActive) dp(18f) else 0)
-                }
+                updateSpacers(dotLead, dotTrail)
                 compactArt.visibility = GONE
                 setTextIfChanged(compactTitle, "")
                 setTextIfChanged(compactBadge, if (showFps && fpsState.ok()) fpsText else "")
@@ -920,25 +906,18 @@ class DynamicIslandView(
             val dotR = dp(2.0f).toFloat()
             val dotX: Float
             val dotY: Float
-            if (edgeSide == CutoutDetector.EDGE_LEFT) {
-                // Landscape Left (ROTATION_90): dot sits at TOP following rotated camera orientation
+            val frac = dotPos.coerceIn(0, 100) / 100f
+            if (vert) {
+                // Landscape Left / Right vertical pill: position dot along Y axis (0%=atas, 50%=tengah, 100%=bawah)
                 dotX = w / 2f
-                val bare = (mode == MODE_IDLE || mode == MODE_RECORDING) && !(showFps && fpsState.ok())
-                dotY = if (bare) (h * 0.28f).coerceAtMost(dp(20f).toFloat()) else dp(11f).toFloat()
-            } else if (edgeSide == CutoutDetector.EDGE_RIGHT) {
-                // Landscape Right (ROTATION_270): dot sits at BOTTOM
-                dotX = w / 2f
-                val bare = (mode == MODE_IDLE || mode == MODE_RECORDING) && !(showFps && fpsState.ok())
-                dotY = if (bare) (h * 0.72f).coerceAtLeast(h - dp(20f).toFloat()) else h - dp(11f).toFloat()
+                val minY = min(h * 0.35f, dp(8.5f).toFloat())
+                val maxY = max(h * 0.65f, h - dp(8.5f).toFloat())
+                dotY = minY + (maxY - minY) * frac
             } else {
-                // Portrait Top: dot sits slightly inward on the right (or left if icon-only notif has camera on left)
-                val dotOnLeft = mode == MODE_NOTIF && CutoutDetector.effectiveAlign(context) == 1
-                dotX = if (dotOnLeft) {
-                    dp(14f).toFloat()
-                } else {
-                    val noRightBadge = mode == MODE_RECORDING && !(showFps && fpsState.ok())
-                    if (noRightBadge) (w * 0.64f).coerceAtLeast(w - dp(25f).toFloat()) else w - dp(16.5f).toFloat()
-                }
+                // Portrait top horizontal pill: position dot along X axis (0%=kiri, 50%=tengah, 58%=tengah agak kanan, 100%=kanan)
+                val minX = min(w * 0.35f, dp(8.5f).toFloat())
+                val maxX = max(w * 0.65f, w - dp(8.5f).toFloat())
+                dotX = minX + (maxX - minX) * frac
                 dotY = h / 2f
             }
             dotPaint.color = recDotColor
@@ -954,7 +933,7 @@ class DynamicIslandView(
             eqPaint.color = 0xFFE5E9F0.toInt()
 
             if (!vert) {
-                val rightAnchor = w - (if (recording && showRecDot) dp(24f) else dp(10f)).toFloat()
+                val rightAnchor = w - (if (recording && showRecDot && dotPos >= 72) dp(22f) else dp(10f)).toFloat()
                 val totalW = bars * barT + (bars - 1) * gap
                 if (rightAnchor > totalW + dp(40f)) {
                     val maxBarH = h * 0.46f
@@ -968,11 +947,11 @@ class DynamicIslandView(
                 }
             } else {
                 val totalH = bars * barT + (bars - 1) * gap
-                val startY = if (edgeSide == CutoutDetector.EDGE_LEFT) {
-                    // Dot at TOP -> bars near BOTTOM
+                val startY = if (dotPos < 50) {
+                    // Dot in upper half -> bars near BOTTOM
                     h - dp(12f) - totalH
                 } else {
-                    // Dot at BOTTOM -> bars near TOP
+                    // Dot in lower half -> bars near TOP
                     dp(12f).toFloat()
                 }
                 val maxBarW = w * 0.46f

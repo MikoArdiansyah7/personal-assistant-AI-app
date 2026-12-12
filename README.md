@@ -2,17 +2,17 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.8.3` (`versionCode 10803`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.8.4` (`versionCode 10804`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.8.3)
+## 1. Fitur Utama (hingga v1.8.4)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
-- **3 Mode Terpisah Total (Berdiri, Miring Kiri, Miring Kanan):** Setiap orientasi (`Portrait`, `ROTATION_90`, `ROTATION_270`) punya pengaturan sendiri-sendiri — On/Off per mode, panjang (`65–150%`), tebal (`20–48 dp`), perataan kamera, geser X/Y, serta tembus sentuhan tanpa saling memengaruhi.
+- **3 Mode Terpisah Total (Berdiri, Miring Kiri, Miring Kanan):** Setiap orientasi (`Portrait`, `ROTATION_90`, `ROTATION_270`) punya pengaturan sendiri-sendiri — On/Off per mode, panjang (`65–150%`), tebal (`20–48 dp`), perataan kamera, geser X/Y, posisi titik indikator rekam (`0–100%`), serta tembus sentuhan tanpa saling memengaruhi.
 - **Pratinjau Langsung & Otomatis Ikuti Posisi HP:** Atur tiap mode secara aman lewat tab khusus & pratinjau langsung sementara; saat pratinjau dimatikan, Island otomatis mengikuti posisi HP sekarang dan bersembunyi di orientasi yang dimatikan.
 - **Pelacakan Kamera Presisi & Flip 180° Instan:** Cache `DisplayCutout` terpisah per orientasi dan dipantau dengan `DisplayListener` sehingga pergantian Miring Kiri ↔ Miring Kanan langsung akurat.
 - **Musik & Video Dinamis Tanpa Tarik Logo Apk Lain:** Saat memutar musik atau menonton video (termasuk tanpa izin notifikasi), kapsul tetap beranimasi dinamis dengan equalizer bersih tanpa menarik ikon peluncur aplikasi lain.
-- **Titik indikator rekam gaya iPhone:** Pilihan warna **Oranye iPhone (bawaan)**, Kuning, Merah, atau Hijau. Otomatis berada di kanan saat berdiri, **di atas** saat miring kiri, dan **di bawah** saat miring kanan.
+- **Titik indikator rekam gaya iPhone:** Pilihan warna **Oranye iPhone (bawaan)**, Kuning, Merah, atau Hijau. Posisi bawaan berada dekat tengah agak kanan (`58%` di mode berdiri, dekat tengah di mode miring) dan kini bisa digeser bebas per orientasi (`0–100%`).
 - **Privasi notifikasi (Logo saja, tanpa teks):** Notifikasi masuk (termasuk WhatsApp/chat) tidak pernah menampilkan isi pesan; jika ikon tidak tersedia, kapsul tetap hitam kosong.
 - **Expanded Liquid Glass Hub:** Ketuk tompel untuk membuka panel cepat (FPS, RAM, baterai/suhu/Watt, kontrol musik, status firewall, Rekam, Senter, Action Button, StandBy, Timer Fokus, Night Shift).
 
@@ -54,7 +54,7 @@ WakanaKinmeAiServise
 ├─ gradle/                    libs.versions.toml, Gradle Wrapper
 ├─ build.gradle.kts           konfigurasi root Gradle
 ├─ settings.gradle.kts        modul `:app`
-├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.3 / 10803)
+├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.4 / 10804)
 ├─ app/
 │  ├─ build.gradle.kts        konfigurasi Android & Jetpack Compose Material 3
 │  └─ src/main/

@@ -276,6 +276,14 @@ class Prefs private constructor(context: Context) {
     fun islandRecDotColor(): Int = integer("island_rec_dot_color", 0).coerceIn(0, 3)
     fun setIslandRecDotColor(v: Int) = setInt("island_rec_dot_color", v.coerceIn(0, 3))
 
+    /** Per-orientation recording dot position (0..100%). 50 = center; Berdiri defaults to 58 (tengah agak kanan). */
+    fun islandPortDotPos(): Int = integer("island_port_dot_pos", 58).coerceIn(0, 100)
+    fun setIslandPortDotPos(v: Int) = setInt("island_port_dot_pos", v.coerceIn(0, 100))
+    fun islandLeftDotPos(): Int = integer("island_left_dot_pos", 40).coerceIn(0, 100)
+    fun setIslandLeftDotPos(v: Int) = setInt("island_left_dot_pos", v.coerceIn(0, 100))
+    fun islandRightDotPos(): Int = integer("island_right_dot_pos", 60).coerceIn(0, 100)
+    fun setIslandRightDotPos(v: Int) = setInt("island_right_dot_pos", v.coerceIn(0, 100))
+
     fun islandShowNotif(): Boolean = bool("island_show_notif", true)
     fun setIslandShowNotif(v: Boolean) = setBool("island_show_notif", v)
     fun islandShowMedia(): Boolean = bool("island_show_media", true)

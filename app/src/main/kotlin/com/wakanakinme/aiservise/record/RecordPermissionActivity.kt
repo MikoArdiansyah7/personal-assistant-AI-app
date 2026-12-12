@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +18,15 @@ import com.wakanakinme.aiservise.data.Prefs
  * recorder service.
  */
 class RecordPermissionActivity : ComponentActivity() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var finishedAlready = false
+    private val finishTask = Runnable {
+        if (!finishedAlready && !isFinishing && !isDestroyed) {
+            finishedAlready = true
+            finish()
+        }
+    }
+
     private val permsLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
             val audioDenied = results[Manifest.permission.RECORD_AUDIO] == false
@@ -39,11 +50,19 @@ class RecordPermissionActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val data = res.data
             if (res.resultCode == RESULT_OK && data != null) {
-                RecorderService.start(this, res.resultCode, data)
+                RecorderService.setStartupCallback(finishTask)
+                mainHandler.postDelayed(finishTask, 3500L)
+                window.decorView.post {
+                    if (!isFinishing && !isDestroyed) {
+                        RecorderService.start(this, res.resultCode, data)
+                    } else {
+                        RecorderService.clearStartupCallback(finishTask)
+                    }
+                }
             } else {
                 Toast.makeText(this, "Perekaman dibatalkan", Toast.LENGTH_SHORT).show()
+                finish()
             }
-            finish()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +91,12 @@ class RecordPermissionActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         if (needStorage) need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         if (need.isEmpty()) askCapture() else permsLauncher.launch(need.toTypedArray())
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(finishTask)
+        RecorderService.clearStartupCallback(finishTask)
+        super.onDestroy()
     }
 
     private fun askCapture() {

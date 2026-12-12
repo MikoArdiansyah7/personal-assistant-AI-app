@@ -146,6 +146,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var portAlign by remember { mutableIntStateOf(prefs.islandAlign()) }
     var portOffsetX by remember { mutableIntStateOf(prefs.islandOffsetX()) }
     var portOffsetY by remember { mutableIntStateOf(prefs.islandOffsetY()) }
+    var portDotPos by remember { mutableIntStateOf(prefs.islandPortDotPos()) }
 
     // Horizontal Kiri (ROTATION_90) — independent state
     var leftEnabled by remember { mutableStateOf(prefs.islandLeftEnabled()) }
@@ -155,6 +156,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var leftOffsetX by remember { mutableIntStateOf(prefs.islandLeftOffsetX()) }
     var leftOffsetY by remember { mutableIntStateOf(prefs.islandLeftOffsetY()) }
     var leftLockTouch by remember { mutableStateOf(prefs.islandLeftLockTouch()) }
+    var leftDotPos by remember { mutableIntStateOf(prefs.islandLeftDotPos()) }
 
     // Horizontal Kanan (ROTATION_270) — independent state
     var rightEnabled by remember { mutableStateOf(prefs.islandRightEnabled()) }
@@ -164,6 +166,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var rightOffsetX by remember { mutableIntStateOf(prefs.islandRightOffsetX()) }
     var rightOffsetY by remember { mutableIntStateOf(prefs.islandRightOffsetY()) }
     var rightLockTouch by remember { mutableStateOf(prefs.islandRightLockTouch()) }
+    var rightDotPos by remember { mutableIntStateOf(prefs.islandRightDotPos()) }
 
     var islandRecDotColor by remember { mutableIntStateOf(prefs.islandRecDotColor()) }
     var islandShowRecorderDot by remember { mutableStateOf(prefs.islandShowRecorderDot()) }
@@ -461,37 +464,38 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                     .border(0.8.dp, Color(0x3CA0B0C8), CircleShape),
                             )
 
-                            Row(
+                            Box(
                                 modifier = Modifier
                                     .offset(x = clampedPillX, y = scaledOy)
                                     .size(width = pillW, height = pillH)
                                     .clip(CircleShape)
                                     .background(Color(0xFF000000).copy(alpha = pillAlpha))
-                                    .border(0.6.dp, Color(0x2AFFFFFF).copy(alpha = pillAlpha), CircleShape)
-                                    .padding(start = 9.dp, end = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End,
+                                    .border(0.6.dp, Color(0x2AFFFFFF).copy(alpha = pillAlpha), CircleShape),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    if (islandShowFps) {
-                                        Text(
-                                            text = "120",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = WakanaPalette.Silver.copy(alpha = pillAlpha),
-                                        )
-                                    }
-                                    if (islandShowRecorderDot) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(4.dp)
-                                                .clip(CircleShape)
-                                                .background(dotColor.copy(alpha = pillAlpha)),
-                                        )
-                                    }
+                                if (islandShowFps) {
+                                    Text(
+                                        text = "120",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WakanaPalette.Silver.copy(alpha = pillAlpha),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(end = 9.dp),
+                                    )
+                                }
+                                if (islandShowRecorderDot) {
+                                    val dotFrac = portDotPos.coerceIn(0, 100) / 100f
+                                    val minDotX = 7.dp
+                                    val maxDotX = (pillW - 11.dp).coerceAtLeast(minDotX)
+                                    val dotX = minDotX + (maxDotX - minDotX) * dotFrac
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .offset(x = dotX)
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor.copy(alpha = pillAlpha)),
+                                    )
                                 }
                             }
                         } else {
@@ -499,6 +503,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             val tabAlign = if (isLeft) leftAlign else rightAlign
                             val tabOx = if (isLeft) leftOffsetX else rightOffsetX
                             val tabOy = if (isLeft) leftOffsetY else rightOffsetY
+                            val tabDotPos = if (isLeft) leftDotPos else rightDotPos
                             val camYRatio = when (tabAlign) {
                                 1 -> 0.16f
                                 2 -> 0.50f
@@ -527,45 +532,38 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                     .border(0.8.dp, Color(0x3CA0B0C8), CircleShape),
                             )
 
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .offset(x = pillX, y = clampedPillY)
                                     .size(width = pillW, height = pillH)
                                     .clip(CircleShape)
                                     .background(Color(0xFF000000).copy(alpha = pillAlpha))
-                                    .border(0.6.dp, Color(0x2AFFFFFF).copy(alpha = pillAlpha), CircleShape)
-                                    .padding(vertical = 7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween,
+                                    .border(0.6.dp, Color(0x2AFFFFFF).copy(alpha = pillAlpha), CircleShape),
                             ) {
-                                if (isLeft) {
-                                    if (islandShowRecorderDot) {
-                                        Box(Modifier.size(4.dp).clip(CircleShape).background(dotColor.copy(alpha = pillAlpha)))
-                                    } else {
-                                        Spacer(Modifier.height(2.dp))
-                                    }
-                                    if (islandShowFps) {
-                                        Text(
-                                            text = "120",
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = WakanaPalette.Silver.copy(alpha = pillAlpha),
-                                        )
-                                    }
-                                } else {
-                                    if (islandShowFps) {
-                                        Text(
-                                            text = "120",
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = WakanaPalette.Silver.copy(alpha = pillAlpha),
-                                        )
-                                    } else {
-                                        Spacer(Modifier.height(2.dp))
-                                    }
-                                    if (islandShowRecorderDot) {
-                                        Box(Modifier.size(4.dp).clip(CircleShape).background(dotColor.copy(alpha = pillAlpha)))
-                                    }
+                                if (islandShowFps) {
+                                    Text(
+                                        text = "120",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WakanaPalette.Silver.copy(alpha = pillAlpha),
+                                        modifier = Modifier
+                                            .align(if (tabDotPos < 50) Alignment.BottomCenter else Alignment.TopCenter)
+                                            .padding(vertical = 6.dp),
+                                    )
+                                }
+                                if (islandShowRecorderDot) {
+                                    val dotFrac = tabDotPos.coerceIn(0, 100) / 100f
+                                    val minDotY = 7.dp
+                                    val maxDotY = (pillH - 11.dp).coerceAtLeast(minDotY)
+                                    val dotY = minDotY + (maxDotY - minDotY) * dotFrac
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .offset(y = dotY)
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor.copy(alpha = pillAlpha)),
+                                    )
                                 }
                             }
                         }
@@ -685,6 +683,19 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                 },
                                 sliderTestTag = "island_left_offset_y_slider",
                             )
+                            WakanaSliderRow(
+                                label = "Posisi titik rekam (Atas ↕ Bawah)",
+                                value = leftDotPos,
+                                min = 0,
+                                max = 100,
+                                unit = "%",
+                                onValueChange = {
+                                    leftDotPos = it
+                                    prefs.setIslandLeftDotPos(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_left_dot_pos_slider",
+                            )
                             WakanaSwitchRow(
                                 title = "Tembus sentuhan di Miring Kiri (Anti-Senggol)",
                                 subtitle = "Sentuhan langsung tembus ke game/layar di bawah tompel saat miring kiri.",
@@ -778,6 +789,19 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                     OverlayService.applyNow()
                                 },
                                 sliderTestTag = "island_right_offset_y_slider",
+                            )
+                            WakanaSliderRow(
+                                label = "Posisi titik rekam (Atas ↕ Bawah)",
+                                value = rightDotPos,
+                                min = 0,
+                                max = 100,
+                                unit = "%",
+                                onValueChange = {
+                                    rightDotPos = it
+                                    prefs.setIslandRightDotPos(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_right_dot_pos_slider",
                             )
                             WakanaSwitchRow(
                                 title = "Tembus sentuhan di Miring Kanan (Anti-Senggol)",
@@ -873,6 +897,19 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                                 },
                                 sliderTestTag = "island_offset_y_slider",
                             )
+                            WakanaSliderRow(
+                                label = "Posisi titik rekam (50% = tengah)",
+                                value = portDotPos,
+                                min = 0,
+                                max = 100,
+                                unit = "%",
+                                onValueChange = {
+                                    portDotPos = it
+                                    prefs.setIslandPortDotPos(it)
+                                    OverlayService.applyNow()
+                                },
+                                sliderTestTag = "island_port_dot_pos_slider",
+                            )
                         }
                     }
 
@@ -897,7 +934,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     WakanaHairline()
                     WakanaSwitchRow(
                         title = "Titik indikator rekam layar",
-                        subtitle = "Statis di kanan saat berdiri, di atas saat miring kiri, dan di bawah saat miring kanan.",
+                        subtitle = "Posisi awal di tengah agak kanan (bisa diatur sendiri tiap mode di atas).",
                         checked = islandShowRecorderDot,
                         onCheckedChange = {
                             islandShowRecorderDot = it
@@ -967,6 +1004,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             portHeightDp = 28
                             portOffsetX = 0
                             portOffsetY = 6
+                            portDotPos = 58
                             leftEnabled = true
                             leftAlign = 0
                             leftScale = 100
@@ -974,6 +1012,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             leftOffsetX = 0
                             leftOffsetY = 0
                             leftLockTouch = false
+                            leftDotPos = 40
                             rightEnabled = true
                             rightAlign = 0
                             rightScale = 100
@@ -981,6 +1020,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             rightOffsetX = 0
                             rightOffsetY = 0
                             rightLockTouch = false
+                            rightDotPos = 60
                             islandRecDotColor = 0
 
                             prefs.setIslandPortEnabled(true)
@@ -989,6 +1029,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             prefs.setIslandHeightDp(28)
                             prefs.setIslandOffsetX(0)
                             prefs.setIslandOffsetY(6)
+                            prefs.setIslandPortDotPos(58)
 
                             prefs.setIslandLeftEnabled(true)
                             prefs.setIslandLeftAlign(0)
@@ -997,6 +1038,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             prefs.setIslandLeftOffsetX(0)
                             prefs.setIslandLeftOffsetY(0)
                             prefs.setIslandLeftLockTouch(false)
+                            prefs.setIslandLeftDotPos(40)
 
                             prefs.setIslandRightEnabled(true)
                             prefs.setIslandRightAlign(0)
@@ -1005,6 +1047,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             prefs.setIslandRightOffsetX(0)
                             prefs.setIslandRightOffsetY(0)
                             prefs.setIslandRightLockTouch(false)
+                            prefs.setIslandRightDotPos(60)
 
                             prefs.setIslandRecDotColor(0)
                             OverlayService.applyNow()

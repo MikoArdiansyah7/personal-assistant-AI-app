@@ -1,6 +1,7 @@
 package com.wakanakinme.aiservise.record
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
@@ -23,6 +25,7 @@ import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
+import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -46,17 +49,18 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             return START_NOT_STICKY
         }
         if (ACTION_START != action || recorder != null || starting || !supported()) {
+            notifyStartupHandshake()
             if (recorder == null && !starting) stopSelf()
             return START_NOT_STICKY
         }
         starting = true
         stopRequested = false
         val cfg = RecorderConfig.fromPrefs(Prefs.get(this))
-        val audio = cfg.audioOn &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val micPerm = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        var allowMic = cfg.audioOn && cfg.usesMic() && micPerm
+        val projOnlyType = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
         val types = if (Build.VERSION.SDK_INT >= 29) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                (if (audio) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            projOnlyType or (if (allowMic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         } else 0
         createChannels()
         instance = this
@@ -64,38 +68,75 @@ class RecorderService : Service(), ScreenRecorder.Listener {
         startedAt = System.currentTimeMillis()
         fileCount = 0
         notifFiles = 0
+        val app = applicationContext
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-                ApiCompat.startForeground(this, NOTIF_ID, buildNotification(lastLine), types)
+                try {
+                    ApiCompat.startForeground(this, NOTIF_ID, buildNotification(lastLine), types)
+                } catch (micErr: Throwable) {
+                    if (allowMic) {
+                        Dbg.d("rec", "startForeground dengan mikrofon ditolak, coba tanpa mikrofon: $micErr")
+                        allowMic = false
+                        ApiCompat.startForeground(this, NOTIF_ID, buildNotification(lastLine), projOnlyType)
+                    } else {
+                        throw micErr
+                    }
+                }
             } else {
                 startForeground(NOTIF_ID, buildNotification(lastLine))
             }
         } catch (t: Throwable) {
             Dbg.d("rec", "startForeground gagal: $t")
             try {
-                Prefs.get(applicationContext).setRecLastReport("Layanan latar depan perekam ditolak Android: $t")
+                Prefs.get(app).setRecLastReport(buildFailureDetail(app, "Layanan latar depan perekam ditolak Android", t))
             } catch (_: Throwable) {
             }
             starting = false
-            toast(friendlyStartError(t))
+            notifyStartupHandshake()
+            toast(friendlyStartError(app, t))
             finishService()
             return START_NOT_STICKY
         }
         fire()
         val code = intent.getIntExtra("code", 0)
         val data = IntentCompat.getParcelableExtra(intent, "data", Intent::class.java)
-        val app = applicationContext
         if (data == null) {
             starting = false
+            notifyStartupHandshake()
             toast("Izin perekaman layar tidak lengkap")
             finishService()
             return START_NOT_STICKY
         }
+        val mpm = app.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val preProjection: MediaProjection? = try {
+            mpm.getMediaProjection(code, data)
+        } catch (t: Throwable) {
+            Dbg.d("rec", "getMediaProjection awal gagal: $t")
+            if (Build.VERSION.SDK_INT >= 34) {
+                starting = false
+                notifyStartupHandshake()
+                try {
+                    Prefs.get(app).setRecLastReport(buildFailureDetail(app, "Izin MediaProjection ditolak saat mulai", t))
+                } catch (_: Throwable) {
+                }
+                toast(friendlyStartError(app, t))
+                finishService()
+                return START_NOT_STICKY
+            }
+            null
+        }
+        if (Build.VERSION.SDK_INT >= 34 && preProjection == null) {
+            starting = false
+            notifyStartupHandshake()
+            toast("Izin perekaman layar tidak berlaku (hasil izin kosong)")
+            finishService()
+            return START_NOT_STICKY
+        }
+        notifyStartupHandshake()
         Thread({
             var r: ScreenRecorder? = null
             try {
-                val mpm = app.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                r = ScreenRecorder(app, cfg, mpm, code, data, this@RecorderService)
+                r = ScreenRecorder(app, cfg, mpm, code, data, this@RecorderService, preProjection, allowMic)
                 r.start()
                 recorder = r
                 starting = false
@@ -107,16 +148,20 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                 MAIN.post { refreshNotification() }
             } catch (t: Throwable) {
                 Dbg.d("rec", "gagal mulai: $t")
+                try {
+                    preProjection?.stop()
+                } catch (_: Throwable) {
+                }
                 starting = false
                 recorder = null
                 try {
                     Prefs.get(app).setRecLastReport(
                         if (r != null && r.failureReport().isNotEmpty()) r.failureReport()
-                        else "Gagal memulai perekaman: $t"
+                        else buildFailureDetail(app, "Gagal memulai perekaman", t)
                     )
                 } catch (_: Throwable) {
                 }
-                val msg = friendlyStartError(t)
+                val msg = friendlyStartError(app, t)
                 MAIN.post {
                     toast(msg)
                     finishService()
@@ -294,6 +339,25 @@ class RecorderService : Service(), ScreenRecorder.Listener {
         @Volatile
         private var instance: RecorderService? = null
 
+        @Volatile
+        private var startupCallback: Runnable? = null
+
+        @JvmStatic
+        fun setStartupCallback(r: Runnable) {
+            startupCallback = r
+        }
+
+        @JvmStatic
+        fun clearStartupCallback(r: Runnable) {
+            if (startupCallback === r) startupCallback = null
+        }
+
+        private fun notifyStartupHandshake() {
+            val cb = startupCallback
+            startupCallback = null
+            if (cb != null) MAIN.post(cb)
+        }
+
         @JvmStatic
         fun addListener(r: Runnable) {
             if (!LISTENERS.contains(r)) LISTENERS.add(r)
@@ -327,7 +391,19 @@ class RecorderService : Service(), ScreenRecorder.Listener {
                 .setAction(ACTION_START)
                 .putExtra("code", resultCode)
                 .putExtra("data", data)
-            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+            } catch (t: Throwable) {
+                Dbg.d("rec", "startForegroundService gagal: $t")
+                notifyStartupHandshake()
+                val app = c.applicationContext
+                try {
+                    Prefs.get(app).setRecLastReport(buildFailureDetail(app, "Gagal memanggil startForegroundService", t))
+                } catch (_: Throwable) {
+                }
+                val msg = friendlyStartError(app, t)
+                MAIN.post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+            }
         }
 
         @JvmStatic
@@ -355,13 +431,44 @@ class RecorderService : Service(), ScreenRecorder.Listener {
             }
         }
 
-        private fun friendlyStartError(t: Throwable): String {
-            val m = t.message ?: t.toString()
-            if (m.contains("Invalid media projection")) {
-                return "Android membatalkan izin rekam layar sebelum dipakai, walau sudah dicoba ulang. Biasanya ada perekam atau penyiar layar lain yang sedang aktif (perekam bawaan HP, mode game), atau penghemat baterai membatasi aplikasi ini. Tutup yang lain, izinkan aplikasi berjalan di latar belakang, lalu coba lagi. Detailnya ada di Laporan rekaman terakhir."
+        private fun isBgRestricted(c: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 28) return false
+            return try {
+                (c.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isBackgroundRestricted == true
+            } catch (_: Throwable) {
+                false
             }
-            if (m.contains("foreground service")) {
-                return "Android menolak layanan latar depan untuk perekam. Izinkan aplikasi berjalan di latar belakang (pengaturan baterai) lalu coba lagi."
+        }
+
+        private fun buildFailureDetail(c: Context, title: String, t: Throwable): String =
+            "$title: ${t.javaClass.simpleName}: ${t.message ?: t}\n" +
+                "abaikanBaterai=${Perms.ignoringBattery(c)}, bgRestricted=${isBgRestricted(c)}, " +
+                "API=${Build.VERSION.SDK_INT}"
+
+        private fun friendlyStartError(c: Context, t: Throwable): String {
+            val m = t.message ?: t.toString()
+            val ml = m.lowercase()
+            val battBypass = Perms.ignoringBattery(c)
+            val bgRestricted = isBgRestricted(c)
+            val fgsError = ml.contains("foreground service") ||
+                ml.contains("startforeground") ||
+                ml.contains("fgs") ||
+                ml.contains("eligib") ||
+                t.javaClass.simpleName.contains("ForegroundService")
+
+            if (ml.contains("invalid media projection")) {
+                return if (!battBypass || bgRestricted) {
+                    "Android membatalkan izin rekam layar sebelum dipakai. Pastikan optimasi baterai tidak membatasi aplikasi dan tutup perekam/mode game lain, lalu coba lagi."
+                } else {
+                    "Android membatalkan izin rekam layar (kemungkinan ada perekam bawaan/mode game lain yang sedang memakai proyeksi layar, atau sistem membatasi layar). Detailnya ada di Laporan rekaman terakhir."
+                }
+            }
+            if (fgsError) {
+                return if (!battBypass || bgRestricted) {
+                    "Android menolak layanan perekam. Matikan pembatasan baterai (Tidak dibatasi) untuk aplikasi ini lalu coba lagi."
+                } else {
+                    "Layanan perekam gagal dimulai oleh sistem (${t.javaClass.simpleName}). Coba ketuk Rekam lagi atau cek Laporan rekaman terakhir."
+                }
             }
             return "Gagal memulai perekaman: $m"
         }
