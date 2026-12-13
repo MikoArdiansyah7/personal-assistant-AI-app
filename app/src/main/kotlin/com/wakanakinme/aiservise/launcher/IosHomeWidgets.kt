@@ -29,6 +29,7 @@ import android.widget.Toast
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.Perms
+import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.RamCleaner
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
@@ -298,7 +299,23 @@ class IosWaifuWidgetProvider : AppWidgetProvider() {
         for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_NEXT_QUOTE) {
+            val prefs = Prefs.get(context)
+            prefs.setWaifuQuoteOffset(prefs.waifuQuoteOffset() + 1)
+            val awm = AppWidgetManager.getInstance(context)
+            val ids = awm?.getAppWidgetIds(ComponentName(context, IosWaifuWidgetProvider::class.java))
+            if (ids != null && ids.isNotEmpty()) {
+                val views = buildViews(context)
+                for (id in ids) awm.updateAppWidget(id, views)
+            }
+        }
+    }
+
     companion object {
+        const val ACTION_NEXT_QUOTE = "com.wakanakinme.aiservise.widget.NEXT_WAIFU_QUOTE"
+
         internal fun buildViews(ctx: Context): RemoteViews {
             val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_waifu)
             val raw = CustomImageStore.loadWidgetPhotoBitmap(ctx, maxDim = 256)
@@ -308,19 +325,23 @@ class IosWaifuWidgetProvider : AppWidgetProvider() {
             }
             val batt = readBatteryQuick(ctx)
             val ramPct = readRamPctQuick(ctx)
-            val quote = when {
-                batt.pct in 0..19 && !batt.charging -> "Energi tinggal ${batt.pct}%, jangan lupa dicas ya~"
-                batt.tempC >= 41f -> "Suhu ${String.format(Locale.US, "%.0f°C", batt.tempC)}, istirahatkan HP sebentar!"
-                ramPct >= 78 -> "RAM penuh ($ramPct%), ketuk Bersih RAM biar enteng!"
-                batt.charging -> "Sedang mengisi daya (${batt.pct}%), tetap semangat!"
-                else -> "Semua sistem ringan & aman~ Siap dipakai!"
-            }
-            rv.setTextViewText(R.id.widget_waifu_quote, quote)
             val fps = FpsRepository.get()
+            val maxHz = detectMaxDisplayHz(ctx)
+            val q = WaifuDailyQuotes.getQuote(
+                offset = Prefs.get(ctx).waifuQuoteOffset(),
+                battPct = batt.pct,
+                battCharging = batt.charging,
+                battTemp = if (batt.tempC > 0f) batt.tempC else Float.NaN,
+                ramPct = ramPct,
+                fps = if (fps.ok()) fps.fps.roundToInt() else -1,
+                maxHz = maxHz,
+            )
+            rv.setTextViewText(R.id.widget_waifu_title, "Wakana · ${q.badge}")
+            rv.setTextViewText(R.id.widget_waifu_quote, q.text)
             val fpsStr = if (fps.ok()) " · ${fps.fps.roundToInt()} FPS" else ""
             rv.setTextViewText(
                 R.id.widget_waifu_stats,
-                "BAT ${if (batt.pct >= 0) "${batt.pct}%" else "–"} · RAM ${if (ramPct >= 0) "$ramPct%" else "–"}$fpsStr",
+                "BAT ${if (batt.pct >= 0) "${batt.pct}%" else "–"} · RAM ${if (ramPct >= 0) "$ramPct%" else "–"}$fpsStr · Ketuk ganti kata",
             )
             rv.setOnClickPendingIntent(
                 R.id.widget_waifu_ram_btn,
@@ -341,7 +362,12 @@ class IosWaifuWidgetProvider : AppWidgetProvider() {
             )
             rv.setOnClickPendingIntent(
                 R.id.widget_waifu_text_box,
-                PendingIntent.getActivity(ctx, 93, openLauncher, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                PendingIntent.getBroadcast(
+                    ctx,
+                    93,
+                    Intent(ctx, IosWaifuWidgetProvider::class.java).setAction(ACTION_NEXT_QUOTE),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
             )
             return rv
         }
@@ -511,8 +537,8 @@ private object IosPhotoWidgetHelper {
             val rounded = cropRounded(raw, targetW, targetH, 40f)
             rv.setImageViewBitmap(R.id.widget_photo_image, rounded)
         }
-        val hasCustom = CustomImageStore.hasCustomWidgetPhoto(ctx)
-        rv.setTextViewText(R.id.widget_photo_badge, if (hasCustom) "Foto iOS · Ketuk ganti" else "Ketuk pilih foto")
+        val quote = WaifuDailyQuotes.getQuote(offset = Prefs.get(ctx).waifuQuoteOffset())
+        rv.setTextViewText(R.id.widget_photo_badge, "♡ ${quote.text}")
 
         val pickIntent = Intent(ctx, IosLauncherActivity::class.java).apply {
             putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)

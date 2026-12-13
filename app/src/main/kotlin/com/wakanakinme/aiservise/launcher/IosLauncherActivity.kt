@@ -404,7 +404,7 @@ private fun IosLauncherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 10.dp),
         ) {
             // Optional themed top system icon bar (iPhone 18 / Android 17-18 / Waifu / Minimal)
             Box(modifier = Modifier.padding(top = 6.dp)) {
@@ -527,8 +527,8 @@ private fun IosLauncherScreen(
                         if (page == 0 && hasAnyWidget) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(4),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 contentPadding = PaddingValues(bottom = 8.dp),
                                 modifier = Modifier.fillMaxSize(),
                             ) {

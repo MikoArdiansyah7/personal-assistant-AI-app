@@ -227,9 +227,9 @@ fun IosGlassWidgetCard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val corner = when (themeMode) {
-        1 -> 28.dp
-        2 -> 26.dp
-        else -> 24.dp
+        1 -> 22.dp
+        2 -> 21.dp
+        else -> 19.dp
     }
     val shape = RoundedCornerShape(corner)
     val fillColors = when (themeMode) {
@@ -254,7 +254,7 @@ fun IosGlassWidgetCard(
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
             )
-            .padding(14.dp),
+            .padding(10.dp),
         content = content,
     )
 }
@@ -482,6 +482,7 @@ fun IosLauncherWidgetsSection(
     var recRunning by remember { mutableStateOf(RecorderService.running) }
     var torchOn by remember { mutableStateOf(ProFeaturesEngine.torchOn) }
     var mediaSnap by remember { mutableStateOf(WakanaNotificationService.Bridge.media) }
+    var quoteOffset by remember { mutableIntStateOf(prefs.waifuQuoteOffset()) }
 
     val refreshRamNow: () -> Unit = remember(context) {
         {
@@ -653,15 +654,33 @@ fun IosLauncherWidgetsSection(
         }
     }
 
+    val dailyQuote = WaifuDailyQuotes.getQuote(
+        offset = quoteOffset,
+        battPct = battPct,
+        battCharging = battCharging,
+        battTemp = battTemp,
+        battWatts = battWatts,
+        ramPct = ramPct,
+        fps = if (fpsState.ok()) fpsState.fps.roundToInt() else -1,
+        maxHz = maxDisplayHz,
+    )
+    val cycleQuote: () -> Unit = {
+        val next = quoteOffset + 1
+        quoteOffset = next
+        prefs.setWaifuQuoteOffset(next)
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (showPhoto) {
             PhotoGlassWidget(
                 aspectMode = photoAspect,
                 photoVersion = photoVersion,
                 battPct = battPct,
+                dailyQuote = dailyQuote,
+                onCycleQuote = cycleQuote,
                 onClick = onPickWidgetPhoto,
             )
         }
@@ -670,13 +689,11 @@ fun IosLauncherWidgetsSection(
             WaifuCompanionGlassWidget(
                 photoVersion = photoVersion,
                 battPct = battPct,
-                battTemp = battTemp,
-                battWatts = battWatts,
-                battCharging = battCharging,
                 ramPct = ramPct,
-                fpsState = fpsState,
+                dailyQuote = dailyQuote,
                 cleaningRam = cleaningRam,
                 onCleanRam = runCleanRam,
+                onCycleQuote = cycleQuote,
                 onPickPhoto = onPickWidgetPhoto,
                 onOpenWakana = onOpenWakana,
             )
@@ -706,7 +723,7 @@ fun IosLauncherWidgetsSection(
         if (showClock || showTelemetry) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (showClock) {
                     ClockGlassWidget(
@@ -714,7 +731,7 @@ fun IosLauncherWidgetsSection(
                         themeMode = themeMode,
                         modifier = Modifier
                             .weight(1f)
-                            .height(126.dp)
+                            .height(96.dp)
                             .testTag("launcher_widget_clock"),
                         onClick = {
                             try {
@@ -738,7 +755,7 @@ fun IosLauncherWidgetsSection(
                         themeMode = themeMode,
                         modifier = Modifier
                             .weight(1f)
-                            .height(126.dp)
+                            .height(96.dp)
                             .testTag("launcher_widget_telemetry"),
                         onClick = onOpenWakana,
                     )
@@ -864,164 +881,159 @@ private fun Specs4x4GlassWidget(
         else -> Color(0xFFFF9F4A)
     }
 
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+    IosGlassWidgetCard(
+        themeMode = themeMode,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("launcher_widget_specs_4x4"),
+        onClick = onOpenWakana,
     ) {
-        IosGlassWidgetCard(
-            themeMode = themeMode,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .testTag("launcher_widget_specs_4x4"),
-            onClick = onOpenWakana,
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = WakanaPalette.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "Android ${Build.VERSION.RELEASE} · $cpuCores Core · $abi",
-                            fontSize = 10.5.sp,
-                            color = WakanaPalette.Mist,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = 0.22f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-                    ) {
-                        Text(
-                            text = "$maxDisplayHz Hz",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accent,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    LiquidRingGauge(
-                        title = "Baterai",
-                        valueText = if (battPct >= 0) "$battPct%" else "–",
-                        subText = if (battCharging) "Cas" else "Daya",
-                        progress = if (battPct >= 0) battPct / 100f else 0f,
-                        ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
-                        onClick = onOpenWakana,
-                        modifier = Modifier.weight(1f),
-                        ringSize = 52.dp,
-                    )
-                    LiquidRingGauge(
-                        title = "RAM",
-                        valueText = "$ramPct%",
-                        subText = ramSub,
-                        progress = ramPct / 100f,
-                        ringColor = Color(0xFF64B5FF),
-                        onClick = onCleanRam,
-                        modifier = Modifier.weight(1f),
-                        ringSize = 52.dp,
-                    )
-                    LiquidRingGauge(
-                        title = "CPU",
-                        valueText = if (cpuPct >= 0) "$cpuPct%" else "–",
-                        subText = if (cpuPct >= 0) "$cpuCores Core" else "Shizuku",
-                        progress = if (cpuPct >= 0) cpuPct / 100f else 0f,
-                        ringColor = Color(0xFFC59BFF),
-                        onClick = onOpenWakana,
-                        modifier = Modifier.weight(1f),
-                        ringSize = 52.dp,
-                    )
-                    LiquidRingGauge(
-                        title = "GPU",
-                        valueText = if (gpuPct >= 0) "$gpuPct%" else "–",
-                        subText = gpuSub,
-                        progress = if (gpuPct >= 0) gpuPct / 100f else 0f,
-                        ringColor = Color(0xFFFF6B8B),
-                        onClick = onOpenWakana,
-                        modifier = Modifier.weight(1f),
-                        ringSize = 52.dp,
-                    )
-                }
-
-                val wattStr = if (abs(battWatts) > 0.2) String.format(Locale.US, "%+.1fW", battWatts) else "Siaga"
-                val tempStr = if (!battTemp.isNaN()) String.format(Locale.US, "%.1f°C", battTemp) else "–°C"
-                val voltStr = if (battVoltMv > 0) String.format(Locale.US, "%.2fV", battVoltMv / 1000f) else "–V"
-                val fpsStr = if (fpsState.ok()) "${fpsState.fps.roundToInt()} FPS" else "FPS –"
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x1EFFFFFF))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Daya: $wattStr · Suhu: $tempStr · $voltStr · $fpsStr",
-                        fontSize = 11.sp,
+                        text = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                        style = MaterialTheme.typography.labelLarge,
                         color = WakanaPalette.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Ping ${NetMath.formatPing(pingMs)} · ↓ ${NetMath.formatRate(downBps, bitsUnit)} · ↑ ${NetMath.formatRate(upBps, bitsUnit)}",
-                        fontSize = 11.sp,
-                        color = WakanaPalette.Silver,
+                        text = "Android ${Build.VERSION.RELEASE} · $cpuCores Core · $abi",
+                        fontSize = 10.sp,
+                        color = WakanaPalette.Mist,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
                 ) {
-                    Surface(
-                        onClick = onCleanRam,
-                        shape = CircleShape,
-                        color = Color(0x2E5CE09A),
-                        border = BorderStroke(1.dp, Color(0x705CE09A)),
-                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag("launcher_specs44_ram_btn"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF5CE09A),
-                            )
-                        }
+                    Text(
+                        text = "$maxDisplayHz Hz",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                LiquidRingGauge(
+                    title = "Baterai",
+                    valueText = if (battPct >= 0) "$battPct%" else "–",
+                    subText = if (battCharging) "Cas" else "Daya",
+                    progress = if (battPct >= 0) battPct / 100f else 0f,
+                    ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
+                    onClick = onOpenWakana,
+                    modifier = Modifier.weight(1f),
+                    ringSize = 42.dp,
+                )
+                LiquidRingGauge(
+                    title = "RAM",
+                    valueText = "$ramPct%",
+                    subText = ramSub,
+                    progress = ramPct / 100f,
+                    ringColor = Color(0xFF64B5FF),
+                    onClick = onCleanRam,
+                    modifier = Modifier.weight(1f),
+                    ringSize = 42.dp,
+                )
+                LiquidRingGauge(
+                    title = "CPU",
+                    valueText = if (cpuPct >= 0) "$cpuPct%" else "–",
+                    subText = if (cpuPct >= 0) "$cpuCores Core" else "Shizuku",
+                    progress = if (cpuPct >= 0) cpuPct / 100f else 0f,
+                    ringColor = Color(0xFFC59BFF),
+                    onClick = onOpenWakana,
+                    modifier = Modifier.weight(1f),
+                    ringSize = 42.dp,
+                )
+                LiquidRingGauge(
+                    title = "GPU",
+                    valueText = if (gpuPct >= 0) "$gpuPct%" else "–",
+                    subText = gpuSub,
+                    progress = if (gpuPct >= 0) gpuPct / 100f else 0f,
+                    ringColor = Color(0xFFFF6B8B),
+                    onClick = onOpenWakana,
+                    modifier = Modifier.weight(1f),
+                    ringSize = 42.dp,
+                )
+            }
+
+            val wattStr = if (abs(battWatts) > 0.2) String.format(Locale.US, "%+.1fW", battWatts) else "Siaga"
+            val tempStr = if (!battTemp.isNaN()) String.format(Locale.US, "%.1f°C", battTemp) else "–°C"
+            val voltStr = if (battVoltMv > 0) String.format(Locale.US, "%.2fV", battVoltMv / 1000f) else "–V"
+            val fpsStr = if (fpsState.ok()) "${fpsState.fps.roundToInt()} FPS" else "FPS –"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x1EFFFFFF))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Daya: $wattStr · Suhu: $tempStr · $voltStr · $fpsStr",
+                    fontSize = 10.5.sp,
+                    color = WakanaPalette.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Ping ${NetMath.formatPing(pingMs)} · ↓ ${NetMath.formatRate(downBps, bitsUnit)} · ↑ ${NetMath.formatRate(upBps, bitsUnit)}",
+                    fontSize = 10.5.sp,
+                    color = WakanaPalette.Silver,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    onClick = onCleanRam,
+                    shape = CircleShape,
+                    color = Color(0x2E5CE09A),
+                    border = BorderStroke(1.dp, Color(0x705CE09A)),
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("launcher_specs44_ram_btn"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF5CE09A),
+                        )
                     }
-                    Surface(
-                        onClick = onOpenWakana,
-                        shape = CircleShape,
-                        color = Color(0x28FFFFFF),
-                        border = BorderStroke(1.dp, Color(0x55FFFFFF)),
-                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "Detail Wakana",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = WakanaPalette.White,
-                            )
-                        }
+                }
+                Surface(
+                    onClick = onOpenWakana,
+                    shape = CircleShape,
+                    color = Color(0x28FFFFFF),
+                    border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                    modifier = Modifier.weight(1f).heightIn(min = 38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Detail Wakana",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WakanaPalette.White,
+                        )
                     }
                 }
             }
@@ -1034,6 +1046,8 @@ private fun PhotoGlassWidget(
     aspectMode: Int,
     photoVersion: Int,
     battPct: Int,
+    dailyQuote: WaifuDailyQuotes.WaifuQuote,
+    onCycleQuote: () -> Unit,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1045,72 +1059,98 @@ private fun PhotoGlassWidget(
         }
     }
 
-    val ratio = when (aspectMode) {
-        1 -> 6f / 4f // 6x4 lebar
-        2 -> 4f / 6f // 4x6 tinggi
-        else -> 1f   // 4x4 kotak
+    val boxHeight = when (aspectMode) {
+        1 -> 136.dp // 6x4 lebar ramping
+        2 -> 196.dp // 4x6 tinggi padat
+        else -> 164.dp // 4x4 penuh layar tanpa kegedean
     }
     val sizeLabel = IosLauncherManager.PHOTO_ASPECT_LABELS.getOrElse(aspectMode) { "4×4" }
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(boxHeight)
+            .clip(shape)
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0x88FFFFFF), Color(0x22FFFFFF)),
+                ),
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .testTag("launcher_widget_photo"),
     ) {
-        Box(
+        if (customBmp != null) {
+            Image(
+                bitmap = customBmp!!.asImageBitmap(),
+                contentDescription = "Widget Foto $sizeLabel",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Image(
+                painter = painterResource(R.drawable.app_bg_custom),
+                contentDescription = "Widget Foto Waifu Wakana $sizeLabel",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        Row(
             modifier = Modifier
-                .then(if (aspectMode == 2) Modifier.widthIn(max = 250.dp) else Modifier)
-                .fillMaxWidth()
-                .aspectRatio(ratio)
-                .clip(shape)
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0x88FFFFFF), Color(0x22FFFFFF)),
-                    ),
-                    shape = shape,
-                )
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .clip(CircleShape)
+                .background(Color(0xA60B0F17))
+                .border(1.dp, Color(0x55FFFFFF), CircleShape)
                 .clickable(onClick = onClick)
-                .testTag("launcher_widget_photo"),
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (customBmp != null) {
-                Image(
-                    bitmap = customBmp!!.asImageBitmap(),
-                    contentDescription = "Widget Foto $sizeLabel",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+            Icon(
+                imageVector = Icons.Rounded.PhotoLibrary,
+                contentDescription = null,
+                tint = WakanaPalette.White,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "Foto $sizeLabel${if (battPct >= 0) " · $battPct%" else ""}",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = WakanaPalette.White,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x00090B12), Color(0xCC090B12)),
+                    ),
                 )
-            } else {
-                Image(
-                    painter = painterResource(R.drawable.app_bg_custom),
-                    contentDescription = "Widget Foto $sizeLabel",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xA60B0F17))
-                    .border(1.dp, Color(0x55FFFFFF), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoLibrary,
-                    contentDescription = null,
-                    tint = WakanaPalette.White,
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Foto $sizeLabel${if (battPct >= 0) " · $battPct%" else ""} · Ketuk ganti",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = WakanaPalette.White,
-                )
-            }
+                .clickable(onClick = onCycleQuote)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = "${dailyQuote.badge} · Ketuk kata",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFFFB8EB),
+                maxLines = 1,
+            )
+            Text(
+                text = dailyQuote.text,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = WakanaPalette.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1119,13 +1159,11 @@ private fun PhotoGlassWidget(
 private fun WaifuCompanionGlassWidget(
     photoVersion: Int,
     battPct: Int,
-    battTemp: Float,
-    battWatts: Double,
-    battCharging: Boolean,
     ramPct: Int,
-    fpsState: FpsState,
+    dailyQuote: WaifuDailyQuotes.WaifuQuote,
     cleaningRam: Boolean,
     onCleanRam: () -> Unit,
+    onCycleQuote: () -> Unit,
     onPickPhoto: () -> Unit,
     onOpenWakana: () -> Unit,
 ) {
@@ -1138,35 +1176,26 @@ private fun WaifuCompanionGlassWidget(
         }
     }
 
-    val quote = when {
-        battPct in 0..19 && !battCharging -> "Energi tinggal $battPct%, ayo cas HP dulu~"
-        !battTemp.isNaN() && battTemp >= 41f -> String.format(Locale.US, "Suhu %.1f°C lumayan hangat, istirahat sebentar ya!", battTemp)
-        ramPct >= 78 -> "RAM terpakai $ramPct%, ketuk Bersih RAM biar lancar!"
-        battCharging -> String.format(Locale.US, "Lagi isi daya %+.1f W ($battPct%%), semangat~", battWatts)
-        fpsState.ok() -> "${fpsState.fps.roundToInt()} FPS stabil! Sistem ringan & aman."
-        else -> "Semua sistem ringan & aman~ Siap menemani!"
-    }
-
     IosGlassWidgetCard(
         themeMode = 2,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("launcher_widget_waifu"),
-        onClick = onOpenWakana,
+        onClick = onCycleQuote,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(66.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .size(62.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .border(
                         width = 1.5.dp,
                         brush = Brush.linearGradient(listOf(Color(0xFFFF9CE3), Color(0xFF7FD0FF))),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(18.dp),
                     )
                     .clickable(onClick = onPickPhoto),
             ) {
@@ -1186,34 +1215,47 @@ private fun WaifuCompanionGlassWidget(
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Favorite,
-                        contentDescription = null,
-                        tint = Color(0xFFFF9CE3),
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Wakana Companion",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFFFFB8EB),
-                        maxLines = 1,
-                    )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onCycleQuote),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = Color(0xFFFF9CE3),
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Wakana · ${dailyQuote.badge}",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFFFB8EB),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = quote,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = dailyQuote.text,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     color = WakanaPalette.White,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "BAT ${if (battPct >= 0) "$battPct%" else "–"} · RAM $ramPct% · Ketuk foto ganti",
-                    fontSize = 10.sp,
+                    text = "BAT ${if (battPct >= 0) "$battPct%" else "–"} · RAM $ramPct% · Ketuk foto ganti / ketuk kata ganti",
+                    fontSize = 9.5.sp,
                     color = WakanaPalette.Mist,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1224,10 +1266,12 @@ private fun WaifuCompanionGlassWidget(
                 shape = CircleShape,
                 color = Color(0x36FF9CE3),
                 border = BorderStroke(1.dp, Color(0x70FF9CE3)),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("launcher_waifu_ram_btn"),
+                modifier = Modifier.heightIn(min = 44.dp).testTag("launcher_waifu_ram_btn"),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .clickable(onClick = onCleanRam)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -1235,11 +1279,11 @@ private fun WaifuCompanionGlassWidget(
                         imageVector = Icons.Rounded.CleaningServices,
                         contentDescription = "Bersihkan RAM",
                         tint = Color(0xFFFFB8EB),
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                     Text(
                         text = if (cleaningRam) "…" else "RAM",
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         color = WakanaPalette.White,
                     )
                 }
@@ -1268,7 +1312,7 @@ private fun Android18GlanceGlassWidget(
     val dateFmt = remember(locale) { SimpleDateFormat("EEEE, d MMMM", locale) }
     val dateStr = dateFmt.format(Date(nowMs)).replaceFirstChar { it.uppercase() }
     val tempStr = if (!battTemp.isNaN()) String.format(Locale.US, "%.1f°C", battTemp) else "–"
-    val fpsStr = if (fpsState.ok()) "${fpsState.fps.roundToInt()} FPS" else "Mode Hemat"
+    val fpsStr = if (fpsState.ok()) "${fpsState.fps.roundToInt()} FPS" else "Hemat"
 
     IosGlassWidgetCard(
         themeMode = 1,
@@ -1277,7 +1321,7 @@ private fun Android18GlanceGlassWidget(
             .testTag("launcher_widget_android18"),
         onClick = onOpenWakana,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1403,19 +1447,19 @@ private fun ClockGlassWidget(
         ) {
             Text(
                 text = dayFmt.format(dateObj).replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 color = dayColor,
             )
             Text(
                 text = timeFmt.format(dateObj),
-                fontSize = 36.sp,
+                fontSize = 29.sp,
                 fontWeight = FontWeight.Light,
                 letterSpacing = (-1).sp,
                 color = WakanaPalette.White,
             )
             Text(
                 text = dateFmt.format(dateObj),
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
                 color = WakanaPalette.Silver,
             )
         }
@@ -1507,7 +1551,7 @@ private fun RingsSystemGlassWidget(
         themeMode = themeMode,
         modifier = Modifier.fillMaxWidth().testTag("launcher_widget_rings"),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1530,19 +1574,19 @@ private fun RingsSystemGlassWidget(
                     modifier = Modifier.testTag("launcher_ring_clean_ram_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CleaningServices,
                             contentDescription = "Bersihkan RAM",
                             tint = Color(0xFF5CE09A),
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = 11.sp,
                             color = WakanaPalette.White,
                         )
                     }
@@ -1561,6 +1605,7 @@ private fun RingsSystemGlassWidget(
                     ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
+                    ringSize = 44.dp,
                 )
                 LiquidRingGauge(
                     title = "RAM",
@@ -1570,6 +1615,7 @@ private fun RingsSystemGlassWidget(
                     ringColor = Color(0xFF64B5FF),
                     onClick = onCleanRam,
                     modifier = Modifier.weight(1f),
+                    ringSize = 44.dp,
                 )
                 LiquidRingGauge(
                     title = "CPU",
@@ -1579,6 +1625,7 @@ private fun RingsSystemGlassWidget(
                     ringColor = Color(0xFFC59BFF),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
+                    ringSize = 44.dp,
                 )
                 LiquidRingGauge(
                     title = "GPU",
@@ -1588,6 +1635,7 @@ private fun RingsSystemGlassWidget(
                     ringColor = Color(0xFFFF6B8B),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
+                    ringSize = 44.dp,
                 )
             }
         }
@@ -1824,8 +1872,8 @@ private fun CpuGpuCoresGlassWidget(
             } else {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     maxItemsInEachRow = 4,
                 ) {
                     snapshot.cores.forEach { core ->
@@ -1868,18 +1916,18 @@ private fun CoreRingChip(
     )
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(Color(0x22FFFFFF))
-            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp))
+            .padding(horizontal = 5.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(22.dp),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = 2.6.dp.toPx()
+                val strokeW = 2.4.dp.toPx()
                 val inset = strokeW / 2f + 1.dp.toPx()
                 val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                 val tl = Offset(inset, inset)
@@ -1906,23 +1954,23 @@ private fun CoreRingChip(
             }
             Text(
                 text = if (loadPct >= 0) "$loadPct" else "–",
-                fontSize = 8.5.sp,
+                fontSize = 8.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WakanaPalette.White,
             )
         }
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Column {
             Text(
                 text = label,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = WakanaPalette.White,
                 maxLines = 1,
             )
             Text(
                 text = if (freqMhz > 0) "${freqMhz}M" else if (loadPct >= 0) "$loadPct%" else "–",
-                fontSize = 9.sp,
+                fontSize = 8.5.sp,
                 color = WakanaPalette.Mist,
                 maxLines = 1,
             )
@@ -1946,7 +1994,7 @@ private fun QuickControlsGlassWidget(
     IosGlassWidgetCard(themeMode = themeMode, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             WidgetControlTile(
                 icon = Icons.Rounded.Security,
@@ -2009,18 +2057,18 @@ private fun WidgetControlTile(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (active) activeColor.copy(alpha = 0.24f) else Color(0x1EFFFFFF),
         border = BorderStroke(
             width = 1.dp,
             color = if (active) activeColor.copy(alpha = 0.7f) else Color(0x28FFFFFF),
         ),
         modifier = modifier
-            .heightIn(min = 58.dp)
+            .heightIn(min = 48.dp)
             .testTag(testTag),
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 3.dp),
+            modifier = Modifier.padding(vertical = 6.dp, horizontal = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -2028,12 +2076,12 @@ private fun WidgetControlTile(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (active) activeColor else WakanaPalette.White,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = 10.sp,
                 color = if (active) activeColor else WakanaPalette.Silver,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

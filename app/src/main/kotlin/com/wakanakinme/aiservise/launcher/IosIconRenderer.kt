@@ -76,9 +76,17 @@ object IosIconRenderer {
                 c.withSave {
                     c.clipPath(squircle)
                     if (Build.VERSION.SDK_INT >= 26 && drawable is AdaptiveIconDrawable) {
-                        val bleed = (s * 0.22f).roundToInt()
-                        drawable.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
-                        drawable.draw(c)
+                        val bg = drawable.background
+                        val fg = drawable.foreground
+                        if (bg != null && fg != null) {
+                            bg.setBounds(0, 0, sizePx, sizePx)
+                            bg.draw(c)
+                            fg.setBounds(0, 0, sizePx, sizePx)
+                            fg.draw(c)
+                        } else {
+                            drawable.setBounds(0, 0, sizePx, sizePx)
+                            drawable.draw(c)
+                        }
                     } else {
                         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             shader = LinearGradient(
@@ -89,7 +97,7 @@ object IosIconRenderer {
                             )
                         }
                         c.drawRect(rect, bgPaint)
-                        val pad = (s * 0.14f).roundToInt()
+                        val pad = (s * 0.10f).roundToInt()
                         drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
                         drawable.draw(c)
                     }
@@ -180,16 +188,15 @@ object IosIconRenderer {
             val ad = drawable as AdaptiveIconDrawable
             val fg = ad.foreground
             if (fg != null) {
-                val bleed = (sizePx * 0.18f).roundToInt()
-                fg.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                // Draw at exact bounds (no negative bleed) so adaptive icons retain natural unzoomed proportions
+                fg.setBounds(0, 0, sizePx, sizePx)
                 fg.draw(fgCanvas)
             } else {
-                val bleed = (sizePx * 0.18f).roundToInt()
-                drawable.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                drawable.setBounds(0, 0, sizePx, sizePx)
                 drawable.draw(fgCanvas)
             }
         } else {
-            val pad = (sizePx * 0.15f).roundToInt()
+            val pad = (sizePx * 0.14f).roundToInt()
             drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
             drawable.draw(fgCanvas)
         }

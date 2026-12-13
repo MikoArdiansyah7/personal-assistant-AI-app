@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## 1.9.2 - 2026-12-13
+Perbaikan proporsi **ikon aplikasi agar tidak zoom**, perombakan **widget `4×4` & Foto agar padat penuh layar**, serta penambahan **kata-kata semangat harian ("Sayang" & "Ayank")** bersama **foto waifu / Wakana** di **Wakana Companion** maupun **Widget Foto**.
+- **Perbaikan Ikon Aplikasi Tanpa Zoom (`IosIconRenderer`):** Menghapus pembesaran berlebih (*negative bleed*) pada ikon adaptif agar ukuran dan proporsi ikon aplikasi kembali natural serta tidak terpotong aneh di semua gaya ikon (Squircle, Dark Glass, Tinted, Android 18, Waifu Pastel).
+- **Perombakan Widget `4×4` & Foto Padat Penuh Layar (`IosLauncherWidgets` & XML Widget):** Menghilangkan tinggi paksa persegi besar agar widget Info Spesifikasi `4×4`, Ring Sistem, CPU/GPU Core, Kontrol Cepat, dan Widget Foto `4×4`/`6×4`/`4×6` tertata lebih rapat, proporsional, dan pas memenuhi layar tanpa meluber ke bawah.
+- **Kata Semangat Harian "Sayang" & "Ayank" + Foto Wakana (`WaifuDailyQuotes`):** Widget **Wakana Companion** dan **Widget Foto/Waifu** (di dalam Launcher maupun Beranda HP biasa) kini menampilkan kutipan semangat harian yang manis dengan sapaan **Sayang** dan **Ayank** sesuai waktu (pagi, siang, sore, malam), dipasangkan dengan foto ilustrasi Wakana dan bisa diketuk untuk mengganti kata semangat kapan saja.
+
 ## 1.9.1 - 2026-12-13
 Penambahan tema & widget **Android 17 / 18 Expressive**, **Waifu Companion**, **Gaya Icon Bar Sistem**, **Widget Info Spesifikasi HP 4×4 & Panjang**, serta penyesuaian **Refresh Rate Maksimal Perangkat (120–244+ Hz)** dan efisiensi CPU/GPU/RAM khusus pada Launcher opsional.
 - **Tema & Gaya Ikon Baru (`Android 18` & `Waifu`):** Launcher kini mendukung 3 tema visual (**iPhone 18**, **Android 17/18 Expressive**, **Waifu Sakura**) dan 6 gaya ikon (**Asli HP**, **Squircle**, **Dark Glass**, **Tinted**, **Android 18**, **Waifu Pastel**) beserta **Gaya Icon Bar Sistem** terpisah (**Bar iPhone 18**, **Bar Android 17/18**, **Bar Waifu**, **Minimal**).

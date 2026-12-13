@@ -41,10 +41,10 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:ellipsize="end"
-            android:maxLines="2"
-            android:text="Semua sistem aman &amp; ringan!"
+            android:maxLines="3"
+            android:text="Semangat terus ya Ayank! Semua bakal lancar buat Sayang~ ♡"
             android:textColor="#FFFFFFFF"
-            android:textSize="12sp" />
+            android:textSize="11.5sp" />
 
         <TextView
             android:id="@+id/widget_waifu_stats"

@@ -405,6 +405,9 @@ class Prefs private constructor(context: Context) {
     fun launcherPhotoAspect(): Int = integer("launcher_photo_aspect", 0).coerceIn(0, 2)
     fun setLauncherPhotoAspect(v: Int) = setInt("launcher_photo_aspect", v.coerceIn(0, 2))
 
+    fun waifuQuoteOffset(): Int = integer("launcher_waifu_quote_offset", 0)
+    fun setWaifuQuoteOffset(v: Int) = setInt("launcher_waifu_quote_offset", v)
+
     fun launcherDockPackages(): List<String> =
         str("launcher_dock_pkgs", "")
             .split(",")
