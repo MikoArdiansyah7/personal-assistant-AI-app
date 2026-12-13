@@ -200,5 +200,41 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_ios_controls_info" />
         </receiver>
+
+        <receiver
+            android:name=".launcher.IosPhoto4x4WidgetProvider"
+            android:exported="true"
+            android:label="Wakana Foto 4×4 (iOS)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_photo_4x4_info" />
+        </receiver>
+
+        <receiver
+            android:name=".launcher.IosPhoto6x4WidgetProvider"
+            android:exported="true"
+            android:label="Wakana Foto 6×4 (iOS)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_photo_6x4_info" />
+        </receiver>
+
+        <receiver
+            android:name=".launcher.IosPhoto4x6WidgetProvider"
+            android:exported="true"
+            android:label="Wakana Foto 4×6 (iOS)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_photo_4x6_info" />
+        </receiver>
     </application>
 </manifest>

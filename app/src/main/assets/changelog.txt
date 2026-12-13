@@ -1,5 +1,13 @@
 # Riwayat perubahan
 
+## 1.9.0 - 2026-12-13
+Penambahan **Widget Foto 4×4 / 6×4 / 4×6**, **Ring Sistem Liquid Glass**, **Monitor Jaringan Ping / Unduh / Unggah**, **CPU & GPU Tiap Core (Shizuku/ADB/Root)**, **Pembersih RAM 1-Ketuk**, dan **Ganti Wallpaper Galeri** pada Launcher iOS & Beranda HP.
+- **Widget Foto Liquid Glass (`4×4`, `6×4`, `4×6`):** Bisa dipasang langsung di dalam Launcher iOS maupun ke layar Beranda HP biasa via 3 widget Android asli (`IosPhoto4x4WidgetProvider`, `IosPhoto6x4WidgetProvider`, `IosPhoto4x6WidgetProvider`), dengan pemilih foto sistem tanpa izin penyimpanan tambahan.
+- **Ring Sistem & Telemetri Baterai Lengkap:** Menampilkan ring persentase Liquid Glass untuk **Baterai**, **RAM**, **CPU**, dan **GPU** beserta informasi daya **Watt**, suhu **°C**, voltase **V**, status pengisian, serta **FPS**.
+- **Monitor Jaringan & Pembersih RAM di Launcher/Widget:** Menampilkan **Ping TCP**, kecepatan **Unduh ↓**, dan **Unggah ↑** secara langsung, ditambah tombol pembersih RAM (`RamCleaner`) satu ketukan di Launcher maupun Widget Kontrol Cepat.
+- **CPU & GPU Tiap Core (`SystemTelemetryReader`):** Menampilkan beban (%) serta clock (MHz) per core CPU (`C0..CN`) dan GPU secara live saat Shizuku, ADB, atau Root aktif (dan menampilkan petunjuk aktivasi saat belum aktif tanpa angka palsu).
+- **Ganti Wallpaper dari Galeri (`CustomImageStore`):** Pilih foto pribadi Anda lewat Android Photo Picker untuk dijadikan wallpaper Launcher iOS secara lokal.
+
 ## 1.8.9 - 2026-12-13
 Penambahan **Launcher, Widget Liquid Glass, dan Gaya Ikon Aplikasi ala iPhone 17 / 18 Pro Max** yang 100% opsional di tab **Fitur**.
 - **Launcher Beranda iOS Opsional (`IosLauncherActivity` + `IosLauncherHomeAlias`):** Secara bawaan **Mati** sehingga tombol Home tetap membuka launcher asli HP Anda. Bisa dicoba lewat tombol pratinjau kapan saja, atau diaktifkan sebagai launcher Beranda lengkap dengan halaman geser, Spotlight Search, Perpustakaan Aplikasi berkategori, dan Dock mengambang Liquid Glass.

@@ -12,6 +12,9 @@ import android.hardware.SensorManager
 import android.os.BatteryManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,6 +51,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +71,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.launcher.CustomImageStore
 import com.wakanakinme.aiservise.launcher.IosIconRenderer
 import com.wakanakinme.aiservise.launcher.IosLauncherManager
+import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
 import com.wakanakinme.aiservise.launcher.LauncherAppEntry
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
@@ -82,6 +88,7 @@ import com.wakanakinme.aiservise.ui.components.WakanaSwitchRow
 import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
@@ -128,12 +135,52 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val prefs = remember { Prefs.get(context) }
+    val scope = rememberCoroutineScope()
 
     var homeEnabled by remember { mutableStateOf(prefs.iosLauncherHomeEnabled()) }
     var isDefaultHome by remember { mutableStateOf(IosLauncherManager.isDefaultHomeLauncher(context)) }
     var iconStyle by remember { mutableIntStateOf(prefs.launcherIconStyle()) }
     var tintIdx by remember { mutableIntStateOf(prefs.launcherTintIndex()) }
+    var photoAspect by remember { mutableIntStateOf(prefs.launcherPhotoAspect()) }
     var showShortcutPicker by remember { mutableStateOf(false) }
+    var showLauncherGuide by remember { mutableStateOf(false) }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    CustomImageStore.saveWallpaperFromUri(context, uri)
+                }
+                if (ok) {
+                    prefs.setLauncherWallpaper(6)
+                    onToast("Wallpaper Launcher kustom diterapkan")
+                } else {
+                    onToast("Gagal memuat gambar wallpaper")
+                }
+            }
+        }
+    }
+
+    val photoWidgetPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    CustomImageStore.saveWidgetPhotoFromUri(context, uri)
+                }
+                if (ok) {
+                    prefs.setLauncherWidgetPhoto(true)
+                    withContext(Dispatchers.IO) { IosWidgetUpdater.refreshAll(context) }
+                    onToast("Foto widget diperbarui untuk Launcher & Beranda HP")
+                } else {
+                    onToast("Gagal memuat foto widget")
+                }
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
@@ -142,6 +189,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
                 isDefaultHome = IosLauncherManager.isDefaultHomeLauncher(context)
                 iconStyle = prefs.launcherIconStyle()
                 tintIdx = prefs.launcherTintIndex()
+                photoAspect = prefs.launcherPhotoAspect()
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -152,7 +200,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
         WakanaSectionTitle("Launcher, Widget & Ikon iPhone 17/18 Pro Max (Opsional)")
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Semua bersifat opsional: Anda bisa mengaktifkan Launcher penuh, atau tetap di launcher HP biasa dan cukup memasang Widget atau Ikon gaya iPhone.",
+            text = "Semua bersifat opsional: Anda bisa mengaktifkan Launcher penuh dengan ring telemetri, CPU/GPU per core, ping, pembersih RAM, & widget foto — atau cukup memasang Widget/Ikon ke beranda HP biasa.",
             style = MaterialTheme.typography.bodySmall,
             color = WakanaPalette.Mist,
         )
@@ -185,6 +233,17 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
             primary = true,
             onClick = { IosLauncherManager.openPreviewLauncher(context) },
             modifier = Modifier.testTag("pro_ios_launcher_preview_button"),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Ganti Wallpaper Launcher dari Galeri",
+            primary = false,
+            onClick = {
+                wallpaperPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            modifier = Modifier.testTag("pro_ios_pick_wallpaper_button"),
         )
         if (homeEnabled && !isDefaultHome) {
             Spacer(modifier = Modifier.height(8.dp))
@@ -270,7 +329,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         WakanaButton(
-            text = "Pasang Widget Kontrol Cepat (iOS)",
+            text = "Pasang Widget Kontrol Cepat & RAM (iOS)",
             primary = false,
             onClick = {
                 val ok = IosLauncherManager.requestPinControlWidget(context)
@@ -284,12 +343,121 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
             },
             modifier = Modifier.testTag("pro_ios_pin_ctrl_widget_button"),
         )
+        WakanaHairline()
+        Text(
+            text = "Widget Foto Liquid Glass (4×4 · 6×4 · 4×6)",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Pilih Foto Widget dari Galeri",
+            primary = false,
+            onClick = {
+                photoWidgetPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            modifier = Modifier.testTag("pro_ios_pick_photo_widget_button"),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaSegmented(
+            options = IosLauncherManager.PHOTO_ASPECT_LABELS,
+            selectedIndex = photoAspect,
+            onSelected = { idx ->
+                photoAspect = idx
+                prefs.setLauncherPhotoAspect(idx)
+                prefs.setLauncherWidgetPhoto(true)
+            },
+            testTagPrefix = "pro_ios_photo_aspect",
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WakanaButton(
+                text = "Foto 4×4",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinPhoto4x4Widget(context)
+                    onToast(
+                        if (ok) "Konfirmasi penambahan widget Foto 4×4" else "Tahan Beranda HP > Widget > Wakana Foto 4×4",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_photo_4x4"),
+            )
+            WakanaButton(
+                text = "Foto 6×4",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinPhoto6x4Widget(context)
+                    onToast(
+                        if (ok) "Konfirmasi penambahan widget Foto 6×4" else "Tahan Beranda HP > Widget > Wakana Foto 6×4",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_photo_6x4"),
+            )
+            WakanaButton(
+                text = "Foto 4×6",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinPhoto4x6Widget(context)
+                    onToast(
+                        if (ok) "Konfirmasi penambahan widget Foto 4×6" else "Tahan Beranda HP > Widget > Wakana Foto 4×6",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_photo_4x6"),
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         WakanaButton(
             text = "Pasang Ikon Aplikasi Gaya iPhone ke Beranda",
             primary = false,
             onClick = { showShortcutPicker = true },
             modifier = Modifier.testTag("pro_ios_pin_shortcut_button"),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Panduan Step-by-Step Aktivasi & Halaman Baru",
+            primary = false,
+            onClick = { showLauncherGuide = true },
+            modifier = Modifier.testTag("pro_ios_launcher_guide_button"),
+        )
+    }
+
+    if (showLauncherGuide) {
+        AlertDialog(
+            onDismissRequest = { showLauncherGuide = false },
+            containerColor = Color(0xF50E121A),
+            title = {
+                Text(
+                    text = "Panduan Launcher, Halaman Baru & Widget",
+                    color = WakanaPalette.White,
+                )
+            },
+            text = {
+                Text(
+                    text = "A. Cara Aktifkan Launcher iOS (Opsional):\n" +
+                        "1. Ketuk 'Buka Pratinjau Launcher iOS' jika ingin mencoba lebih dulu tanpa mengubah Beranda HP.\n" +
+                        "2. Untuk menjadikan Launcher Utama, nyalakan saklar 'Aktifkan Launcher Beranda iOS (Opsional)'.\n" +
+                        "3. Pada halaman Aplikasi Beranda / Home App sistem yang muncul, pilih 'Wakana iOS Beranda'.\n" +
+                        "4. Untuk membuat halaman baru: ketuk '+ Halaman' di pojok atas Launcher (atau tahan ikon aplikasi > Pindahkan ke Halaman > Buat Halaman Baru).\n" +
+                        "5. Untuk kembali ke launcher bawaan HP kapan saja, matikan saklar di atas atau pilih launcher asal HP.\n\n" +
+                        "B. Cara Pasang Widget & Ikon Tanpa Ganti Launcher:\n" +
+                        "1. Biarkan saklar Launcher iOS dalam keadaan Mati.\n" +
+                        "2. Pilih Gaya Ikon (Squircle / Dark Glass / Tinted) di kartu ini.\n" +
+                        "3. Ketuk 'Pasang Widget Jam & FPS' atau 'Pasang Widget Kontrol Cepat' (atau tahan layar kosong Beranda HP > Widget > pilih Wakana).\n" +
+                        "4. Ketuk 'Pasang Ikon Aplikasi Gaya iPhone ke Beranda' lalu pilih aplikasinya.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WakanaPalette.Silver,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showLauncherGuide = false }) {
+                    Text("Mengerti", color = WakanaPalette.White)
+                }
+            },
         )
     }
 

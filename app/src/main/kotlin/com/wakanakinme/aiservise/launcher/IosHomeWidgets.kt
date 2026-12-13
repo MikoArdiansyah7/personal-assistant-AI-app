@@ -1,5 +1,6 @@
 package com.wakanakinme.aiservise.launcher
 
+import android.app.ActivityManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -7,14 +8,25 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.net.VpnService
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.widget.RemoteViews
 import android.widget.Toast
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.Perms
+import com.wakanakinme.aiservise.features.RamCleaner
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
 import com.wakanakinme.aiservise.fps.FpsRepository
@@ -76,7 +88,7 @@ class IosClockSystemWidgetProvider : AppWidgetProvider() {
 
 /**
  * Optional Android Home Screen Widget: iPhone 17/18 Pro Max Liquid Glass Quick Controls
- * (Firewall, Screen Recorder, Torch, StandBy OLED).
+ * (Firewall, Screen Recorder, Torch, RAM Cleaner, StandBy OLED).
  */
 class IosControlWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -111,6 +123,28 @@ class IosControlWidgetProvider : AppWidgetProvider() {
                 ProFeaturesEngine.toggleTorch(context)
                 IosWidgetUpdater.refreshAll(context)
             }
+            ACTION_CLEAN_RAM -> {
+                val pending = goAsync()
+                val appCtx = context.applicationContext
+                val mainH = Handler(Looper.getMainLooper())
+                Thread({
+                    try {
+                        val r = RamCleaner.clean(appCtx)
+                        val mb = r.freedBytes / 1048576L
+                        mainH.post {
+                            val msg = when {
+                                r.limited -> "Android 14+ butuh Shizuku/Root untuk bersihkan RAM penuh"
+                                mb >= 20L -> "RAM dibebaskan ~$mb MB"
+                                else -> "Pembersihan RAM selesai"
+                            }
+                            Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                            IosWidgetUpdater.refreshAll(appCtx)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }, "wk-widget-ram").start()
+            }
             ACTION_OPEN_STANDBY -> {
                 ProFeaturesEngine.launchStandBy(context)
             }
@@ -121,6 +155,7 @@ class IosControlWidgetProvider : AppWidgetProvider() {
         const val ACTION_TOGGLE_FW = "com.wakanakinme.aiservise.widget.TOGGLE_FW"
         const val ACTION_TOGGLE_REC = "com.wakanakinme.aiservise.widget.TOGGLE_REC"
         const val ACTION_TOGGLE_TORCH = "com.wakanakinme.aiservise.widget.TOGGLE_TORCH"
+        const val ACTION_CLEAN_RAM = "com.wakanakinme.aiservise.widget.CLEAN_RAM"
         const val ACTION_OPEN_STANDBY = "com.wakanakinme.aiservise.widget.OPEN_STANDBY"
 
         internal fun buildViews(ctx: Context): RemoteViews {
@@ -150,9 +185,20 @@ class IosControlWidgetProvider : AppWidgetProvider() {
             )
             rv.setTextViewText(R.id.w_btn_torch, if (torchOn) "Senter\nON" else "Senter")
 
+            val ramPct = try {
+                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val mi = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(mi)
+                if (mi.totalMem > 0) (((mi.totalMem - mi.availMem) * 100.0) / mi.totalMem).roundToInt() else -1
+            } catch (_: Throwable) {
+                -1
+            }
+            rv.setTextViewText(R.id.w_btn_ram, if (ramPct >= 0) "RAM\n$ramPct%" else "RAM")
+
             rv.setOnClickPendingIntent(R.id.w_btn_firewall, broadcastPi(ctx, 61, ACTION_TOGGLE_FW))
             rv.setOnClickPendingIntent(R.id.w_btn_record, broadcastPi(ctx, 62, ACTION_TOGGLE_REC))
             rv.setOnClickPendingIntent(R.id.w_btn_torch, broadcastPi(ctx, 63, ACTION_TOGGLE_TORCH))
+            rv.setOnClickPendingIntent(R.id.w_btn_ram, broadcastPi(ctx, 65, ACTION_CLEAN_RAM))
             rv.setOnClickPendingIntent(R.id.w_btn_standby, broadcastPi(ctx, 64, ACTION_OPEN_STANDBY))
             return rv
         }
@@ -164,6 +210,75 @@ class IosControlWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
+    }
+}
+
+class IosPhoto4x4WidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = IosPhotoWidgetHelper.buildViews(context, 420, 420, 71)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+}
+
+class IosPhoto6x4WidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = IosPhotoWidgetHelper.buildViews(context, 580, 380, 72)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+}
+
+class IosPhoto4x6WidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = IosPhotoWidgetHelper.buildViews(context, 380, 580, 73)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+}
+
+private object IosPhotoWidgetHelper {
+    fun buildViews(ctx: Context, targetW: Int, targetH: Int, reqCode: Int): RemoteViews {
+        val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_photo)
+        val raw = CustomImageStore.loadWidgetPhotoBitmap(ctx, maxDim = maxOf(targetW, targetH))
+            ?: BitmapFactory.decodeResource(ctx.resources, R.drawable.app_bg_custom)
+        if (raw != null) {
+            val rounded = cropRounded(raw, targetW, targetH, 40f)
+            rv.setImageViewBitmap(R.id.widget_photo_image, rounded)
+        }
+        val hasCustom = CustomImageStore.hasCustomWidgetPhoto(ctx)
+        rv.setTextViewText(R.id.widget_photo_badge, if (hasCustom) "Foto iOS · Ketuk ganti" else "Ketuk pilih foto")
+
+        val pickIntent = Intent(ctx, IosLauncherActivity::class.java).apply {
+            putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)
+            putExtra(IosLauncherActivity.EXTRA_PICK_WIDGET_PHOTO, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val pi = PendingIntent.getActivity(
+            ctx,
+            reqCode,
+            pickIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        rv.setOnClickPendingIntent(R.id.widget_photo_root, pi)
+        return rv
+    }
+
+    private fun cropRounded(src: Bitmap, outW: Int, outH: Int, radius: Float): Bitmap {
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val scale = maxOf(outW.toFloat() / src.width.toFloat(), outH.toFloat() / src.height.toFloat())
+        val dx = (outW - src.width * scale) * 0.5f
+        val dy = (outH - src.height * scale) * 0.5f
+        val m = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(dx, dy)
+        }
+        shader.setLocalMatrix(m)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.shader = shader
+            isFilterBitmap = true
+        }
+        canvas.drawRoundRect(RectF(0f, 0f, outW.toFloat(), outH.toFloat()), radius, radius, paint)
+        return out
     }
 }
 
@@ -180,6 +295,21 @@ object IosWidgetUpdater {
             if (ctrlIds.isNotEmpty()) {
                 val views = IosControlWidgetProvider.buildViews(ctx)
                 for (id in ctrlIds) awm.updateAppWidget(id, views)
+            }
+            val p44 = awm.getAppWidgetIds(ComponentName(ctx, IosPhoto4x4WidgetProvider::class.java))
+            if (p44.isNotEmpty()) {
+                val views = IosPhotoWidgetHelper.buildViews(ctx, 420, 420, 71)
+                for (id in p44) awm.updateAppWidget(id, views)
+            }
+            val p64 = awm.getAppWidgetIds(ComponentName(ctx, IosPhoto6x4WidgetProvider::class.java))
+            if (p64.isNotEmpty()) {
+                val views = IosPhotoWidgetHelper.buildViews(ctx, 580, 380, 72)
+                for (id in p64) awm.updateAppWidget(id, views)
+            }
+            val p46 = awm.getAppWidgetIds(ComponentName(ctx, IosPhoto4x6WidgetProvider::class.java))
+            if (p46.isNotEmpty()) {
+                val views = IosPhotoWidgetHelper.buildViews(ctx, 380, 580, 73)
+                for (id in p46) awm.updateAppWidget(id, views)
             }
         } catch (_: Throwable) {
         }

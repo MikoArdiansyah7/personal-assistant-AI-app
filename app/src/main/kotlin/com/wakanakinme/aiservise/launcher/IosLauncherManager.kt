@@ -44,7 +44,10 @@ object IosLauncherManager {
         "Emerald Aurora",
         "Pure OLED",
         "Ilustrasi",
+        "Galeri Kustom",
     )
+
+    val PHOTO_ASPECT_LABELS = listOf("4×4", "6×4", "4×6")
 
     fun homeAliasComponent(ctx: Context): ComponentName =
         ComponentName(ctx, HOME_ALIAS_CLASS)
@@ -244,6 +247,21 @@ object IosLauncherManager {
             val awm = AppWidgetManager.getInstance(ctx)
             if (!awm.isRequestPinAppWidgetSupported) return false
             awm.requestPinAppWidget(ComponentName(ctx, IosControlWidgetProvider::class.java), null, null)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun requestPinPhoto4x4Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosPhoto4x4WidgetProvider::class.java)
+    fun requestPinPhoto6x4Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosPhoto6x4WidgetProvider::class.java)
+    fun requestPinPhoto4x6Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosPhoto4x6WidgetProvider::class.java)
+
+    private fun pinWidgetProvider(ctx: Context, cls: Class<*>): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        return try {
+            val awm = AppWidgetManager.getInstance(ctx)
+            if (!awm.isRequestPinAppWidgetSupported) return false
+            awm.requestPinAppWidget(ComponentName(ctx, cls), null, null)
         } catch (_: Throwable) {
             false
         }

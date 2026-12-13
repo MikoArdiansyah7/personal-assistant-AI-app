@@ -7,8 +7,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -45,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
@@ -105,7 +110,11 @@ import kotlinx.coroutines.withContext
 class IosLauncherActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PREVIEW_ONLY = "preview_only"
+        const val EXTRA_PICK_WIDGET_PHOTO = "pick_widget_photo"
     }
+
+    private var isHomeModeState by mutableStateOf(false)
+    private var pickPhotoRequestId by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -113,12 +122,12 @@ class IosLauncherActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        val isHomeMode = intent?.hasCategory(Intent.CATEGORY_HOME) == true &&
-            !intent.getBooleanExtra(EXTRA_PREVIEW_ONLY, false)
+        handleLaunchIntent(intent)
         setContent {
             WakanaTheme {
                 IosLauncherScreen(
-                    isHomeMode = isHomeMode,
+                    isHomeMode = isHomeModeState,
+                    pickPhotoRequestId = pickPhotoRequestId,
                     onExitPreview = { finish() },
                     onOpenWakana = {
                         startActivity(Intent(this, MainActivity::class.java))
@@ -127,12 +136,28 @@ class IosLauncherActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        isHomeModeState = intent?.hasCategory(Intent.CATEGORY_HOME) == true &&
+            !intent.getBooleanExtra(EXTRA_PREVIEW_ONLY, false)
+        if (intent?.getBooleanExtra(EXTRA_PICK_WIDGET_PHOTO, false) == true) {
+            intent.removeExtra(EXTRA_PICK_WIDGET_PHOTO)
+            pickPhotoRequestId++
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun IosLauncherScreen(
     isHomeMode: Boolean,
+    pickPhotoRequestId: Int,
     onExitPreview: () -> Unit,
     onOpenWakana: () -> Unit,
 ) {
@@ -147,16 +172,75 @@ private fun IosLauncherScreen(
 
     var wClock by remember { mutableStateOf(prefs.launcherWidgetClock()) }
     var wTelemetry by remember { mutableStateOf(prefs.launcherWidgetTelemetry()) }
+    var wNetwork by remember { mutableStateOf(prefs.launcherWidgetNetwork()) }
+    var wCores by remember { mutableStateOf(prefs.launcherWidgetCores()) }
     var wControls by remember { mutableStateOf(prefs.launcherWidgetControls()) }
     var wMedia by remember { mutableStateOf(prefs.launcherWidgetMedia()) }
+    var wPhoto by remember { mutableStateOf(prefs.launcherWidgetPhoto()) }
+    var photoAspect by remember { mutableIntStateOf(prefs.launcherPhotoAspect()) }
+    var wallpaperVersion by remember { mutableIntStateOf(0) }
+    var photoVersion by remember { mutableIntStateOf(0) }
 
     var allApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
     var dockApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var extraPages by remember { mutableIntStateOf(prefs.launcherExtraPages()) }
+    var appPageMap by remember { mutableStateOf(prefs.launcherAppPageMap()) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var customizeOpen by remember { mutableStateOf(false) }
     var activeAppMenu by remember { mutableStateOf<LauncherAppEntry?>(null) }
+    var moveAppTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
+    var addToPageTarget by remember { mutableStateOf<Int?>(null) }
     var openCategory by remember { mutableStateOf<Pair<String, List<LauncherAppEntry>>?>(null) }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    CustomImageStore.saveWallpaperFromUri(context, uri)
+                }
+                if (ok) {
+                    wallpaperIdx = 6
+                    prefs.setLauncherWallpaper(6)
+                    wallpaperVersion++
+                    Toast.makeText(context, "Wallpaper kustom diterapkan", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal memuat gambar wallpaper", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val widgetPhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    CustomImageStore.saveWidgetPhotoFromUri(context, uri)
+                }
+                if (ok) {
+                    wPhoto = true
+                    prefs.setLauncherWidgetPhoto(true)
+                    photoVersion++
+                    withContext(Dispatchers.IO) { IosWidgetUpdater.refreshAll(context) }
+                    Toast.makeText(context, "Foto widget diperbarui", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Gagal memuat foto widget", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pickPhotoRequestId) {
+        if (pickPhotoRequestId > 0) {
+            widgetPhotoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -168,8 +252,16 @@ private fun IosLauncherScreen(
                 homeAliasEnabled = prefs.iosLauncherHomeEnabled()
                 wClock = prefs.launcherWidgetClock()
                 wTelemetry = prefs.launcherWidgetTelemetry()
+                wNetwork = prefs.launcherWidgetNetwork()
+                wCores = prefs.launcherWidgetCores()
                 wControls = prefs.launcherWidgetControls()
                 wMedia = prefs.launcherWidgetMedia()
+                wPhoto = prefs.launcherWidgetPhoto()
+                photoAspect = prefs.launcherPhotoAspect()
+                extraPages = prefs.launcherExtraPages()
+                appPageMap = prefs.launcherAppPageMap()
+                wallpaperVersion++
+                photoVersion++
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -189,24 +281,53 @@ private fun IosLauncherScreen(
         allApps.filter { it.packageName !in dockSet }
     }
 
+    val activeWidgetCount = (if (wPhoto) 1 else 0) +
+        (if (wClock || wTelemetry) 1 else 0) +
+        (if (wTelemetry) 1 else 0) +
+        (if (wNetwork) 1 else 0) +
+        (if (wCores) 1 else 0) +
+        (if (wControls) 1 else 0) +
+        (if (wMedia) 1 else 0)
+    val hasAnyWidget = activeWidgetCount > 0
+
     val page0AppCap = when {
-        (wClock || wTelemetry) && wControls && wMedia -> 4
-        (wClock || wTelemetry) && (wControls || wMedia) -> 8
-        wClock || wTelemetry || wControls || wMedia -> 12
+        activeWidgetCount >= 4 -> 8
+        activeWidgetCount >= 1 -> 12
         else -> 20
     }
 
-    val appPages = remember(nonDockApps, page0AppCap) {
-        val pages = ArrayList<List<LauncherAppEntry>>()
-        val firstSlice = nonDockApps.take(page0AppCap)
-        pages.add(firstSlice)
+    val appPages = remember(nonDockApps, page0AppCap, extraPages, appPageMap) {
+        val unassigned = ArrayList<LauncherAppEntry>()
+        var maxRequestedPage = 0
+        for (app in nonDockApps) {
+            val p = appPageMap[app.packageName]
+            if (p != null) {
+                if (p > maxRequestedPage) maxRequestedPage = p
+            } else {
+                unassigned.add(app)
+            }
+        }
+        val seqPages = ArrayList<MutableList<LauncherAppEntry>>()
+        val firstSlice = unassigned.take(page0AppCap)
+        seqPages.add(firstSlice.toMutableList())
         var offset = firstSlice.size
-        while (offset < nonDockApps.size) {
-            val end = minOf(nonDockApps.size, offset + 20)
-            pages.add(nonDockApps.subList(offset, end))
+        while (offset < unassigned.size) {
+            val end = minOf(unassigned.size, offset + 20)
+            seqPages.add(unassigned.subList(offset, end).toMutableList())
             offset = end
         }
-        pages
+        val totalHomePages = maxOf(seqPages.size, maxRequestedPage + 1) + extraPages
+        val pages = ArrayList<MutableList<LauncherAppEntry>>(totalHomePages)
+        for (i in 0 until totalHomePages) {
+            pages.add(if (i < seqPages.size) seqPages[i] else ArrayList())
+        }
+        for (app in nonDockApps) {
+            val p = appPageMap[app.packageName] ?: continue
+            if (p in 0 until pages.size) {
+                pages[p].add(app)
+            }
+        }
+        pages.map { it.toList() }
     }
 
     val totalPages = appPages.size + 1 // +1 for App Library
@@ -226,7 +347,7 @@ private fun IosLauncherScreen(
         }
     }
 
-    IosLiquidWallpaper(presetIndex = wallpaperIdx) {
+    IosLiquidWallpaper(presetIndex = wallpaperIdx, customWallpaperVersion = wallpaperVersion) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -246,6 +367,25 @@ private fun IosLauncherScreen(
                     label = "Atur",
                     onClick = { customizeOpen = true },
                     testTag = "launcher_customize_button",
+                )
+                GlassTopPill(
+                    icon = Icons.Rounded.Add,
+                    label = "+ Halaman",
+                    onClick = {
+                        if (extraPages >= 12) {
+                            Toast.makeText(context, "Maksimal 12 halaman tambahan", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val nextExtras = extraPages + 1
+                            extraPages = nextExtras
+                            prefs.setLauncherExtraPages(nextExtras)
+                            val newPageIdx = appPages.size
+                            scope.launch {
+                                pagerState.animateScrollToPage(newPageIdx)
+                            }
+                            Toast.makeText(context, "Halaman ${newPageIdx + 1} dibuat", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    testTag = "launcher_add_page_button",
                 )
                 GlassTopPill(
                     icon = if (isHomeMode) Icons.Rounded.Apps else Icons.Rounded.Home,
@@ -281,20 +421,110 @@ private fun IosLauncherScreen(
                 ) { page ->
                     if (page < appPages.size) {
                         val appsOnPage = appPages[page]
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (page == 0 && (wClock || wTelemetry || wControls || wMedia)) {
-                                IosLauncherWidgetsSection(
-                                    showClock = wClock,
-                                    showTelemetry = wTelemetry,
-                                    showControls = wControls,
-                                    showMedia = wMedia,
-                                    onOpenWakana = onOpenWakana,
-                                    onToast = {
-                                        Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-                                    },
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
+                        val showEmptyCard: @Composable () -> Unit = {
+                            IosGlassWidgetCard(modifier = Modifier.widthIn(max = 320.dp)) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "Halaman ${page + 1}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = WakanaPalette.White,
+                                    )
+                                    Text(
+                                        text = "Halaman baru masih kosong. Tambahkan aplikasi atau tahan ikon di halaman lain untuk memindahkannya ke sini.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = WakanaPalette.Mist,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    WakanaButton(
+                                        text = "Tambah Aplikasi ke Halaman Ini",
+                                        primary = true,
+                                        onClick = { addToPageTarget = page },
+                                        modifier = Modifier.testTag("launcher_fill_page_button"),
+                                    )
+                                    if (extraPages > 0) {
+                                        WakanaButton(
+                                            text = "Hapus Halaman Kosong",
+                                            primary = false,
+                                            onClick = {
+                                                val dec = (extraPages - 1).coerceAtLeast(0)
+                                                extraPages = dec
+                                                prefs.setLauncherExtraPages(dec)
+                                                scope.launch {
+                                                    pagerState.animateScrollToPage((page - 1).coerceAtLeast(0))
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("launcher_remove_empty_page_button"),
+                                        )
+                                    }
+                                }
                             }
+                        }
+
+                        if (page == 0 && hasAnyWidget) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(4),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 8.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                item(key = "page0_widgets", span = { GridItemSpan(4) }) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        IosLauncherWidgetsSection(
+                                            showClock = wClock,
+                                            showTelemetry = wTelemetry,
+                                            showNetwork = wNetwork,
+                                            showCores = wCores,
+                                            showControls = wControls,
+                                            showMedia = wMedia,
+                                            showPhoto = wPhoto,
+                                            photoAspect = photoAspect,
+                                            photoVersion = photoVersion,
+                                            onOpenWakana = onOpenWakana,
+                                            onPickWidgetPhoto = {
+                                                widgetPhotoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                )
+                                            },
+                                            onToast = {
+                                                Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+                                            },
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
+                                }
+                                if (appsOnPage.isEmpty()) {
+                                    item(key = "page0_empty", span = { GridItemSpan(4) }) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            showEmptyCard()
+                                        }
+                                    }
+                                } else {
+                                    items(appsOnPage, key = { "${it.packageName}/${it.activityName}" }) { app ->
+                                        IosAppIconTile(
+                                            app = app,
+                                            showLabel = true,
+                                            onClick = { IosLauncherManager.launchApp(context, app) },
+                                            onLongClick = { activeAppMenu = app },
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (appsOnPage.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                showEmptyCard()
+                            }
+                        } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(4),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -506,6 +736,14 @@ private fun IosLauncherScreen(
                         )
                     }
                     WakanaButton(
+                        text = "Pindahkan ke Halaman…",
+                        primary = false,
+                        onClick = {
+                            activeAppMenu = null
+                            moveAppTarget = app
+                        },
+                    )
+                    WakanaButton(
                         text = "Info aplikasi",
                         primary = false,
                         onClick = {
@@ -518,6 +756,108 @@ private fun IosLauncherScreen(
             confirmButton = {
                 TextButton(onClick = { activeAppMenu = null }) {
                     Text("Batal", color = WakanaPalette.Mist)
+                }
+            },
+        )
+    }
+
+    // Move app to specific page dialog
+    moveAppTarget?.let { app ->
+        AlertDialog(
+            onDismissRequest = { moveAppTarget = null },
+            containerColor = Color(0xEE10141C),
+            title = {
+                Text(text = "Pindah ${app.label} ke…", color = WakanaPalette.White)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    appPages.indices.forEach { pIdx ->
+                        WakanaButton(
+                            text = "Halaman ${pIdx + 1}",
+                            primary = appPageMap[app.packageName] == pIdx,
+                            onClick = {
+                                prefs.setLauncherAppPage(app.packageName, pIdx)
+                                appPageMap = prefs.launcherAppPageMap()
+                                moveAppTarget = null
+                                scope.launch { pagerState.animateScrollToPage(pIdx) }
+                            },
+                        )
+                    }
+                    WakanaButton(
+                        text = "+ Buat Halaman Baru & Pindahkan",
+                        primary = false,
+                        onClick = {
+                            val newIdx = appPages.size
+                            prefs.setLauncherAppPage(app.packageName, newIdx)
+                            appPageMap = prefs.launcherAppPageMap()
+                            moveAppTarget = null
+                            scope.launch { pagerState.animateScrollToPage(newIdx) }
+                        },
+                    )
+                    if (appPageMap.containsKey(app.packageName)) {
+                        WakanaButton(
+                            text = "Kembalikan Urutan Otomatis",
+                            primary = false,
+                            onClick = {
+                                prefs.setLauncherAppPage(app.packageName, null)
+                                appPageMap = prefs.launcherAppPageMap()
+                                moveAppTarget = null
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { moveAppTarget = null }) {
+                    Text("Tutup", color = WakanaPalette.Mist)
+                }
+            },
+        )
+    }
+
+    // Pick app to add onto custom page
+    addToPageTarget?.let { targetPage ->
+        AlertDialog(
+            onDismissRequest = { addToPageTarget = null },
+            containerColor = Color(0xEE10141C),
+            title = {
+                Text(text = "Tambah ke Halaman ${targetPage + 1}", color = WakanaPalette.White)
+            },
+            text = {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.heightIn(max = 340.dp),
+                ) {
+                    items(nonDockApps, key = { "add_${it.packageName}/${it.activityName}" }) { app ->
+                        IosAppIconTile(
+                            app = app,
+                            showLabel = true,
+                            onClick = {
+                                val prevPopulated = appPages.size - extraPages
+                                prefs.setLauncherAppPage(app.packageName, targetPage)
+                                appPageMap = prefs.launcherAppPageMap()
+                                if (targetPage >= prevPopulated && extraPages > 0) {
+                                    val delta = targetPage - prevPopulated + 1
+                                    val dec = (extraPages - delta).coerceAtLeast(0)
+                                    extraPages = dec
+                                    prefs.setLauncherExtraPages(dec)
+                                }
+                                addToPageTarget = null
+                                Toast.makeText(context, "${app.label} dipindah ke Halaman ${targetPage + 1}", Toast.LENGTH_SHORT).show()
+                            },
+                            onLongClick = {},
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { addToPageTarget = null }) {
+                    Text("Tutup", color = WakanaPalette.White)
                 }
             },
         )
@@ -626,9 +966,16 @@ private fun IosLauncherScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) Color(0xFFF3F5F8) else Color(0x1EFFFFFF))
                                 .clickable {
-                                    wallpaperIdx = idx
-                                    prefs.setLauncherWallpaper(idx)
+                                    if (idx == 6 && !CustomImageStore.hasCustomWallpaper(context)) {
+                                        wallpaperPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    } else {
+                                        wallpaperIdx = idx
+                                        prefs.setLauncherWallpaper(idx)
+                                    }
                                 }
+                                .testTag("launcher_sheet_wallpaper_$idx")
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -641,6 +988,17 @@ private fun IosLauncherScreen(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                WakanaButton(
+                    text = "Pilih Wallpaper dari Galeri",
+                    primary = false,
+                    onClick = {
+                        wallpaperPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    modifier = Modifier.testTag("launcher_sheet_pick_wallpaper"),
+                )
 
                 WakanaHairline()
                 WakanaSectionTitle("Widget di Beranda Launcher")
@@ -651,10 +1009,24 @@ private fun IosLauncherScreen(
                     onCheckedChange = { wClock = it; prefs.setLauncherWidgetClock(it) },
                 )
                 WakanaSwitchRow(
-                    title = "Widget Baterai, Watt, Suhu & FPS",
-                    subtitle = null,
+                    title = "Widget Ring Baterai, RAM, CPU, GPU & FPS",
+                    subtitle = "Ring persentase Liquid Glass, Watt, suhu, voltase & tombol Bersih RAM.",
                     checked = wTelemetry,
                     onCheckedChange = { wTelemetry = it; prefs.setLauncherWidgetTelemetry(it) },
+                )
+                WakanaSwitchRow(
+                    title = "Widget Jaringan (Ping, Unduh, Unggah + RAM)",
+                    subtitle = null,
+                    checked = wNetwork,
+                    onCheckedChange = { wNetwork = it; prefs.setLauncherWidgetNetwork(it) },
+                    switchTestTag = "launcher_sheet_w_network",
+                )
+                WakanaSwitchRow(
+                    title = "Widget CPU & GPU Tiap Core",
+                    subtitle = "Aktifkan Shizuku, ADB, atau Root agar beban (%) & MHz tiap core tampil live.",
+                    checked = wCores,
+                    onCheckedChange = { wCores = it; prefs.setLauncherWidgetCores(it) },
+                    switchTestTag = "launcher_sheet_w_cores",
                 )
                 WakanaSwitchRow(
                     title = "Widget Kontrol Cepat Pro Max",
@@ -668,8 +1040,62 @@ private fun IosLauncherScreen(
                     checked = wMedia,
                     onCheckedChange = { wMedia = it; prefs.setLauncherWidgetMedia(it) },
                 )
+                WakanaSwitchRow(
+                    title = "Widget Foto Liquid Glass",
+                    subtitle = "Mendukung ukuran 4×4, 6×4 (lebar), dan 4×6 (tinggi).",
+                    checked = wPhoto,
+                    onCheckedChange = { wPhoto = it; prefs.setLauncherWidgetPhoto(it) },
+                    switchTestTag = "launcher_sheet_w_photo",
+                )
+                if (wPhoto) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Ukuran Widget Foto",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSegmented(
+                        options = IosLauncherManager.PHOTO_ASPECT_LABELS,
+                        selectedIndex = photoAspect,
+                        onSelected = { idx ->
+                            photoAspect = idx
+                            prefs.setLauncherPhotoAspect(idx)
+                        },
+                        testTagPrefix = "launcher_sheet_photo_aspect",
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaButton(
+                        text = "Ganti Foto Widget dari Galeri",
+                        primary = false,
+                        onClick = {
+                            widgetPhotoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        modifier = Modifier.testTag("launcher_sheet_pick_widget_photo"),
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
+                WakanaButton(
+                    text = "+ Buat Halaman Baru di Launcher",
+                    primary = false,
+                    onClick = {
+                        if (extraPages >= 12) {
+                            Toast.makeText(context, "Maksimal 12 halaman tambahan", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val nextExtras = extraPages + 1
+                            extraPages = nextExtras
+                            prefs.setLauncherExtraPages(nextExtras)
+                            val newPageIdx = appPages.size
+                            customizeOpen = false
+                            scope.launch { pagerState.animateScrollToPage(newPageIdx) }
+                        }
+                    },
+                    modifier = Modifier.testTag("launcher_sheet_add_page_button"),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 WakanaButton(
                     text = "Pilih Launcher Bawaan HP (Pengaturan)",
                     primary = false,

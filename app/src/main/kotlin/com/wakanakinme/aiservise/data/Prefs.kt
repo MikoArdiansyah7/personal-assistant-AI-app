@@ -362,18 +362,28 @@ class Prefs private constructor(context: Context) {
     fun launcherTintIndex(): Int = integer("launcher_tint_index", 0).coerceIn(0, 4)
     fun setLauncherTintIndex(v: Int) = setInt("launcher_tint_index", v.coerceIn(0, 4))
 
-    /** 0 = Obsidian Titanium, 1 = Pacific Blue, 2 = Desert Titanium, 3 = Emerald Aurora, 4 = Pure OLED, 5 = Ilustrasi */
-    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 5)
-    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 5))
+    /** 0 = Obsidian, 1 = Pacific, 2 = Desert, 3 = Emerald, 4 = Pure OLED, 5 = Ilustrasi, 6 = Kustom Galeri */
+    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 6)
+    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 6))
 
     fun launcherWidgetClock(): Boolean = bool("launcher_w_clock", true)
     fun setLauncherWidgetClock(v: Boolean) = setBool("launcher_w_clock", v)
     fun launcherWidgetTelemetry(): Boolean = bool("launcher_w_telemetry", true)
     fun setLauncherWidgetTelemetry(v: Boolean) = setBool("launcher_w_telemetry", v)
+    fun launcherWidgetNetwork(): Boolean = bool("launcher_w_network", true)
+    fun setLauncherWidgetNetwork(v: Boolean) = setBool("launcher_w_network", v)
+    fun launcherWidgetCores(): Boolean = bool("launcher_w_cores", true)
+    fun setLauncherWidgetCores(v: Boolean) = setBool("launcher_w_cores", v)
     fun launcherWidgetControls(): Boolean = bool("launcher_w_controls", true)
     fun setLauncherWidgetControls(v: Boolean) = setBool("launcher_w_controls", v)
     fun launcherWidgetMedia(): Boolean = bool("launcher_w_media", false)
     fun setLauncherWidgetMedia(v: Boolean) = setBool("launcher_w_media", v)
+    fun launcherWidgetPhoto(): Boolean = bool("launcher_w_photo", false)
+    fun setLauncherWidgetPhoto(v: Boolean) = setBool("launcher_w_photo", v)
+
+    /** 0 = 4x4, 1 = 6x4 (lebar), 2 = 4x6 (tinggi) */
+    fun launcherPhotoAspect(): Int = integer("launcher_photo_aspect", 0).coerceIn(0, 2)
+    fun setLauncherPhotoAspect(v: Int) = setInt("launcher_photo_aspect", v.coerceIn(0, 2))
 
     fun launcherDockPackages(): List<String> =
         str("launcher_dock_pkgs", "")
@@ -383,6 +393,36 @@ class Prefs private constructor(context: Context) {
 
     fun setLauncherDockPackages(pkgs: List<String>) {
         setStr("launcher_dock_pkgs", pkgs.take(4).joinToString(","))
+    }
+
+    fun launcherExtraPages(): Int = integer("launcher_extra_pages", 0).coerceIn(0, 12)
+    fun setLauncherExtraPages(v: Int) = setInt("launcher_extra_pages", v.coerceIn(0, 12))
+
+    fun launcherAppPageMap(): Map<String, Int> {
+        val raw = str("launcher_app_page_map", "")
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for (item in raw.split(",")) {
+            val parts = item.split("=")
+            if (parts.size == 2) {
+                val pkg = parts[0].trim()
+                val idx = parts[1].trim().toIntOrNull()
+                if (pkg.isNotEmpty() && idx != null && idx >= 0) {
+                    out[pkg] = idx.coerceIn(0, 20)
+                }
+            }
+        }
+        return out
+    }
+
+    fun setLauncherAppPage(pkg: String, pageIdx: Int?) {
+        val map = launcherAppPageMap().toMutableMap()
+        if (pageIdx == null || pageIdx < 0) {
+            map.remove(pkg)
+        } else {
+            map[pkg] = pageIdx.coerceIn(0, 20)
+        }
+        setStr("launcher_app_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
     }
 
     // ---- app ----
