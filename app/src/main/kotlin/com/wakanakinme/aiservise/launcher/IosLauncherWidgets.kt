@@ -223,6 +223,7 @@ fun IosLiquidWallpaper(
 fun IosGlassWidgetCard(
     modifier: Modifier = Modifier,
     themeMode: Int = 0,
+    contentPadding: Dp = 10.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -254,7 +255,7 @@ fun IosGlassWidgetCard(
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
             )
-            .padding(10.dp),
+            .padding(contentPadding),
         content = content,
     )
 }
@@ -883,6 +884,7 @@ private fun Specs4x4GlassWidget(
 
     IosGlassWidgetCard(
         themeMode = themeMode,
+        contentPadding = 7.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("launcher_widget_specs_4x4"),
@@ -890,29 +892,36 @@ private fun Specs4x4GlassWidget(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                     Text(
                         text = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-                        style = MaterialTheme.typography.labelLarge,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = WakanaPalette.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Text(
-                        text = "Android ${Build.VERSION.RELEASE} · $cpuCores Core · $abi",
-                        fontSize = 10.sp,
+                        text = "· A${Build.VERSION.RELEASE} · ${cpuCores}C · $abi",
+                        fontSize = 9.sp,
                         color = WakanaPalette.Mist,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(modifier = Modifier.width(4.dp))
                 Surface(
                     shape = CircleShape,
                     color = accent.copy(alpha = 0.22f),
@@ -920,10 +929,10 @@ private fun Specs4x4GlassWidget(
                 ) {
                     Text(
                         text = "$maxDisplayHz Hz",
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -940,7 +949,8 @@ private fun Specs4x4GlassWidget(
                     ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 42.dp,
+                    ringSize = 31.dp,
+                    compact = true,
                 )
                 LiquidRingGauge(
                     title = "RAM",
@@ -950,17 +960,19 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFF64B5FF),
                     onClick = onCleanRam,
                     modifier = Modifier.weight(1f),
-                    ringSize = 42.dp,
+                    ringSize = 31.dp,
+                    compact = true,
                 )
                 LiquidRingGauge(
                     title = "CPU",
                     valueText = if (cpuPct >= 0) "$cpuPct%" else "–",
-                    subText = if (cpuPct >= 0) "$cpuCores Core" else "Shizuku",
+                    subText = if (cpuPct >= 0) "${cpuCores}C" else "Shizuku",
                     progress = if (cpuPct >= 0) cpuPct / 100f else 0f,
                     ringColor = Color(0xFFC59BFF),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 42.dp,
+                    ringSize = 31.dp,
+                    compact = true,
                 )
                 LiquidRingGauge(
                     title = "GPU",
@@ -970,7 +982,8 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFFFF6B8B),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 42.dp,
+                    ringSize = 31.dp,
+                    compact = true,
                 )
             }
 
@@ -981,21 +994,23 @@ private fun Specs4x4GlassWidget(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Color(0x1EFFFFFF))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
-                    text = "Daya: $wattStr · Suhu: $tempStr · $voltStr · $fpsStr",
-                    fontSize = 10.5.sp,
+                    text = "Daya $wattStr · $tempStr · $voltStr · $fpsStr",
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
                     color = WakanaPalette.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "Ping ${NetMath.formatPing(pingMs)} · ↓ ${NetMath.formatRate(downBps, bitsUnit)} · ↑ ${NetMath.formatRate(upBps, bitsUnit)}",
-                    fontSize = 10.5.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
                     color = WakanaPalette.Silver,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1011,12 +1026,13 @@ private fun Specs4x4GlassWidget(
                     shape = CircleShape,
                     color = Color(0x2E5CE09A),
                     border = BorderStroke(1.dp, Color(0x705CE09A)),
-                    modifier = Modifier.weight(1f).heightIn(min = 38.dp).testTag("launcher_specs44_ram_btn"),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp).testTag("launcher_specs44_ram_btn"),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
                         Text(
                             text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF5CE09A),
                         )
                     }
@@ -1026,12 +1042,13 @@ private fun Specs4x4GlassWidget(
                     shape = CircleShape,
                     color = Color(0x28FFFFFF),
                     border = BorderStroke(1.dp, Color(0x55FFFFFF)),
-                    modifier = Modifier.weight(1f).heightIn(min = 38.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
                         Text(
                             text = "Detail Wakana",
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
                             color = WakanaPalette.White,
                         )
                     }
@@ -1652,6 +1669,7 @@ private fun LiquidRingGauge(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     ringSize: Dp = 56.dp,
+    compact: Boolean = false,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
@@ -1663,9 +1681,9 @@ private fun LiquidRingGauge(
     )
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = if (compact) 1.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -1673,8 +1691,8 @@ private fun LiquidRingGauge(
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = 5.dp.toPx()
-                val inset = strokeW / 2f + 2.dp.toPx()
+                val strokeW = (if (compact) 3.4.dp else 5.dp).toPx()
+                val inset = strokeW / 2f + 1.5.dp.toPx()
                 val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                 val tl = Offset(inset, inset)
                 drawArc(
@@ -1700,21 +1718,22 @@ private fun LiquidRingGauge(
             }
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.labelLarge,
+                fontSize = if (compact) 9.5.sp else 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WakanaPalette.White,
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(if (compact) 2.dp else 4.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = if (compact) 9.5.sp else 12.sp,
+            fontWeight = FontWeight.Medium,
             color = WakanaPalette.White,
             maxLines = 1,
         )
         Text(
             text = subText,
-            fontSize = 10.sp,
+            fontSize = if (compact) 8.5.sp else 10.sp,
             color = WakanaPalette.Mist,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

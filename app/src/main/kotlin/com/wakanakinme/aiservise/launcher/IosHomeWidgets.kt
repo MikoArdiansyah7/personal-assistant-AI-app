@@ -401,16 +401,16 @@ class IosSpecs4x4WidgetProvider : AppWidgetProvider() {
             val chargeLabel = if (batt.charging) "Cas" else "Daya"
             rv.setTextViewText(
                 R.id.widget_specs44_batt,
-                "Baterai ${if (batt.pct >= 0) "${batt.pct}%" else "–"} ($chargeLabel)\n$tempStr · $voltStr",
+                "BAT ${if (batt.pct >= 0) "${batt.pct}%" else "–"} ($chargeLabel · $tempStr · $voltStr)",
             )
             val ramText = if (ramPct >= 0) "$ramPct%" else "–"
             rv.setTextViewText(
                 R.id.widget_specs44_ram_cpu,
-                "RAM Terpakai $ramText · $cores Core CPU",
+                "RAM $ramText · $cores Core CPU",
             )
             rv.setTextViewText(
                 R.id.widget_specs44_net,
-                if (fps.ok()) "FPS Aktif: ${fps.fps.roundToInt()} FPS · Refresh Maks $maxHz Hz" else "Refresh Layar Maks: $maxHz Hz",
+                if (fps.ok()) "FPS ${fps.fps.roundToInt()} · Refresh Maks $maxHz Hz" else "Refresh Layar Maks: $maxHz Hz",
             )
             rv.setOnClickPendingIntent(
                 R.id.widget_specs44_ram_btn,

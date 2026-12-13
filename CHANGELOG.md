@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## 1.9.3 - 2026-12-13
+Pengembalian **ikon aplikasi ke tampilan normal bawaan HP** secara default dan perampingan **widget Info Spesifikasi HP** agar jauh lebih kecil namun tetap menampilkan semua informasi lengkap.
+- **Ikon Aplikasi Kembali Normal (`Asli HP` sebagai Bawaan):** Gaya ikon Launcher bawaan kini menggunakan ikon normal asli perangkat (`STYLE_ORIGINAL`) dengan ketajaman `168 px` tanpa dipaksa berubah saat mengganti tema Launcher (gaya Squircle/Dark Glass/Tinted tetap tersedia sebagai pilihan opsional).
+- **Widget Info Spesifikasi HP Lebih Kecil & Ringkas (`Specs4x4GlassWidget` & `widget_ios_specs_4x4`):** Ukuran kartu info perangkat (`Build.MODEL`, Android, inti CPU, ABI, Hz maksimal layar, 4 ring Baterai/RAM/CPU/GPU, Watt/°C/V/FPS, Ping/Unduh/Unggah, dan Bersih RAM) diperkecil signifikan baik di dalam Launcher maupun di widget Beranda HP agar lebih ringkas tanpa mengurangi satu pun informasi.
+
 ## 1.9.2 - 2026-12-13
 Perbaikan proporsi **ikon aplikasi agar tidak zoom**, perombakan **widget `4×4` & Foto agar padat penuh layar**, serta penambahan **kata-kata semangat harian ("Sayang" & "Ayank")** bersama **foto waifu / Wakana** di **Wakana Companion** maupun **Widget Foto**.
 - **Perbaikan Ikon Aplikasi Tanpa Zoom (`IosIconRenderer`):** Menghapus pembesaran berlebih (*negative bleed*) pada ikon adaptif agar ukuran dan proporsi ikon aplikasi kembali natural serta tidak terpotong aneh di semua gaya ikon (Squircle, Dark Glass, Tinted, Android 18, Waifu Pastel).

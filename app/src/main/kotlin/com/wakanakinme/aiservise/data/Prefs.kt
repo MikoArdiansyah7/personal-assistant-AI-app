@@ -363,7 +363,15 @@ class Prefs private constructor(context: Context) {
     fun setLauncherSystemBarStyle(v: Int) = setInt("launcher_sys_bar_style", v.coerceIn(0, 3))
 
     /** 0 = Asli HP, 1 = Squircle, 2 = Dark Glass, 3 = Tinted Glass, 4 = Android 17/18, 5 = Waifu Pastel */
-    fun launcherIconStyle(): Int = integer("launcher_icon_style", 2).coerceIn(0, 5)
+    fun launcherIconStyle(): Int {
+        if (!bool("migrated_icon_normal_193", false)) {
+            setBool("migrated_icon_normal_193", true)
+            if (sp.contains("launcher_icon_style")) {
+                setInt("launcher_icon_style", 0)
+            }
+        }
+        return integer("launcher_icon_style", 0).coerceIn(0, 5)
+    }
     fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 5))
 
     /** 0 = Titanium Perak, 1 = Biru Pasifik, 2 = Oranye Desert, 3 = Zamrud, 4 = Ungu Cosmic */

@@ -142,7 +142,7 @@ object IosLauncherManager {
             } catch (_: Throwable) {
                 pm.defaultActivityIcon
             }
-            val bmp = IosIconRenderer.renderAppIcon(pm, rawDrawable, iconStyle, tintColor, 120)
+            val bmp = IosIconRenderer.renderAppIcon(pm, rawDrawable, iconStyle, tintColor, 168)
             out.add(
                 LauncherAppEntry(
                     packageName = pkg,
@@ -306,9 +306,9 @@ object IosLauncherManager {
             val bmp: Bitmap = IosIconRenderer.renderAppIcon(
                 pm,
                 drawable,
-                if (style == IosIconRenderer.STYLE_ORIGINAL) IosIconRenderer.STYLE_DARK_GLASS else style,
+                if (style == IosIconRenderer.STYLE_ORIGINAL) IosIconRenderer.STYLE_SQUIRCLE else style,
                 IosIconRenderer.tintColorFor(tintIdx),
-                144,
+                168,
             )
             val info = ShortcutInfo.Builder(ctx, "wakana_ios_sc_${pkg}_${style}_$tintIdx")
                 .setShortLabel(label)

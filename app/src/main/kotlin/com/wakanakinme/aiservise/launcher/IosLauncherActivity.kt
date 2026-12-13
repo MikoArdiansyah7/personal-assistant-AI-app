@@ -981,25 +981,18 @@ private fun IosLauncherScreen(
                         prefs.setLauncherSystemBarStyle(idx)
                         when (idx) {
                             1 -> {
-                                iconStyle = IosIconRenderer.STYLE_ANDROID_18
-                                prefs.setLauncherIconStyle(IosIconRenderer.STYLE_ANDROID_18)
                                 if (wallpaperIdx !in listOf(6, 7)) {
                                     wallpaperIdx = 7
                                     prefs.setLauncherWallpaper(7)
                                 }
                             }
                             2 -> {
-                                iconStyle = IosIconRenderer.STYLE_WAIFU_PASTEL
-                                prefs.setLauncherIconStyle(IosIconRenderer.STYLE_WAIFU_PASTEL)
                                 if (wallpaperIdx !in listOf(5, 6, 8)) {
                                     wallpaperIdx = 8
                                     prefs.setLauncherWallpaper(8)
                                 }
                             }
-                            else -> {
-                                iconStyle = IosIconRenderer.STYLE_DARK_GLASS
-                                prefs.setLauncherIconStyle(IosIconRenderer.STYLE_DARK_GLASS)
-                            }
+                            else -> Unit
                         }
                     },
                     testTagPrefix = "launcher_sheet_theme",
