@@ -2,9 +2,9 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.9.0` (`versionCode 10900`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.9.1` (`versionCode 10901`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.9.0)
+## 1. Fitur Utama (hingga v1.9.1)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
@@ -36,7 +36,7 @@ Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan mo
 8. **Peluncur Kamera Instan:** Akses cepat mode foto maupun video.
 9. **Waterpass Level & Kompas:** Pengukur kemiringan dan arah kompas langsung dari sensor asli perangkat.
 10. **Clipboard Privacy Guard:** Pembersih papan klip sekali ketuk dan auto-clear 60 detik.
-11. **Launcher, Widget & Ikon iPhone 17 / 18 Pro Max (100% Opsional):** Launcher Liquid Glass dengan Dock mengambang, Spotlight Search, halaman kustom, Perpustakaan Aplikasi berkategori, & **Ganti Wallpaper Galeri**; widget **Foto 4×4 / 6×4 / 4×6** (termasuk 3 widget foto + 2 widget jam/kontrol Android asli untuk beranda bawaan), **Ring Sistem (Baterai, RAM, CPU, GPU)**, detail baterai/Watt/suhu/voltase/FPS, **Ping + Unduh ↓ / Unggah ↑**, **CPU & GPU Tiap Core** saat Shizuku/ADB/Root aktif, serta **Pembersih RAM 1-Ketuk**; plus 4 gaya ikon (**Asli HP**, **Squircle**, **Dark Glass**, **Tinted Glass**) & semat pintasan ikon iOS.
+11. **Launcher, Widget & Ikon (iPhone 18 · Android 17/18 · Waifu, 100% Opsional):** Launcher Liquid Glass dengan 3 tema (**iPhone 18**, **Android 17/18 Expressive**, **Waifu Sakura**), **Gaya Icon Bar Sistem** terpisah, Dock mengambang, Spotlight Search, halaman kustom, Perpustakaan Aplikasi berkategori, & **Ganti Wallpaper Galeri**; widget **Info Spesifikasi HP `4×4`, `Panjang`, atau `Kombo`** (Model HP, Hz maks layar terdeteksi, 4 ring Baterai/RAM/CPU/GPU, Watt/°C/V/FPS, Ping/Net, & **Bersih RAM**), **Android 17/18 At-a-Glance**, **Waifu Companion**, **Foto 4×4 / 6×4 / 4×6**, serta **CPU & GPU Tiap Core** saat Shizuku/ADB/Root aktif (total 9 widget Android asli siap pasang ke beranda HP biasa); 6 gaya ikon (**Asli HP**, **Squircle**, **Dark Glass**, **Tinted**, **Android 18**, **Waifu Pastel**); serta penyesuaian refresh rate maksimum layar (120–244+ Hz) dan polling 2.0–5.0 detik yang berhenti otomatis saat di latar belakang.
 
 ### Perekam Layar, FPS Real-Time & Firewall Privasi
 - **Perekam Layar (Android 8+):** Video MP4 (H.264 / H.265 HEVC / MPEG_4_SP), audio internal (Android 10+), mikrofon, atau campuran keduanya dengan pemotong segmen file otomatis (100–4000 MB).
@@ -55,7 +55,7 @@ WakanaKinmeAiServise
 ├─ gradle/                    libs.versions.toml, Gradle Wrapper
 ├─ build.gradle.kts           konfigurasi root Gradle
 ├─ settings.gradle.kts        modul `:app`
-├─ version.properties         VERSION_NAME & VERSION_CODE (1.9.0 / 10900)
+├─ version.properties         VERSION_NAME & VERSION_CODE (1.9.1 / 10901)
 ├─ app/
 │  ├─ build.gradle.kts        konfigurasi Android & Jetpack Compose Material 3
 │  └─ src/main/

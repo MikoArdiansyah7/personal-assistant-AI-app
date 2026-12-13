@@ -32,8 +32,10 @@ object IosIconRenderer {
     const val STYLE_SQUIRCLE = 1
     const val STYLE_DARK_GLASS = 2
     const val STYLE_TINTED_GLASS = 3
+    const val STYLE_ANDROID_18 = 4
+    const val STYLE_WAIFU_PASTEL = 5
 
-    val STYLE_LABELS = listOf("Asli HP", "Squircle", "Dark Glass", "Tinted")
+    val STYLE_LABELS = listOf("Asli HP", "Squircle", "Dark Glass", "Tinted", "Android 18", "Waifu")
     val TINT_LABELS = listOf("Titanium Perak", "Biru Pasifik", "Oranye Desert", "Zamrud", "Ungu Cosmic")
     val TINT_COLORS = intArrayOf(
         0xFFE4E8F0.toInt(), // Titanium Silver
@@ -123,6 +125,42 @@ object IosIconRenderer {
                     c.drawRect(rect, bgPaint)
                     drawDarkOrTintedForeground(c, drawable, sizePx, tint = tintColor)
                     drawGlassBorder(c, rect, radius, s, strongRim = true, tintEdge = tintColor)
+                }
+            }
+
+            STYLE_ANDROID_18 -> {
+                val m3Radius = s * 0.34f
+                val m3Shape = Path().apply {
+                    addRoundRect(rect, m3Radius, m3Radius, Path.Direction.CW)
+                }
+                c.withSave {
+                    c.clipPath(m3Shape)
+                    val accent = if (tintColor == TINT_COLORS[0]) 0xFF7FD0FF.toInt() else tintColor
+                    val topM3 = blendColor(0xFF1C2738.toInt(), accent, 0.28f)
+                    val botM3 = blendColor(0xFF111824.toInt(), accent, 0.14f)
+                    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(0f, 0f, s, s, topM3, botM3, Shader.TileMode.CLAMP)
+                    }
+                    c.drawRect(rect, bgPaint)
+                    drawDarkOrTintedForeground(c, drawable, sizePx, tint = accent)
+                    drawGlassBorder(c, rect, m3Radius, s, strongRim = true, tintEdge = accent)
+                }
+            }
+
+            STYLE_WAIFU_PASTEL -> {
+                c.withSave {
+                    c.clipPath(squircle)
+                    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, s, s,
+                            0xFF331D38.toInt(),
+                            0xFF171326.toInt(),
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    c.drawRect(rect, bgPaint)
+                    drawDarkOrTintedForeground(c, drawable, sizePx, tint = null)
+                    drawGlassBorder(c, rect, radius, s, strongRim = true, tintEdge = 0xFFFF9CE3.toInt())
                 }
             }
         }

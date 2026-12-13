@@ -1,5 +1,12 @@
 # Riwayat perubahan
 
+## 1.9.1 - 2026-12-13
+Penambahan tema & widget **Android 17 / 18 Expressive**, **Waifu Companion**, **Gaya Icon Bar Sistem**, **Widget Info Spesifikasi HP 4×4 & Panjang**, serta penyesuaian **Refresh Rate Maksimal Perangkat (120–244+ Hz)** dan efisiensi CPU/GPU/RAM khusus pada Launcher opsional.
+- **Tema & Gaya Ikon Baru (`Android 18` & `Waifu`):** Launcher kini mendukung 3 tema visual (**iPhone 18**, **Android 17/18 Expressive**, **Waifu Sakura**) dan 6 gaya ikon (**Asli HP**, **Squircle**, **Dark Glass**, **Tinted**, **Android 18**, **Waifu Pastel**) beserta **Gaya Icon Bar Sistem** terpisah (**Bar iPhone 18**, **Bar Android 17/18**, **Bar Waifu**, **Minimal**).
+- **Widget Android 17/18 At-a-Glance & Waifu Companion:** Tersedia di dalam Launcher maupun sebagai widget Beranda HP biasa (`IosAndroid18WidgetProvider` & `IosWaifuWidgetProvider`).
+- **Widget Info Spesifikasi HP `4×4` & `Panjang` (atau `Kombo`):** Menampilkan Model HP, versi Android, inti CPU, ABI, refresh rate maksimum layar terdeteksi, 4 ring Liquid Glass (Baterai, RAM, CPU, GPU), Watt/°C/V/FPS, Ping/Unduh/Unggah, dan 1-ketuk **Bersih RAM**, plus 2 widget Beranda HP (`IosSpecs4x4WidgetProvider` & `IosSpecsWideWidgetProvider`).
+- **Mulus Sesuai Hz Layar (90/120/144/240/244+ Hz) & Hemat Daya:** `IosLauncherActivity` meminta mode refresh rate maksimum yang didukung layar perangkat dengan animasi spring halus, sementara pembaruan info berjalan per **2.0–5.0 detik (bawaan 2.5 detik)** dan otomatis berhenti total saat Launcher berada di latar belakang agar tidak memengaruhi baterai maupun layanan inti Wakana lainnya.
+
 ## 1.9.0 - 2026-12-13
 Penambahan **Widget Foto 4×4 / 6×4 / 4×6**, **Ring Sistem Liquid Glass**, **Monitor Jaringan Ping / Unduh / Unggah**, **CPU & GPU Tiap Core (Shizuku/ADB/Root)**, **Pembersih RAM 1-Ketuk**, dan **Ganti Wallpaper Galeri** pada Launcher iOS & Beranda HP.
 - **Widget Foto Liquid Glass (`4×4`, `6×4`, `4×6`):** Bisa dipasang langsung di dalam Launcher iOS maupun ke layar Beranda HP biasa via 3 widget Android asli (`IosPhoto4x4WidgetProvider`, `IosPhoto6x4WidgetProvider`, `IosPhoto4x6WidgetProvider`), dengan pemilih foto sistem tanpa izin penyimpanan tambahan.

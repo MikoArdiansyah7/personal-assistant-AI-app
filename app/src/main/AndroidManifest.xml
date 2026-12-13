@@ -236,5 +236,53 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_ios_photo_4x6_info" />
         </receiver>
+
+        <receiver
+            android:name=".launcher.IosAndroid18WidgetProvider"
+            android:exported="true"
+            android:label="Wakana Android 17/18 Glance">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_android18_info" />
+        </receiver>
+
+        <receiver
+            android:name=".launcher.IosWaifuWidgetProvider"
+            android:exported="true"
+            android:label="Wakana Waifu Companion">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_waifu_info" />
+        </receiver>
+
+        <receiver
+            android:name=".launcher.IosSpecs4x4WidgetProvider"
+            android:exported="true"
+            android:label="Wakana Info Spek 4×4">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_specs_4x4_info" />
+        </receiver>
+
+        <receiver
+            android:name=".launcher.IosSpecsWideWidgetProvider"
+            android:exported="true"
+            android:label="Wakana Info Spek Panjang">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ios_specs_wide_info" />
+        </receiver>
     </application>
 </manifest>

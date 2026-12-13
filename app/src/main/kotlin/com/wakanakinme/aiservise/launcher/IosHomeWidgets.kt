@@ -16,11 +16,14 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.hardware.display.DisplayManager
 import android.net.VpnService
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.view.Display
 import android.widget.RemoteViews
 import android.widget.Toast
 import com.wakanakinme.aiservise.R
@@ -234,6 +237,271 @@ class IosPhoto4x6WidgetProvider : AppWidgetProvider() {
     }
 }
 
+class IosAndroid18WidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = buildViews(context)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+
+    companion object {
+        internal fun buildViews(ctx: Context): RemoteViews {
+            val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_android18)
+            val batt = readBatteryQuick(ctx)
+            val ramPct = readRamPctQuick(ctx)
+            val fps = FpsRepository.get()
+            val fpsPart = if (fps.ok()) " · ${fps.fps.roundToInt()} FPS" else ""
+            val tempPart = if (batt.tempC > 0f) String.format(Locale.US, " · %.0f°C", batt.tempC) else ""
+            val glance = when {
+                batt.charging -> "Mengisi daya${tempPart}${fpsPart}"
+                fps.ok() -> "Android 18 · ${fps.fps.roundToInt()} FPS"
+                else -> "Android 17/18 Expressive"
+            }
+            rv.setTextViewText(R.id.widget_a18_glance, glance)
+            rv.setTextViewText(
+                R.id.widget_a18_stats,
+                "BAT ${if (batt.pct >= 0) "${batt.pct}%" else "–"} · RAM ${if (ramPct >= 0) "$ramPct%" else "–"}$tempPart",
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_a18_ram_btn,
+                PendingIntent.getBroadcast(
+                    ctx,
+                    81,
+                    Intent(ctx, IosControlWidgetProvider::class.java).setAction(IosControlWidgetProvider.ACTION_CLEAN_RAM),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val openLauncher = Intent(ctx, IosLauncherActivity::class.java).apply {
+                putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            rv.setOnClickPendingIntent(
+                R.id.widget_a18_launcher_btn,
+                PendingIntent.getActivity(ctx, 82, openLauncher, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_a18_left,
+                PendingIntent.getActivity(
+                    ctx,
+                    83,
+                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            return rv
+        }
+    }
+}
+
+class IosWaifuWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = buildViews(context)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+
+    companion object {
+        internal fun buildViews(ctx: Context): RemoteViews {
+            val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_waifu)
+            val raw = CustomImageStore.loadWidgetPhotoBitmap(ctx, maxDim = 256)
+                ?: BitmapFactory.decodeResource(ctx.resources, R.drawable.app_bg_custom)
+            if (raw != null) {
+                rv.setImageViewBitmap(R.id.widget_waifu_avatar, IosPhotoWidgetHelper.cropRounded(raw, 192, 192, 36f))
+            }
+            val batt = readBatteryQuick(ctx)
+            val ramPct = readRamPctQuick(ctx)
+            val quote = when {
+                batt.pct in 0..19 && !batt.charging -> "Energi tinggal ${batt.pct}%, jangan lupa dicas ya~"
+                batt.tempC >= 41f -> "Suhu ${String.format(Locale.US, "%.0f°C", batt.tempC)}, istirahatkan HP sebentar!"
+                ramPct >= 78 -> "RAM penuh ($ramPct%), ketuk Bersih RAM biar enteng!"
+                batt.charging -> "Sedang mengisi daya (${batt.pct}%), tetap semangat!"
+                else -> "Semua sistem ringan & aman~ Siap dipakai!"
+            }
+            rv.setTextViewText(R.id.widget_waifu_quote, quote)
+            val fps = FpsRepository.get()
+            val fpsStr = if (fps.ok()) " · ${fps.fps.roundToInt()} FPS" else ""
+            rv.setTextViewText(
+                R.id.widget_waifu_stats,
+                "BAT ${if (batt.pct >= 0) "${batt.pct}%" else "–"} · RAM ${if (ramPct >= 0) "$ramPct%" else "–"}$fpsStr",
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_waifu_ram_btn,
+                PendingIntent.getBroadcast(
+                    ctx,
+                    91,
+                    Intent(ctx, IosControlWidgetProvider::class.java).setAction(IosControlWidgetProvider.ACTION_CLEAN_RAM),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val openLauncher = Intent(ctx, IosLauncherActivity::class.java).apply {
+                putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            rv.setOnClickPendingIntent(
+                R.id.widget_waifu_avatar,
+                PendingIntent.getActivity(ctx, 92, openLauncher, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_waifu_text_box,
+                PendingIntent.getActivity(ctx, 93, openLauncher, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            return rv
+        }
+    }
+}
+
+class IosSpecs4x4WidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = buildViews(context)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+
+    companion object {
+        internal fun buildViews(ctx: Context): RemoteViews {
+            val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_specs_4x4)
+            val maxHz = detectMaxDisplayHz(ctx)
+            val batt = readBatteryQuick(ctx)
+            val ramPct = readRamPctQuick(ctx)
+            val cores = Runtime.getRuntime().availableProcessors()
+            val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"
+            val fps = FpsRepository.get()
+
+            rv.setTextViewText(R.id.widget_specs44_device, "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+            rv.setTextViewText(R.id.widget_specs44_hz, "$maxHz Hz")
+            rv.setTextViewText(
+                R.id.widget_specs44_soc,
+                "Android ${Build.VERSION.RELEASE} · $cores Core · $abi",
+            )
+            val tempStr = if (batt.tempC > 0f) String.format(Locale.US, "%.1f°C", batt.tempC) else "–°C"
+            val voltStr = if (batt.voltMv > 0) String.format(Locale.US, "%.2fV", batt.voltMv / 1000f) else "–V"
+            val chargeLabel = if (batt.charging) "Cas" else "Daya"
+            rv.setTextViewText(
+                R.id.widget_specs44_batt,
+                "Baterai ${if (batt.pct >= 0) "${batt.pct}%" else "–"} ($chargeLabel)\n$tempStr · $voltStr",
+            )
+            val ramText = if (ramPct >= 0) "$ramPct%" else "–"
+            rv.setTextViewText(
+                R.id.widget_specs44_ram_cpu,
+                "RAM Terpakai $ramText · $cores Core CPU",
+            )
+            rv.setTextViewText(
+                R.id.widget_specs44_net,
+                if (fps.ok()) "FPS Aktif: ${fps.fps.roundToInt()} FPS · Refresh Maks $maxHz Hz" else "Refresh Layar Maks: $maxHz Hz",
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_specs44_ram_btn,
+                PendingIntent.getBroadcast(
+                    ctx,
+                    101,
+                    Intent(ctx, IosControlWidgetProvider::class.java).setAction(IosControlWidgetProvider.ACTION_CLEAN_RAM),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_specs44_open_btn,
+                PendingIntent.getActivity(
+                    ctx,
+                    102,
+                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            return rv
+        }
+    }
+}
+
+class IosSpecsWideWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val views = buildViews(context)
+        for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
+    }
+
+    companion object {
+        internal fun buildViews(ctx: Context): RemoteViews {
+            val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_specs_wide)
+            val maxHz = detectMaxDisplayHz(ctx)
+            val batt = readBatteryQuick(ctx)
+            val ramPct = readRamPctQuick(ctx)
+            val cores = Runtime.getRuntime().availableProcessors()
+            val fps = FpsRepository.get()
+
+            rv.setTextViewText(
+                R.id.widget_specs_wide_title,
+                "${Build.MODEL} · $maxHz Hz · Android ${Build.VERSION.RELEASE}",
+            )
+            val tempStr = if (batt.tempC > 0f) String.format(Locale.US, "%.1f°C", batt.tempC) else "–"
+            val fpsStr = if (fps.ok()) "${fps.fps.roundToInt()} FPS" else "$maxHz Hz"
+            rv.setTextViewText(
+                R.id.widget_specs_wide_line1,
+                "BAT ${if (batt.pct >= 0) "${batt.pct}%" else "–"} ($tempStr) · RAM ${if (ramPct >= 0) "$ramPct%" else "–"} · $fpsStr",
+            )
+            rv.setTextViewText(
+                R.id.widget_specs_wide_line2,
+                "$cores Core CPU · ${Build.HARDWARE} · Ketuk Bersih RAM",
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_specs_wide_ram_btn,
+                PendingIntent.getBroadcast(
+                    ctx,
+                    111,
+                    Intent(ctx, IosControlWidgetProvider::class.java).setAction(IosControlWidgetProvider.ACTION_CLEAN_RAM),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            rv.setOnClickPendingIntent(
+                R.id.widget_specs_wide_info,
+                PendingIntent.getActivity(
+                    ctx,
+                    112,
+                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            return rv
+        }
+    }
+}
+
+internal fun detectMaxDisplayHz(ctx: Context): Int {
+    return try {
+        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+        val maxRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
+        maxRate.roundToInt().coerceAtLeast(60)
+    } catch (_: Throwable) {
+        60
+    }
+}
+
+private data class QuickBattInfo(val pct: Int, val tempC: Float, val charging: Boolean, val voltMv: Int)
+
+private fun readBatteryQuick(ctx: Context): QuickBattInfo {
+    val sticky = try {
+        ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    } catch (_: Throwable) {
+        null
+    } ?: return QuickBattInfo(-1, 0f, false, 0)
+    val lv = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val sc = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+    val tp = sticky.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+    val mv = sticky.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+    val st = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+    val plugged = sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+    val pct = if (lv >= 0 && sc > 0) (lv * 100f / sc).roundToInt() else -1
+    val tempC = if (tp != Int.MIN_VALUE) tp / 10f else 0f
+    return QuickBattInfo(pct, tempC, st == BatteryManager.BATTERY_STATUS_CHARGING || plugged, mv)
+}
+
+private fun readRamPctQuick(ctx: Context): Int {
+    return try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(mi)
+        if (mi.totalMem > 0) (((mi.totalMem - mi.availMem) * 100.0) / mi.totalMem).roundToInt() else -1
+    } catch (_: Throwable) {
+        -1
+    }
+}
+
 private object IosPhotoWidgetHelper {
     fun buildViews(ctx: Context, targetW: Int, targetH: Int, reqCode: Int): RemoteViews {
         val rv = RemoteViews(ctx.packageName, R.layout.widget_ios_photo)
@@ -261,7 +529,7 @@ private object IosPhotoWidgetHelper {
         return rv
     }
 
-    private fun cropRounded(src: Bitmap, outW: Int, outH: Int, radius: Float): Bitmap {
+    internal fun cropRounded(src: Bitmap, outW: Int, outH: Int, radius: Float): Bitmap {
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -310,6 +578,26 @@ object IosWidgetUpdater {
             if (p46.isNotEmpty()) {
                 val views = IosPhotoWidgetHelper.buildViews(ctx, 380, 580, 73)
                 for (id in p46) awm.updateAppWidget(id, views)
+            }
+            val a18Ids = awm.getAppWidgetIds(ComponentName(ctx, IosAndroid18WidgetProvider::class.java))
+            if (a18Ids.isNotEmpty()) {
+                val views = IosAndroid18WidgetProvider.buildViews(ctx)
+                for (id in a18Ids) awm.updateAppWidget(id, views)
+            }
+            val waifuIds = awm.getAppWidgetIds(ComponentName(ctx, IosWaifuWidgetProvider::class.java))
+            if (waifuIds.isNotEmpty()) {
+                val views = IosWaifuWidgetProvider.buildViews(ctx)
+                for (id in waifuIds) awm.updateAppWidget(id, views)
+            }
+            val specs44Ids = awm.getAppWidgetIds(ComponentName(ctx, IosSpecs4x4WidgetProvider::class.java))
+            if (specs44Ids.isNotEmpty()) {
+                val views = IosSpecs4x4WidgetProvider.buildViews(ctx)
+                for (id in specs44Ids) awm.updateAppWidget(id, views)
+            }
+            val specsWideIds = awm.getAppWidgetIds(ComponentName(ctx, IosSpecsWideWidgetProvider::class.java))
+            if (specsWideIds.isNotEmpty()) {
+                val views = IosSpecsWideWidgetProvider.buildViews(ctx)
+                for (id in specsWideIds) awm.updateAppWidget(id, views)
             }
         } catch (_: Throwable) {
         }

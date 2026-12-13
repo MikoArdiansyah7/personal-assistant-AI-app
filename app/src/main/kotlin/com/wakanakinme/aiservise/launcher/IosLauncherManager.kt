@@ -37,6 +37,10 @@ data class LauncherAppEntry(
 object IosLauncherManager {
     private const val HOME_ALIAS_CLASS = "com.wakanakinme.aiservise.launcher.IosLauncherHomeAlias"
 
+    val THEME_LABELS = listOf("iPhone 18", "Android 17/18", "Waifu")
+
+    val SYSTEM_BAR_LABELS = listOf("Bar iPhone 18", "Bar Android 17/18", "Bar Waifu", "Minimal")
+
     val WALLPAPER_LABELS = listOf(
         "Obsidian Titanium",
         "Pacific Blue",
@@ -45,9 +49,13 @@ object IosLauncherManager {
         "Pure OLED",
         "Ilustrasi",
         "Galeri Kustom",
+        "Android 17/18",
+        "Waifu Sakura",
     )
 
     val PHOTO_ASPECT_LABELS = listOf("4×4", "6×4", "4×6")
+
+    val SPEC_LAYOUT_LABELS = listOf("Panjang", "Kotak 4×4", "Kombo")
 
     fun homeAliasComponent(ctx: Context): ComponentName =
         ComponentName(ctx, HOME_ALIAS_CLASS)
@@ -134,7 +142,7 @@ object IosLauncherManager {
             } catch (_: Throwable) {
                 pm.defaultActivityIcon
             }
-            val bmp = IosIconRenderer.renderAppIcon(pm, rawDrawable, iconStyle, tintColor, 144)
+            val bmp = IosIconRenderer.renderAppIcon(pm, rawDrawable, iconStyle, tintColor, 120)
             out.add(
                 LauncherAppEntry(
                     packageName = pkg,
@@ -255,6 +263,10 @@ object IosLauncherManager {
     fun requestPinPhoto4x4Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosPhoto4x4WidgetProvider::class.java)
     fun requestPinPhoto6x4Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosPhoto6x4WidgetProvider::class.java)
     fun requestPinPhoto4x6Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosPhoto4x6WidgetProvider::class.java)
+    fun requestPinAndroid18Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosAndroid18WidgetProvider::class.java)
+    fun requestPinWaifuWidget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosWaifuWidgetProvider::class.java)
+    fun requestPinSpecs4x4Widget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosSpecs4x4WidgetProvider::class.java)
+    fun requestPinSpecsWideWidget(ctx: Context): Boolean = pinWidgetProvider(ctx, IosSpecsWideWidgetProvider::class.java)
 
     private fun pinWidgetProvider(ctx: Context, cls: Class<*>): Boolean {
         if (Build.VERSION.SDK_INT < 26) return false

@@ -350,26 +350,38 @@ class Prefs private constructor(context: Context) {
     fun autoClearClipEnabled(): Boolean = bool("pro_auto_clear_clip", false)
     fun setAutoClearClipEnabled(v: Boolean) = setBool("pro_auto_clear_clip", v)
 
-    // ---- optional iPhone 17 / 18 Pro Max launcher, widgets & icons ----
+    // ---- optional iPhone 17/18, Android 17/18 & Waifu launcher, widgets & icons ----
     fun iosLauncherHomeEnabled(): Boolean = bool("ios_launcher_home_enabled", false)
     fun setIosLauncherHomeEnabled(v: Boolean) = setBool("ios_launcher_home_enabled", v)
 
-    /** 0 = Asli HP, 1 = Squircle iPhone, 2 = Dark Glass, 3 = Tinted Glass */
-    fun launcherIconStyle(): Int = integer("launcher_icon_style", 2).coerceIn(0, 3)
-    fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 3))
+    /** 0 = iPhone 18 Pro Max, 1 = Android 17/18 Expressive, 2 = Waifu Liquid Glass */
+    fun launcherThemeMode(): Int = integer("launcher_theme_mode", 0).coerceIn(0, 2)
+    fun setLauncherThemeMode(v: Int) = setInt("launcher_theme_mode", v.coerceIn(0, 2))
+
+    /** 0 = Bar iPhone 18, 1 = Bar Android 17/18, 2 = Bar Waifu, 3 = Minimal */
+    fun launcherSystemBarStyle(): Int = integer("launcher_sys_bar_style", 0).coerceIn(0, 3)
+    fun setLauncherSystemBarStyle(v: Int) = setInt("launcher_sys_bar_style", v.coerceIn(0, 3))
+
+    /** 0 = Asli HP, 1 = Squircle, 2 = Dark Glass, 3 = Tinted Glass, 4 = Android 17/18, 5 = Waifu Pastel */
+    fun launcherIconStyle(): Int = integer("launcher_icon_style", 2).coerceIn(0, 5)
+    fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 5))
 
     /** 0 = Titanium Perak, 1 = Biru Pasifik, 2 = Oranye Desert, 3 = Zamrud, 4 = Ungu Cosmic */
     fun launcherTintIndex(): Int = integer("launcher_tint_index", 0).coerceIn(0, 4)
     fun setLauncherTintIndex(v: Int) = setInt("launcher_tint_index", v.coerceIn(0, 4))
 
-    /** 0 = Obsidian, 1 = Pacific, 2 = Desert, 3 = Emerald, 4 = Pure OLED, 5 = Ilustrasi, 6 = Kustom Galeri */
-    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 6)
-    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 6))
+    /** 0..6 existing presets/custom + 7 = Android 17/18 Expressive + 8 = Waifu Sakura */
+    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 8)
+    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 8))
 
     fun launcherWidgetClock(): Boolean = bool("launcher_w_clock", true)
     fun setLauncherWidgetClock(v: Boolean) = setBool("launcher_w_clock", v)
     fun launcherWidgetTelemetry(): Boolean = bool("launcher_w_telemetry", true)
     fun setLauncherWidgetTelemetry(v: Boolean) = setBool("launcher_w_telemetry", v)
+    fun launcherWidgetAtAGlance(): Boolean = bool("launcher_w_at_a_glance", true)
+    fun setLauncherWidgetAtAGlance(v: Boolean) = setBool("launcher_w_at_a_glance", v)
+    fun launcherWidgetWaifu(): Boolean = bool("launcher_w_waifu", true)
+    fun setLauncherWidgetWaifu(v: Boolean) = setBool("launcher_w_waifu", v)
     fun launcherWidgetNetwork(): Boolean = bool("launcher_w_network", true)
     fun setLauncherWidgetNetwork(v: Boolean) = setBool("launcher_w_network", v)
     fun launcherWidgetCores(): Boolean = bool("launcher_w_cores", true)
@@ -380,6 +392,14 @@ class Prefs private constructor(context: Context) {
     fun setLauncherWidgetMedia(v: Boolean) = setBool("launcher_w_media", v)
     fun launcherWidgetPhoto(): Boolean = bool("launcher_w_photo", false)
     fun setLauncherWidgetPhoto(v: Boolean) = setBool("launcher_w_photo", v)
+
+    /** Telemetry reload cadence in launcher when visible (default 2500ms for low CPU/GPU/battery). */
+    fun launcherRefreshIntervalMs(): Int = integer("launcher_refresh_ms", 2500).coerceIn(2000, 5000)
+    fun setLauncherRefreshIntervalMs(v: Int) = setInt("launcher_refresh_ms", v.coerceIn(2000, 5000))
+
+    /** 0 = Panjang, 1 = Kotak 4x4, 2 = Kombo 4x4 + Panjang */
+    fun launcherSpecLayout(): Int = integer("launcher_spec_layout", 1).coerceIn(0, 2)
+    fun setLauncherSpecLayout(v: Int) = setInt("launcher_spec_layout", v.coerceIn(0, 2))
 
     /** 0 = 4x4, 1 = 6x4 (lebar), 2 = 4x6 (tinggi) */
     fun launcherPhotoAspect(): Int = integer("launcher_photo_aspect", 0).coerceIn(0, 2)

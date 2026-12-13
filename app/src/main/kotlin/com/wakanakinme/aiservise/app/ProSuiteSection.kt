@@ -130,6 +130,7 @@ fun LazyListScope.proSuiteItems(
     item(key = "pro_clipboard_guard") { ClipboardPrivacyCard(onToast) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
     val context = LocalContext.current
@@ -139,6 +140,10 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
 
     var homeEnabled by remember { mutableStateOf(prefs.iosLauncherHomeEnabled()) }
     var isDefaultHome by remember { mutableStateOf(IosLauncherManager.isDefaultHomeLauncher(context)) }
+    var themeMode by remember { mutableIntStateOf(prefs.launcherThemeMode()) }
+    var systemBarStyle by remember { mutableIntStateOf(prefs.launcherSystemBarStyle()) }
+    var specLayout by remember { mutableIntStateOf(prefs.launcherSpecLayout()) }
+    var refreshMs by remember { mutableIntStateOf(prefs.launcherRefreshIntervalMs()) }
     var iconStyle by remember { mutableIntStateOf(prefs.launcherIconStyle()) }
     var tintIdx by remember { mutableIntStateOf(prefs.launcherTintIndex()) }
     var photoAspect by remember { mutableIntStateOf(prefs.launcherPhotoAspect()) }
@@ -187,6 +192,10 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 homeEnabled = prefs.iosLauncherHomeEnabled()
                 isDefaultHome = IosLauncherManager.isDefaultHomeLauncher(context)
+                themeMode = prefs.launcherThemeMode()
+                systemBarStyle = prefs.launcherSystemBarStyle()
+                specLayout = prefs.launcherSpecLayout()
+                refreshMs = prefs.launcherRefreshIntervalMs()
                 iconStyle = prefs.launcherIconStyle()
                 tintIdx = prefs.launcherTintIndex()
                 photoAspect = prefs.launcherPhotoAspect()
@@ -197,10 +206,10 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
     }
 
     WakanaCard {
-        WakanaSectionTitle("Launcher, Widget & Ikon iPhone 17/18 Pro Max (Opsional)")
+        WakanaSectionTitle("Launcher, Widget & Ikon (iPhone 18 · Android 17/18 · Waifu)")
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Semua bersifat opsional: Anda bisa mengaktifkan Launcher penuh dengan ring telemetri, CPU/GPU per core, ping, pembersih RAM, & widget foto — atau cukup memasang Widget/Ikon ke beranda HP biasa.",
+            text = "100% opsional & hemat daya (mengikuti Hz layar HP hingga 120–244+ Hz, telemetri otomatis berhenti saat di latar belakang, tanpa pengaruh ke layanan inti Wakana).",
             style = MaterialTheme.typography.bodySmall,
             color = WakanaPalette.Mist,
         )
@@ -257,20 +266,122 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
 
         WakanaHairline()
         Text(
-            text = "Gaya Ikon Aplikasi (Opsional)",
+            text = "Tema Launcher (iPhone 18 · Android 17/18 · Waifu)",
             style = MaterialTheme.typography.bodySmall,
             color = WakanaPalette.Mist,
         )
         Spacer(modifier = Modifier.height(8.dp))
         WakanaSegmented(
-            options = IosIconRenderer.STYLE_LABELS,
-            selectedIndex = iconStyle,
+            options = IosLauncherManager.THEME_LABELS,
+            selectedIndex = themeMode,
             onSelected = { idx ->
-                iconStyle = idx
-                prefs.setLauncherIconStyle(idx)
+                themeMode = idx
+                prefs.setLauncherThemeMode(idx)
+                systemBarStyle = idx
+                prefs.setLauncherSystemBarStyle(idx)
+                when (idx) {
+                    1 -> {
+                        iconStyle = IosIconRenderer.STYLE_ANDROID_18
+                        prefs.setLauncherIconStyle(IosIconRenderer.STYLE_ANDROID_18)
+                        if (prefs.launcherWallpaper() !in listOf(6, 7)) {
+                            prefs.setLauncherWallpaper(7)
+                        }
+                    }
+                    2 -> {
+                        iconStyle = IosIconRenderer.STYLE_WAIFU_PASTEL
+                        prefs.setLauncherIconStyle(IosIconRenderer.STYLE_WAIFU_PASTEL)
+                        if (prefs.launcherWallpaper() !in listOf(5, 6, 8)) {
+                            prefs.setLauncherWallpaper(8)
+                        }
+                    }
+                    else -> {
+                        iconStyle = IosIconRenderer.STYLE_DARK_GLASS
+                        prefs.setLauncherIconStyle(IosIconRenderer.STYLE_DARK_GLASS)
+                    }
+                }
             },
-            testTagPrefix = "pro_ios_icon_style",
+            testTagPrefix = "pro_ios_theme",
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Gaya Icon Bar Sistem di Launcher",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 2,
+        ) {
+            IosLauncherManager.SYSTEM_BAR_LABELS.forEachIndexed { idx, label ->
+                val selected = idx == systemBarStyle
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color(0x1EFFFFFF))
+                        .border(1.dp, if (selected) WakanaPalette.White else WakanaPalette.Line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            systemBarStyle = idx
+                            prefs.setLauncherSystemBarStyle(idx)
+                        }
+                        .testTag("pro_ios_sys_bar_$idx")
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) WakanaPalette.Black else WakanaPalette.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        WakanaHairline()
+        Text(
+            text = "Gaya Ikon Aplikasi (Opsional)",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 3,
+        ) {
+            IosIconRenderer.STYLE_LABELS.forEachIndexed { idx, label ->
+                val selected = idx == iconStyle
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color(0x1EFFFFFF))
+                        .border(1.dp, if (selected) WakanaPalette.White else WakanaPalette.Line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            iconStyle = idx
+                            prefs.setLauncherIconStyle(idx)
+                        }
+                        .testTag("pro_ios_icon_style_$idx")
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) WakanaPalette.Black else WakanaPalette.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
 
         if (iconStyle == IosIconRenderer.STYLE_TINTED_GLASS) {
             Spacer(modifier = Modifier.height(10.dp))
@@ -307,10 +418,95 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
 
         WakanaHairline()
         Text(
-            text = "Pasang ke Beranda HP Biasa (Tanpa Ganti Launcher)",
+            text = "Tata Letak Widget Info Spesifikasi & Interval Muat Ulang",
             style = MaterialTheme.typography.bodySmall,
             color = WakanaPalette.Mist,
         )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaSegmented(
+            options = IosLauncherManager.SPEC_LAYOUT_LABELS,
+            selectedIndex = specLayout,
+            onSelected = { idx ->
+                specLayout = idx
+                prefs.setLauncherSpecLayout(idx)
+            },
+            testTagPrefix = "pro_ios_spec_layout",
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        val refreshChoices = listOf(2000, 2500, 3000, 4000)
+        val refreshLabels = listOf("2.0d", "2.5d", "3.0d", "4.0d")
+        WakanaSegmented(
+            options = refreshLabels,
+            selectedIndex = refreshChoices.indexOfFirst { it >= refreshMs }.let { if (it >= 0) it else 1 },
+            onSelected = { idx ->
+                refreshMs = refreshChoices[idx]
+                prefs.setLauncherRefreshIntervalMs(refreshMs)
+            },
+            testTagPrefix = "pro_ios_refresh_ms",
+        )
+
+        WakanaHairline()
+        Text(
+            text = "Pasang Widget ke Beranda HP Biasa (Tanpa Ganti Launcher)",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WakanaButton(
+                text = "Info Spek 4×4",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinSpecs4x4Widget(context)
+                    onToast(
+                        if (ok) "Konfirmasi widget Info Spek 4×4 di layar Beranda" else "Tahan Beranda HP > Widget > Wakana Spek 4×4",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_specs_4x4"),
+            )
+            WakanaButton(
+                text = "Info Spek Panjang",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinSpecsWideWidget(context)
+                    onToast(
+                        if (ok) "Konfirmasi widget Info Spek Panjang di layar Beranda" else "Tahan Beranda HP > Widget > Wakana Spek Panjang",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_specs_wide"),
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WakanaButton(
+                text = "Android 17/18",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinAndroid18Widget(context)
+                    onToast(
+                        if (ok) "Konfirmasi widget Android 17/18 di layar Beranda" else "Tahan Beranda HP > Widget > Wakana Android 18",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_android18"),
+            )
+            WakanaButton(
+                text = "Waifu Companion",
+                primary = false,
+                onClick = {
+                    val ok = IosLauncherManager.requestPinWaifuWidget(context)
+                    onToast(
+                        if (ok) "Konfirmasi widget Waifu Companion di layar Beranda" else "Tahan Beranda HP > Widget > Wakana Waifu",
+                    )
+                },
+                modifier = Modifier.weight(1f).testTag("pro_ios_pin_waifu"),
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         WakanaButton(
             text = "Pasang Widget Jam & FPS (iOS)",
@@ -438,17 +634,15 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
             },
             text = {
                 Text(
-                    text = "A. Cara Aktifkan Launcher iOS (Opsional):\n" +
-                        "1. Ketuk 'Buka Pratinjau Launcher iOS' jika ingin mencoba lebih dulu tanpa mengubah Beranda HP.\n" +
-                        "2. Untuk menjadikan Launcher Utama, nyalakan saklar 'Aktifkan Launcher Beranda iOS (Opsional)'.\n" +
-                        "3. Pada halaman Aplikasi Beranda / Home App sistem yang muncul, pilih 'Wakana iOS Beranda'.\n" +
-                        "4. Untuk membuat halaman baru: ketuk '+ Halaman' di pojok atas Launcher (atau tahan ikon aplikasi > Pindahkan ke Halaman > Buat Halaman Baru).\n" +
-                        "5. Untuk kembali ke launcher bawaan HP kapan saja, matikan saklar di atas atau pilih launcher asal HP.\n\n" +
+                    text = "A. Cara Aktifkan Launcher (iPhone 18 / Android 17-18 / Waifu):\n" +
+                        "1. Ketuk 'Buka Pratinjau Launcher iOS' untuk mencoba tanpa mengubah Beranda HP.\n" +
+                        "2. Untuk menjadikan Launcher Utama, nyalakan saklar 'Aktifkan Launcher Beranda iOS (Opsional)' lalu pilih 'Wakana iOS Beranda'.\n" +
+                        "3. Launcher otomatis menyesuaikan Hz layar tertinggi HP Anda (90/120/144/240/244+ Hz) dan menghentikan telemetri saat di latar belakang agar hemat RAM, CPU, GPU, & baterai.\n" +
+                        "4. Untuk membuat halaman baru: ketuk '+ Halaman' di pojok atas Launcher (atau tahan ikon aplikasi > Pindahkan ke Halaman).\n\n" +
                         "B. Cara Pasang Widget & Ikon Tanpa Ganti Launcher:\n" +
-                        "1. Biarkan saklar Launcher iOS dalam keadaan Mati.\n" +
-                        "2. Pilih Gaya Ikon (Squircle / Dark Glass / Tinted) di kartu ini.\n" +
-                        "3. Ketuk 'Pasang Widget Jam & FPS' atau 'Pasang Widget Kontrol Cepat' (atau tahan layar kosong Beranda HP > Widget > pilih Wakana).\n" +
-                        "4. Ketuk 'Pasang Ikon Aplikasi Gaya iPhone ke Beranda' lalu pilih aplikasinya.",
+                        "1. Biarkan saklar Launcher dalam keadaan Mati.\n" +
+                        "2. Pilih Gaya Ikon (Squircle / Dark Glass / Tinted / Android 18 / Waifu).\n" +
+                        "3. Pasang Widget Info Spek (4×4 atau Panjang), Android 17/18, Waifu Companion, Foto 4×4/6×4/4×6, Jam, atau Kontrol Cepat langsung dari kartu ini atau menu Widget Beranda HP.",
                     style = MaterialTheme.typography.bodySmall,
                     color = WakanaPalette.Silver,
                 )

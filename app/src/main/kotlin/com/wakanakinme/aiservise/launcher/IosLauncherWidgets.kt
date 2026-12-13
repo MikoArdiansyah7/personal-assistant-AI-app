@@ -7,7 +7,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.AlarmClock
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -34,9 +38,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Memory
@@ -45,8 +52,10 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -84,6 +93,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.Perms
@@ -135,6 +147,8 @@ fun IosLiquidWallpaper(
         2 -> Triple(Color(0xFF160D06), Color(0xFF6E3B18), Color(0xFF2B170A)) // Desert Titanium
         3 -> Triple(Color(0xFF041410), Color(0xFF125A44), Color(0xFF08261D)) // Emerald Aurora
         4 -> Triple(Color(0xFF000000), Color(0xFF040507), Color(0xFF000000)) // Pure OLED
+        7 -> Triple(Color(0xFF080E1C), Color(0xFF1A5B85), Color(0xFF2E2258)) // Android 17/18 Expressive
+        8 -> Triple(Color(0xFF110918), Color(0xFF832D68), Color(0xFF1B456A)) // Waifu Sakura Night
         else -> Triple(Color(0xFF07090E), Color(0xFF283142), Color(0xFF121620)) // Obsidian Titanium
     }
     Box(
@@ -208,23 +222,33 @@ fun IosLiquidWallpaper(
 @Composable
 fun IosGlassWidgetCard(
     modifier: Modifier = Modifier,
+    themeMode: Int = 0,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val corner = when (themeMode) {
+        1 -> 28.dp
+        2 -> 26.dp
+        else -> 24.dp
+    }
+    val shape = RoundedCornerShape(corner)
+    val fillColors = when (themeMode) {
+        1 -> listOf(Color(0x3E23344D), Color(0x280E1624)) // Android 17/18 Expressive
+        2 -> listOf(Color(0x3D3A213A), Color(0x28130D1B)) // Waifu Sakura Glass
+        else -> listOf(Color(0x40FFFFFF), Color(0x220C1017)) // iPhone 18 Liquid Glass
+    }
+    val rimColors = when (themeMode) {
+        1 -> listOf(Color(0x707FD0FF), Color(0x2080A8FF))
+        2 -> listOf(Color(0x75FF9CE3), Color(0x208CEBFF))
+        else -> listOf(Color(0x6EFFFFFF), Color(0x1EFFFFFF))
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0x40FFFFFF), Color(0x220C1017)),
-                ),
-            )
+            .background(Brush.verticalGradient(colors = fillColors))
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0x6EFFFFFF), Color(0x1EFFFFFF)),
-                ),
+                brush = Brush.verticalGradient(colors = rimColors),
                 shape = shape,
             )
             .then(
@@ -235,11 +259,184 @@ fun IosGlassWidgetCard(
     )
 }
 
+/**
+ * Optional themed system icon/status bar inside the launcher (iPhone 18 Pro Max, Android 17/18 Expressive,
+ * or Waifu Pill). Reads battery passively only while Launcher is visible.
+ */
+@Composable
+fun LauncherSystemIconBar(
+    barStyle: Int,
+    onClickSettings: () -> Unit,
+) {
+    if (barStyle == 3) return
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember { mutableStateOf(true) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var battPct by remember { mutableIntStateOf(-1) }
+    var battCharging by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) isResumed = true
+            if (event == Lifecycle.Event.ON_PAUSE) isResumed = false
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    LaunchedEffect(isResumed) {
+        while (isResumed) {
+            nowMs = System.currentTimeMillis()
+            delay(5000L)
+        }
+    }
+
+    DisposableEffect(isResumed) {
+        if (!isResumed) return@DisposableEffect onDispose { }
+        val recv = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent == null) return
+                val lv = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val sc = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                val st = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                if (lv >= 0 && sc > 0) battPct = (lv * 100f / sc).roundToInt()
+                battCharging = st == BatteryManager.BATTERY_STATUS_CHARGING || plugged
+            }
+        }
+        val sticky = try {
+            ContextCompat.registerReceiver(
+                context,
+                recv,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        } catch (_: Throwable) {
+            null
+        }
+        if (sticky != null) recv.onReceive(context, sticky)
+        onDispose {
+            try {
+                context.unregisterReceiver(recv)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val timeText = timeFmt.format(Date(nowMs))
+    val battText = if (battPct >= 0) "$battPct%" else "–"
+
+    val pillColor = when (barStyle) {
+        1 -> Color(0x3620354F)
+        2 -> Color(0x38422244)
+        else -> Color(0x2AFFFFFF)
+    }
+    val rimColor = when (barStyle) {
+        1 -> Color(0x557FD0FF)
+        2 -> Color(0x66FF9CE3)
+        else -> Color(0x40FFFFFF)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp)
+            .clip(CircleShape)
+            .background(pillColor)
+            .border(1.dp, rimColor, CircleShape)
+            .clickable(onClick = onClickSettings)
+            .testTag("launcher_system_icon_bar")
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (barStyle == 2) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = Color(0xFFFF9CE3),
+                    modifier = Modifier.size(13.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            } else if (barStyle == 1) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color(0xFF7FD0FF),
+                    modifier = Modifier.size(13.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+            Text(
+                text = when (barStyle) {
+                    1 -> "$timeText · Android 18"
+                    2 -> "$timeText · Wakana ♡"
+                    else -> "$timeText · iPhone 18"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = WakanaPalette.White,
+            )
+        }
+
+        if (barStyle == 0) {
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(10.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF000000))
+                    .border(0.8.dp, Color(0x44FFFFFF), CircleShape),
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SignalCellularAlt,
+                contentDescription = "Sinyal",
+                tint = WakanaPalette.White,
+                modifier = Modifier.size(13.dp),
+            )
+            Icon(
+                imageVector = Icons.Rounded.Wifi,
+                contentDescription = "Wi-Fi",
+                tint = if (barStyle == 1) Color(0xFF7FD0FF) else WakanaPalette.White,
+                modifier = Modifier.size(13.dp),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (battCharging) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "Mengisi daya",
+                        tint = Color(0xFF5CE09A),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Text(
+                    text = battText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (battCharging) Color(0xFF5CE09A) else WakanaPalette.White,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun IosLauncherWidgetsSection(
+    themeMode: Int,
+    specLayout: Int,
+    refreshIntervalMs: Int,
     showClock: Boolean,
     showTelemetry: Boolean,
+    showAtAGlance: Boolean,
+    showWaifu: Boolean,
     showNetwork: Boolean,
     showCores: Boolean,
     showControls: Boolean,
@@ -255,6 +452,7 @@ fun IosLauncherWidgetsSection(
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs.get(context) }
     val telemetryReader = remember { SystemTelemetryReader() }
+    val maxDisplayHz = remember(context) { detectMaxDisplayHz(context) }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var battPct by remember { mutableIntStateOf(-1) }
@@ -321,20 +519,46 @@ fun IosLauncherWidgetsSection(
         }
     }
 
-    LaunchedEffect(showClock, showTelemetry, showCores) {
-        while (true) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE -> isResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    LaunchedEffect(
+        isResumed,
+        refreshIntervalMs,
+        showClock,
+        showTelemetry,
+        showAtAGlance,
+        showWaifu,
+        showCores,
+    ) {
+        val stepMs = refreshIntervalMs.toLong().coerceIn(2000L, 5000L)
+        while (isResumed) {
             nowMs = System.currentTimeMillis()
-            if (showTelemetry || showCores) {
+            if (showTelemetry || showAtAGlance || showWaifu || showCores) {
                 refreshRamNow()
+            }
+            if (showTelemetry || showCores) {
                 val snap = withContext(Dispatchers.IO) { telemetryReader.sample(context) }
                 cpuGpu = snap
             }
-            delay(1500)
+            delay(stepMs)
         }
     }
 
-    DisposableEffect(showNetwork) {
-        val netMonitor = if (showNetwork) {
+    DisposableEffect(isResumed, showNetwork) {
+        val netMonitor = if (isResumed && showNetwork) {
             NetMonitor(context, prefs) { r ->
                 netPingMs = r.pingMs
                 netNote = r.note
@@ -347,7 +571,8 @@ fun IosLauncherWidgetsSection(
         onDispose { netMonitor?.stop() }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(isResumed) {
+        if (!isResumed) return@DisposableEffect onDispose { }
         val fpsL = FpsRepository.Listener { fpsState = it }
         val fwL = Runnable { fwRunning = FirewallVpnService.running }
         val recL = Runnable { recRunning = RecorderService.running }
@@ -409,6 +634,25 @@ fun IosLauncherWidgetsSection(
         }
     }
 
+    val toggleFirewall: () -> Unit = {
+        if (FirewallVpnService.running) {
+            FirewallVpnService.stop(context)
+        } else if (!Perms.accessibilityEnabled(context)) {
+            onToast("Aktifkan Aksesibilitas untuk Firewall")
+            Perms.launch(context, Perms.accessibilitySettings())
+        } else {
+            val prep = android.net.VpnService.prepare(context)
+            if (prep != null) {
+                context.startActivity(
+                    Intent(context, VpnPermissionActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } else {
+                FirewallVpnService.start(context)
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -422,6 +666,43 @@ fun IosLauncherWidgetsSection(
             )
         }
 
+        if (showWaifu) {
+            WaifuCompanionGlassWidget(
+                photoVersion = photoVersion,
+                battPct = battPct,
+                battTemp = battTemp,
+                battWatts = battWatts,
+                battCharging = battCharging,
+                ramPct = ramPct,
+                fpsState = fpsState,
+                cleaningRam = cleaningRam,
+                onCleanRam = runCleanRam,
+                onPickPhoto = onPickWidgetPhoto,
+                onOpenWakana = onOpenWakana,
+            )
+        }
+
+        if (showAtAGlance) {
+            Android18GlanceGlassWidget(
+                nowMs = nowMs,
+                battPct = battPct,
+                battTemp = battTemp,
+                battCharging = battCharging,
+                ramPct = ramPct,
+                fpsState = fpsState,
+                torchOn = torchOn,
+                fwRunning = fwRunning,
+                cleaningRam = cleaningRam,
+                onCleanRam = runCleanRam,
+                onTorch = {
+                    ProFeaturesEngine.toggleTorch(context)
+                    torchOn = ProFeaturesEngine.torchOn
+                },
+                onFirewall = toggleFirewall,
+                onOpenWakana = onOpenWakana,
+            )
+        }
+
         if (showClock || showTelemetry) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -430,6 +711,7 @@ fun IosLauncherWidgetsSection(
                 if (showClock) {
                     ClockGlassWidget(
                         nowMs = nowMs,
+                        themeMode = themeMode,
                         modifier = Modifier
                             .weight(1f)
                             .height(126.dp)
@@ -453,6 +735,7 @@ fun IosLauncherWidgetsSection(
                         battWatts = battWatts,
                         battCharging = battCharging,
                         fpsState = fpsState,
+                        themeMode = themeMode,
                         modifier = Modifier
                             .weight(1f)
                             .height(126.dp)
@@ -463,8 +746,34 @@ fun IosLauncherWidgetsSection(
             }
         }
 
-        if (showTelemetry) {
+        if (showTelemetry && (specLayout == 1 || specLayout == 2)) {
+            Specs4x4GlassWidget(
+                themeMode = themeMode,
+                maxDisplayHz = maxDisplayHz,
+                battPct = battPct,
+                battTemp = battTemp,
+                battVoltMv = battVoltMv,
+                battWatts = battWatts,
+                battCharging = battCharging,
+                ramPct = ramPct,
+                ramSub = "$ramUsedGb/$ramTotalGb GB",
+                cpuPct = cpuGpu.totalCpuPct,
+                gpuPct = cpuGpu.gpu.loadPct,
+                gpuSub = if (cpuGpu.gpu.freqMhz > 0) "${cpuGpu.gpu.freqMhz} MHz" else if (cpuGpu.shellAvailable) "Aktif" else "Shizuku",
+                fpsState = fpsState,
+                pingMs = netPingMs,
+                downBps = netDownBps,
+                upBps = netUpBps,
+                bitsUnit = prefs.netUnit() == 1,
+                cleaningRam = cleaningRam,
+                onCleanRam = runCleanRam,
+                onOpenWakana = onOpenWakana,
+            )
+        }
+
+        if (showTelemetry && (specLayout == 0 || specLayout == 2)) {
             RingsSystemGlassWidget(
+                themeMode = themeMode,
                 battPct = battPct,
                 battCharging = battCharging,
                 ramPct = ramPct,
@@ -480,6 +789,7 @@ fun IosLauncherWidgetsSection(
 
         if (showNetwork) {
             NetworkAndRamGlassWidget(
+                themeMode = themeMode,
                 pingMs = netPingMs,
                 pingNote = netNote,
                 downBps = netDownBps,
@@ -493,6 +803,7 @@ fun IosLauncherWidgetsSection(
 
         if (showCores) {
             CpuGpuCoresGlassWidget(
+                themeMode = themeMode,
                 snapshot = cpuGpu,
                 onOpenWakana = onOpenWakana,
             )
@@ -500,28 +811,12 @@ fun IosLauncherWidgetsSection(
 
         if (showControls) {
             QuickControlsGlassWidget(
+                themeMode = themeMode,
                 fwRunning = fwRunning,
                 recRunning = recRunning,
                 torchOn = torchOn,
                 cleaningRam = cleaningRam,
-                onFirewall = {
-                    if (FirewallVpnService.running) {
-                        FirewallVpnService.stop(context)
-                    } else if (!Perms.accessibilityEnabled(context)) {
-                        onToast("Aktifkan Aksesibilitas untuk Firewall")
-                        Perms.launch(context, Perms.accessibilitySettings())
-                    } else {
-                        val prep = android.net.VpnService.prepare(context)
-                        if (prep != null) {
-                            context.startActivity(
-                                Intent(context, VpnPermissionActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        } else {
-                            FirewallVpnService.start(context)
-                        }
-                    }
-                },
+                onFirewall = toggleFirewall,
                 onRecord = { RecorderService.toggle(context) },
                 onTorch = {
                     ProFeaturesEngine.toggleTorch(context)
@@ -533,7 +828,203 @@ fun IosLauncherWidgetsSection(
         }
 
         if (showMedia) {
-            MediaGlassWidget(media = mediaSnap)
+            MediaGlassWidget(themeMode = themeMode, media = mediaSnap)
+        }
+    }
+}
+
+@Composable
+private fun Specs4x4GlassWidget(
+    themeMode: Int,
+    maxDisplayHz: Int,
+    battPct: Int,
+    battTemp: Float,
+    battVoltMv: Int,
+    battWatts: Double,
+    battCharging: Boolean,
+    ramPct: Int,
+    ramSub: String,
+    cpuPct: Int,
+    gpuPct: Int,
+    gpuSub: String,
+    fpsState: FpsState,
+    pingMs: Int,
+    downBps: Long,
+    upBps: Long,
+    bitsUnit: Boolean,
+    cleaningRam: Boolean,
+    onCleanRam: () -> Unit,
+    onOpenWakana: () -> Unit,
+) {
+    val cpuCores = remember { Runtime.getRuntime().availableProcessors() }
+    val abi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64" }
+    val accent = when (themeMode) {
+        1 -> Color(0xFF7FD0FF)
+        2 -> Color(0xFFFF9CE3)
+        else -> Color(0xFFFF9F4A)
+    }
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        IosGlassWidgetCard(
+            themeMode = themeMode,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .testTag("launcher_widget_specs_4x4"),
+            onClick = onOpenWakana,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = WakanaPalette.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Android ${Build.VERSION.RELEASE} · $cpuCores Core · $abi",
+                            fontSize = 10.5.sp,
+                            color = WakanaPalette.Mist,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                    ) {
+                        Text(
+                            text = "$maxDisplayHz Hz",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    LiquidRingGauge(
+                        title = "Baterai",
+                        valueText = if (battPct >= 0) "$battPct%" else "–",
+                        subText = if (battCharging) "Cas" else "Daya",
+                        progress = if (battPct >= 0) battPct / 100f else 0f,
+                        ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
+                        onClick = onOpenWakana,
+                        modifier = Modifier.weight(1f),
+                        ringSize = 52.dp,
+                    )
+                    LiquidRingGauge(
+                        title = "RAM",
+                        valueText = "$ramPct%",
+                        subText = ramSub,
+                        progress = ramPct / 100f,
+                        ringColor = Color(0xFF64B5FF),
+                        onClick = onCleanRam,
+                        modifier = Modifier.weight(1f),
+                        ringSize = 52.dp,
+                    )
+                    LiquidRingGauge(
+                        title = "CPU",
+                        valueText = if (cpuPct >= 0) "$cpuPct%" else "–",
+                        subText = if (cpuPct >= 0) "$cpuCores Core" else "Shizuku",
+                        progress = if (cpuPct >= 0) cpuPct / 100f else 0f,
+                        ringColor = Color(0xFFC59BFF),
+                        onClick = onOpenWakana,
+                        modifier = Modifier.weight(1f),
+                        ringSize = 52.dp,
+                    )
+                    LiquidRingGauge(
+                        title = "GPU",
+                        valueText = if (gpuPct >= 0) "$gpuPct%" else "–",
+                        subText = gpuSub,
+                        progress = if (gpuPct >= 0) gpuPct / 100f else 0f,
+                        ringColor = Color(0xFFFF6B8B),
+                        onClick = onOpenWakana,
+                        modifier = Modifier.weight(1f),
+                        ringSize = 52.dp,
+                    )
+                }
+
+                val wattStr = if (abs(battWatts) > 0.2) String.format(Locale.US, "%+.1fW", battWatts) else "Siaga"
+                val tempStr = if (!battTemp.isNaN()) String.format(Locale.US, "%.1f°C", battTemp) else "–°C"
+                val voltStr = if (battVoltMv > 0) String.format(Locale.US, "%.2fV", battVoltMv / 1000f) else "–V"
+                val fpsStr = if (fpsState.ok()) "${fpsState.fps.roundToInt()} FPS" else "FPS –"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x1EFFFFFF))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "Daya: $wattStr · Suhu: $tempStr · $voltStr · $fpsStr",
+                        fontSize = 11.sp,
+                        color = WakanaPalette.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Ping ${NetMath.formatPing(pingMs)} · ↓ ${NetMath.formatRate(downBps, bitsUnit)} · ↑ ${NetMath.formatRate(upBps, bitsUnit)}",
+                        fontSize = 11.sp,
+                        color = WakanaPalette.Silver,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        onClick = onCleanRam,
+                        shape = CircleShape,
+                        color = Color(0x2E5CE09A),
+                        border = BorderStroke(1.dp, Color(0x705CE09A)),
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag("launcher_specs44_ram_btn"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF5CE09A),
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onOpenWakana,
+                        shape = CircleShape,
+                        color = Color(0x28FFFFFF),
+                        border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Detail Wakana",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = WakanaPalette.White,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -625,8 +1116,272 @@ private fun PhotoGlassWidget(
 }
 
 @Composable
+private fun WaifuCompanionGlassWidget(
+    photoVersion: Int,
+    battPct: Int,
+    battTemp: Float,
+    battWatts: Double,
+    battCharging: Boolean,
+    ramPct: Int,
+    fpsState: FpsState,
+    cleaningRam: Boolean,
+    onCleanRam: () -> Unit,
+    onPickPhoto: () -> Unit,
+    onOpenWakana: () -> Unit,
+) {
+    val context = LocalContext.current
+    var avatarBmp by remember { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(photoVersion) {
+        avatarBmp = withContext(Dispatchers.IO) {
+            CustomImageStore.loadWidgetPhotoBitmap(context, maxDim = 320)
+        }
+    }
+
+    val quote = when {
+        battPct in 0..19 && !battCharging -> "Energi tinggal $battPct%, ayo cas HP dulu~"
+        !battTemp.isNaN() && battTemp >= 41f -> String.format(Locale.US, "Suhu %.1f°C lumayan hangat, istirahat sebentar ya!", battTemp)
+        ramPct >= 78 -> "RAM terpakai $ramPct%, ketuk Bersih RAM biar lancar!"
+        battCharging -> String.format(Locale.US, "Lagi isi daya %+.1f W ($battPct%%), semangat~", battWatts)
+        fpsState.ok() -> "${fpsState.fps.roundToInt()} FPS stabil! Sistem ringan & aman."
+        else -> "Semua sistem ringan & aman~ Siap menemani!"
+    }
+
+    IosGlassWidgetCard(
+        themeMode = 2,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("launcher_widget_waifu"),
+        onClick = onOpenWakana,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(listOf(Color(0xFFFF9CE3), Color(0xFF7FD0FF))),
+                        shape = RoundedCornerShape(20.dp),
+                    )
+                    .clickable(onClick = onPickPhoto),
+            ) {
+                if (avatarBmp != null) {
+                    Image(
+                        bitmap = avatarBmp!!.asImageBitmap(),
+                        contentDescription = "Avatar Waifu",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.app_bg_custom),
+                        contentDescription = "Avatar Waifu Wakana",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = Color(0xFFFF9CE3),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Wakana Companion",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFFFB8EB),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = quote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WakanaPalette.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "BAT ${if (battPct >= 0) "$battPct%" else "–"} · RAM $ramPct% · Ketuk foto ganti",
+                    fontSize = 10.sp,
+                    color = WakanaPalette.Mist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                onClick = onCleanRam,
+                shape = CircleShape,
+                color = Color(0x36FF9CE3),
+                border = BorderStroke(1.dp, Color(0x70FF9CE3)),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("launcher_waifu_ram_btn"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CleaningServices,
+                        contentDescription = "Bersihkan RAM",
+                        tint = Color(0xFFFFB8EB),
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = if (cleaningRam) "…" else "RAM",
+                        fontSize = 10.sp,
+                        color = WakanaPalette.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Android18GlanceGlassWidget(
+    nowMs: Long,
+    battPct: Int,
+    battTemp: Float,
+    battCharging: Boolean,
+    ramPct: Int,
+    fpsState: FpsState,
+    torchOn: Boolean,
+    fwRunning: Boolean,
+    cleaningRam: Boolean,
+    onCleanRam: () -> Unit,
+    onTorch: () -> Unit,
+    onFirewall: () -> Unit,
+    onOpenWakana: () -> Unit,
+) {
+    val locale = remember { Locale.forLanguageTag("id-ID") }
+    val dateFmt = remember(locale) { SimpleDateFormat("EEEE, d MMMM", locale) }
+    val dateStr = dateFmt.format(Date(nowMs)).replaceFirstChar { it.uppercase() }
+    val tempStr = if (!battTemp.isNaN()) String.format(Locale.US, "%.1f°C", battTemp) else "–"
+    val fpsStr = if (fpsState.ok()) "${fpsState.fps.roundToInt()} FPS" else "Mode Hemat"
+
+    IosGlassWidgetCard(
+        themeMode = 1,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("launcher_widget_android18"),
+        onClick = onOpenWakana,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "At a Glance · Android 17/18",
+                        fontSize = 10.sp,
+                        color = Color(0xFF7FD0FF),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = dateStr,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = WakanaPalette.White,
+                        maxLines = 1,
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0x337FD0FF),
+                    border = BorderStroke(1.dp, Color(0x667FD0FF)),
+                ) {
+                    Text(
+                        text = "$fpsStr · $tempStr",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFBBE7FF),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ExpressivePillChip(
+                    label = if (cleaningRam) "Bersih…" else "RAM $ramPct%",
+                    active = cleaningRam,
+                    accent = Color(0xFF5CE09A),
+                    onClick = onCleanRam,
+                    modifier = Modifier.weight(1f),
+                )
+                ExpressivePillChip(
+                    label = if (fwRunning) "Firewall ON" else "Firewall",
+                    active = fwRunning,
+                    accent = Color(0xFF7FD0FF),
+                    onClick = onFirewall,
+                    modifier = Modifier.weight(1f),
+                )
+                ExpressivePillChip(
+                    label = if (torchOn) "Senter ON" else "Senter",
+                    active = torchOn,
+                    accent = Color(0xFFFFCC00),
+                    onClick = onTorch,
+                    modifier = Modifier.weight(1f),
+                )
+                ExpressivePillChip(
+                    label = if (battCharging) "Cas $battPct%" else "Bat ${if (battPct >= 0) "$battPct%" else "–"}",
+                    active = battCharging,
+                    accent = Color(0xFFFF9F4A),
+                    onClick = onOpenWakana,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressivePillChip(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (active) accent.copy(alpha = 0.28f) else Color(0x22FFFFFF),
+        border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.8f) else Color(0x33FFFFFF)),
+        modifier = modifier.heightIn(min = 40.dp),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (active) accent else WakanaPalette.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ClockGlassWidget(
     nowMs: Long,
+    themeMode: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -635,8 +1390,13 @@ private fun ClockGlassWidget(
     val dayFmt = remember(locale) { SimpleDateFormat("EEEE", locale) }
     val dateFmt = remember(locale) { SimpleDateFormat("d MMMM", locale) }
     val dateObj = Date(nowMs)
+    val dayColor = when (themeMode) {
+        1 -> Color(0xFF7FD0FF)
+        2 -> Color(0xFFFF9CE3)
+        else -> Color(0xFFFF9F4A)
+    }
 
-    IosGlassWidgetCard(modifier = modifier, onClick = onClick) {
+    IosGlassWidgetCard(modifier = modifier, themeMode = themeMode, onClick = onClick) {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -644,7 +1404,7 @@ private fun ClockGlassWidget(
             Text(
                 text = dayFmt.format(dateObj).replaceFirstChar { it.uppercase() },
                 style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFFFF9F4A),
+                color = dayColor,
             )
             Text(
                 text = timeFmt.format(dateObj),
@@ -670,10 +1430,11 @@ private fun BatteryDetailsGlassWidget(
     battWatts: Double,
     battCharging: Boolean,
     fpsState: FpsState,
+    themeMode: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    IosGlassWidgetCard(modifier = modifier, onClick = onClick) {
+    IosGlassWidgetCard(modifier = modifier, themeMode = themeMode, onClick = onClick) {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -730,6 +1491,7 @@ private fun BatteryDetailsGlassWidget(
 
 @Composable
 private fun RingsSystemGlassWidget(
+    themeMode: Int,
     battPct: Int,
     battCharging: Boolean,
     ramPct: Int,
@@ -741,7 +1503,10 @@ private fun RingsSystemGlassWidget(
     onCleanRam: () -> Unit,
     onOpenWakana: () -> Unit,
 ) {
-    IosGlassWidgetCard(modifier = Modifier.fillMaxWidth().testTag("launcher_widget_rings")) {
+    IosGlassWidgetCard(
+        themeMode = themeMode,
+        modifier = Modifier.fillMaxWidth().testTag("launcher_widget_rings"),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -749,7 +1514,11 @@ private fun RingsSystemGlassWidget(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Ring Sistem Liquid Glass",
+                    text = when (themeMode) {
+                        1 -> "Ring Sistem Material 18"
+                        2 -> "Ring Sistem Sakura Glass"
+                        else -> "Ring Sistem Liquid Glass"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = WakanaPalette.White,
                 )
@@ -836,6 +1605,14 @@ private fun LiquidRingGauge(
     modifier: Modifier = Modifier,
     ringSize: Dp = 56.dp,
 ) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "ring_$title",
+    )
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -861,12 +1638,11 @@ private fun LiquidRingGauge(
                     size = arcSize,
                     style = Stroke(width = strokeW, cap = StrokeCap.Round),
                 )
-                val p = progress.coerceIn(0f, 1f)
-                if (p > 0f) {
+                if (animatedProgress > 0f) {
                     drawArc(
                         color = ringColor,
                         startAngle = -90f,
-                        sweepAngle = 360f * p,
+                        sweepAngle = 360f * animatedProgress,
                         useCenter = false,
                         topLeft = tl,
                         size = arcSize,
@@ -900,6 +1676,7 @@ private fun LiquidRingGauge(
 
 @Composable
 private fun NetworkAndRamGlassWidget(
+    themeMode: Int,
     pingMs: Int,
     pingNote: String,
     downBps: Long,
@@ -909,7 +1686,10 @@ private fun NetworkAndRamGlassWidget(
     cleaningRam: Boolean,
     onCleanRam: () -> Unit,
 ) {
-    IosGlassWidgetCard(modifier = Modifier.fillMaxWidth().testTag("launcher_widget_network")) {
+    IosGlassWidgetCard(
+        themeMode = themeMode,
+        modifier = Modifier.fillMaxWidth().testTag("launcher_widget_network"),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1000,10 +1780,12 @@ private fun NetworkAndRamGlassWidget(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CpuGpuCoresGlassWidget(
+    themeMode: Int,
     snapshot: CpuGpuSnapshot,
     onOpenWakana: () -> Unit,
 ) {
     IosGlassWidgetCard(
+        themeMode = themeMode,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("launcher_widget_cores"),
@@ -1076,6 +1858,14 @@ private fun CoreRingChip(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    val animatedCore by animateFloatAsState(
+        targetValue = if (loadPct >= 0) (loadPct / 100f).coerceIn(0f, 1f) else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "core_$label",
+    )
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -1102,11 +1892,11 @@ private fun CoreRingChip(
                     size = arcSize,
                     style = Stroke(width = strokeW, cap = StrokeCap.Round),
                 )
-                if (loadPct >= 0) {
+                if (animatedCore > 0f) {
                     drawArc(
                         color = accent,
                         startAngle = -90f,
-                        sweepAngle = 360f * (loadPct / 100f).coerceIn(0f, 1f),
+                        sweepAngle = 360f * animatedCore,
                         useCenter = false,
                         topLeft = tl,
                         size = arcSize,
@@ -1142,6 +1932,7 @@ private fun CoreRingChip(
 
 @Composable
 private fun QuickControlsGlassWidget(
+    themeMode: Int,
     fwRunning: Boolean,
     recRunning: Boolean,
     torchOn: Boolean,
@@ -1152,7 +1943,7 @@ private fun QuickControlsGlassWidget(
     onCleanRam: () -> Unit,
     onStandBy: () -> Unit,
 ) {
-    IosGlassWidgetCard(modifier = Modifier.fillMaxWidth()) {
+    IosGlassWidgetCard(themeMode = themeMode, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1253,10 +2044,12 @@ private fun WidgetControlTile(
 
 @Composable
 private fun MediaGlassWidget(
+    themeMode: Int,
     media: WakanaNotificationService.MediaSnapshot,
 ) {
     val context = LocalContext.current
     IosGlassWidgetCard(
+        themeMode = themeMode,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("launcher_widget_media"),

@@ -28,5 +28,9 @@
     <string name="widget_photo_4x4_desc">Widget Foto Liquid Glass ukuran 4×4</string>
     <string name="widget_photo_6x4_desc">Widget Foto Liquid Glass ukuran 6×4 (lebar)</string>
     <string name="widget_photo_4x6_desc">Widget Foto Liquid Glass ukuran 4×6 (tinggi)</string>
+    <string name="widget_android18_desc">Widget Android 17/18 At-a-Glance lengkap dengan baterai, RAM &amp; bersihkan RAM</string>
+    <string name="widget_waifu_desc">Widget Waifu Companion Liquid Glass dengan status sistem &amp; pembersih RAM</string>
+    <string name="widget_specs_4x4_desc">Widget Kotak 4×4 info spesifikasi perangkat, Hz layar, baterai, RAM, CPU &amp; GPU</string>
+    <string name="widget_specs_wide_desc">Widget Panjang info spesifikasi perangkat, Hz layar, baterai, RAM &amp; bersihkan RAM</string>
     <string name="launcher_label">Wakana iOS Beranda</string>
 </resources>
