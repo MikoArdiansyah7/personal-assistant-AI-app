@@ -2,9 +2,9 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.8.8` (`versionCode 10808`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.8.9` (`versionCode 10809`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.8.8)
+## 1. Fitur Utama (hingga v1.8.9)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
@@ -36,6 +36,7 @@ Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan mo
 8. **Peluncur Kamera Instan:** Akses cepat mode foto maupun video.
 9. **Waterpass Level & Kompas:** Pengukur kemiringan dan arah kompas langsung dari sensor asli perangkat.
 10. **Clipboard Privacy Guard:** Pembersih papan klip sekali ketuk dan auto-clear 60 detik.
+11. **Launcher, Widget & Ikon iPhone 17 / 18 Pro Max (100% Opsional):** Launcher Liquid Glass dengan Dock mengambang, Spotlight Search, & Perpustakaan Aplikasi berkategori; widget Jam/Telemetri/Kontrol/Musik (termasuk 2 widget Android asli untuk beranda bawaan); serta 4 gaya ikon (**Asli HP**, **Squircle**, **Dark Glass**, **Tinted Glass**) + semat pintasan ikon iOS ke launcher bawaan.
 
 ### Perekam Layar, FPS Real-Time & Firewall Privasi
 - **Perekam Layar (Android 8+):** Video MP4 (H.264 / H.265 HEVC / MPEG_4_SP), audio internal (Android 10+), mikrofon, atau campuran keduanya dengan pemotong segmen file otomatis (100–4000 MB).
@@ -54,7 +55,7 @@ WakanaKinmeAiServise
 ├─ gradle/                    libs.versions.toml, Gradle Wrapper
 ├─ build.gradle.kts           konfigurasi root Gradle
 ├─ settings.gradle.kts        modul `:app`
-├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.8 / 10808)
+├─ version.properties         VERSION_NAME & VERSION_CODE (1.8.9 / 10809)
 ├─ app/
 │  ├─ build.gradle.kts        konfigurasi Android & Jetpack Compose Material 3
 │  └─ src/main/
@@ -69,6 +70,7 @@ WakanaKinmeAiServise
 │        ├─ features/         FeatureRegistry, AudioBoostEngine/Feature & modul kontrol cepat
 │        ├─ firewall/         FirewallVpnService, VpnPermissionActivity
 │        ├─ fps/              FpsDetector, FrameMonitor, FpsRepository, ForegroundTracker
+│        ├─ launcher/         IosLauncherActivity, IosLauncherManager, IosIconRenderer, IosLauncherWidgets, IosHomeWidgets
 │        ├─ overlay/          OverlayService, OverlayController, DynamicIslandController, DynamicIslandView, CutoutDetector, WakanaNotificationService, FpsBubbleView, ScreenTintOverlay
 │        ├─ pro/              ProFeatures, ProFeaturesEngine, StandByActivity
 │        ├─ record/           ScreenRecorder, RecorderService, MediaSegmentSink, SegmentRotator

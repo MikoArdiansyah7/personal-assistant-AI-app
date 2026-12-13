@@ -13,6 +13,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,13 +30,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,13 +55,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.launcher.IosIconRenderer
+import com.wakanakinme.aiservise.launcher.IosLauncherManager
+import com.wakanakinme.aiservise.launcher.LauncherAppEntry
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.ui.components.WakanaButton
@@ -64,7 +79,10 @@ import com.wakanakinme.aiservise.ui.components.WakanaSectionTitle
 import com.wakanakinme.aiservise.ui.components.WakanaSegmented
 import com.wakanakinme.aiservise.ui.components.WakanaSliderRow
 import com.wakanakinme.aiservise.ui.components.WakanaSwitchRow
+import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -72,7 +90,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 11 functional iPhone 17 / 18 Pro Max-inspired utilities adapted cleanly for Android 8-17.
+ * 12 functional iPhone 17 / 18 Pro Max-inspired utilities adapted cleanly for Android 8-17.
  */
 fun LazyListScope.proSuiteItems(
     onToast: (String) -> Unit,
@@ -86,13 +104,14 @@ fun LazyListScope.proSuiteItems(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "11 fitur fungsional terintegrasi dengan sensor, overlay, audio, baterai, dan Dynamic Island.",
+                text = "12 fitur fungsional opsional: launcher, widget, gaya ikon, sensor, overlay, audio, baterai, dan Dynamic Island.",
                 style = MaterialTheme.typography.bodySmall,
                 color = WakanaPalette.Mist,
             )
         }
     }
 
+    item(key = "pro_ios_launcher") { IosLauncherAndWidgetsCard(onToast) }
     item(key = "pro_action_button") { ActionButtonProCard() }
     item(key = "pro_live_timer") { LiveFocusTimerCard(onToast) }
     item(key = "pro_standby") { StandByModeCard() }
@@ -102,6 +121,304 @@ fun LazyListScope.proSuiteItems(
     item(key = "pro_torch_camera") { TorchProAndCameraCard() }
     item(key = "pro_level_compass") { WaterpassAndCompassCard() }
     item(key = "pro_clipboard_guard") { ClipboardPrivacyCard(onToast) }
+}
+
+@Composable
+private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val prefs = remember { Prefs.get(context) }
+
+    var homeEnabled by remember { mutableStateOf(prefs.iosLauncherHomeEnabled()) }
+    var isDefaultHome by remember { mutableStateOf(IosLauncherManager.isDefaultHomeLauncher(context)) }
+    var iconStyle by remember { mutableIntStateOf(prefs.launcherIconStyle()) }
+    var tintIdx by remember { mutableIntStateOf(prefs.launcherTintIndex()) }
+    var showShortcutPicker by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                homeEnabled = prefs.iosLauncherHomeEnabled()
+                isDefaultHome = IosLauncherManager.isDefaultHomeLauncher(context)
+                iconStyle = prefs.launcherIconStyle()
+                tintIdx = prefs.launcherTintIndex()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("Launcher, Widget & Ikon iPhone 17/18 Pro Max (Opsional)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Semua bersifat opsional: Anda bisa mengaktifkan Launcher penuh, atau tetap di launcher HP biasa dan cukup memasang Widget atau Ikon gaya iPhone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+
+        WakanaSwitchRow(
+            title = "Aktifkan Launcher Beranda iOS (Opsional)",
+            subtitle = when {
+                isDefaultHome -> "Sedang menjadi launcher Beranda utama HP Anda."
+                homeEnabled -> "Opsi Beranda aktif. Ketuk Pilih Launcher HP jika ingin menjadikannya default."
+                else -> "Mati · tombol Home tetap memakai launcher bawaan HP seperti biasa."
+            },
+            checked = homeEnabled,
+            onCheckedChange = { on ->
+                homeEnabled = on
+                IosLauncherManager.setHomeLauncherEnabled(context, on)
+                if (on) {
+                    IosLauncherManager.openHomeSettings(context)
+                    onToast("Pilih Wakana (iOS) bila ingin menjadikannya Beranda utama")
+                } else {
+                    isDefaultHome = IosLauncherManager.isDefaultHomeLauncher(context)
+                    onToast("Opsi Launcher Beranda iOS dimatikan")
+                }
+            },
+            switchTestTag = "pro_ios_launcher_home_switch",
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+        WakanaButton(
+            text = "Buka Pratinjau Launcher iOS",
+            primary = true,
+            onClick = { IosLauncherManager.openPreviewLauncher(context) },
+            modifier = Modifier.testTag("pro_ios_launcher_preview_button"),
+        )
+        if (homeEnabled && !isDefaultHome) {
+            Spacer(modifier = Modifier.height(8.dp))
+            WakanaButton(
+                text = "Pilih Launcher Utama di Pengaturan HP",
+                primary = false,
+                onClick = { IosLauncherManager.openHomeSettings(context) },
+                modifier = Modifier.testTag("pro_ios_launcher_choose_button"),
+            )
+        }
+
+        WakanaHairline()
+        Text(
+            text = "Gaya Ikon Aplikasi (Opsional)",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaSegmented(
+            options = IosIconRenderer.STYLE_LABELS,
+            selectedIndex = iconStyle,
+            onSelected = { idx ->
+                iconStyle = idx
+                prefs.setLauncherIconStyle(idx)
+            },
+            testTagPrefix = "pro_ios_icon_style",
+        )
+
+        if (iconStyle == IosIconRenderer.STYLE_TINTED_GLASS) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Warna Tinted Glass: ${IosIconRenderer.TINT_LABELS[tintIdx.coerceIn(0, IosIconRenderer.TINT_LABELS.lastIndex)]}",
+                style = MaterialTheme.typography.bodySmall,
+                color = WakanaPalette.Mist,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                IosIconRenderer.TINT_COLORS.forEachIndexed { idx, argb ->
+                    val selected = idx == tintIdx
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) WakanaPalette.White else Color(0x44FFFFFF),
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                tintIdx = idx
+                                prefs.setLauncherTintIndex(idx)
+                            },
+                    )
+                }
+            }
+        }
+
+        WakanaHairline()
+        Text(
+            text = "Pasang ke Beranda HP Biasa (Tanpa Ganti Launcher)",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Pasang Widget Jam & FPS (iOS)",
+            primary = false,
+            onClick = {
+                val ok = IosLauncherManager.requestPinClockWidget(context)
+                onToast(
+                    if (ok) {
+                        "Konfirmasi penambahan widget di layar Beranda Anda"
+                    } else {
+                        "Tambahkan widget 'Wakana Jam & FPS (iOS)' dengan menekan lama layar Beranda HP > Widget"
+                    },
+                )
+            },
+            modifier = Modifier.testTag("pro_ios_pin_clock_widget_button"),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Pasang Widget Kontrol Cepat (iOS)",
+            primary = false,
+            onClick = {
+                val ok = IosLauncherManager.requestPinControlWidget(context)
+                onToast(
+                    if (ok) {
+                        "Konfirmasi penambahan widget di layar Beranda Anda"
+                    } else {
+                        "Tambahkan widget 'Wakana Kontrol Cepat (iOS)' dengan menekan lama layar Beranda HP > Widget"
+                    },
+                )
+            },
+            modifier = Modifier.testTag("pro_ios_pin_ctrl_widget_button"),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Pasang Ikon Aplikasi Gaya iPhone ke Beranda",
+            primary = false,
+            onClick = { showShortcutPicker = true },
+            modifier = Modifier.testTag("pro_ios_pin_shortcut_button"),
+        )
+    }
+
+    if (showShortcutPicker) {
+        StyledShortcutAppPickerDialog(
+            iconStyle = iconStyle,
+            tintIdx = tintIdx,
+            onSelectApp = { app ->
+                showShortcutPicker = false
+                val ok = IosLauncherManager.pinStyledAppShortcut(
+                    context,
+                    app.packageName,
+                    iconStyle,
+                    tintIdx,
+                )
+                onToast(
+                    if (ok) {
+                        "Konfirmasi pemasangan ikon ${app.label} di layar Beranda"
+                    } else {
+                        "Launcher bawaan HP ini belum mendukung semat ikon otomatis"
+                    },
+                )
+            },
+            onDismiss = { showShortcutPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun StyledShortcutAppPickerDialog(
+    iconStyle: Int,
+    tintIdx: Int,
+    onSelectApp: (LauncherAppEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val effectiveStyle = if (iconStyle == IosIconRenderer.STYLE_ORIGINAL) {
+        IosIconRenderer.STYLE_DARK_GLASS
+    } else {
+        iconStyle
+    }
+    var apps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+
+    LaunchedEffect(effectiveStyle, tintIdx) {
+        loading = true
+        apps = withContext(Dispatchers.Default) {
+            IosLauncherManager.loadLaunchableApps(context, effectiveStyle, tintIdx)
+        }
+        loading = false
+    }
+
+    val filtered = remember(apps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xF50E121A),
+        title = {
+            Text(
+                text = "Pilih Aplikasi untuk Ikon iOS",
+                color = WakanaPalette.White,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Cari aplikasi…") },
+                    colors = wakanaFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (loading) {
+                    Text(
+                        text = "Memuat daftar aplikasi…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(filtered, key = { "${it.packageName}/${it.activityName}" }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x16FFFFFF))
+                                    .clickable { onSelectApp(app) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    bitmap = app.icon,
+                                    contentDescription = app.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(40.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = WakanaPalette.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup", color = WakanaPalette.White)
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

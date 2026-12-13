@@ -102,6 +102,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.fps.FpsState
+import com.wakanakinme.aiservise.launcher.IosLauncherManager
+import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
 import com.wakanakinme.aiservise.overlay.CutoutDetector
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import com.wakanakinme.aiservise.ui.components.AppPickerDialog
@@ -129,6 +131,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        IosLauncherManager.syncHomeAlias(this)
+        IosWidgetUpdater.refreshAll(this)
         setContent {
             WakanaTheme {
                 MainScreen(

@@ -1,0 +1,232 @@
+package com.wakanakinme.aiservise.launcher
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import androidx.core.graphics.withSave
+import kotlin.math.roundToInt
+
+/**
+ * Renders optional iPhone 17 / 18 Pro Max Liquid Glass app icons in four styles:
+ * 0 = Original system icon
+ * 1 = Squircle iPhone (uniform 23% squircle crop with subtle top glass specular rim)
+ * 2 = Dark Glass (iOS Dark Titanium obsidian squircle + crisp foreground)
+ * 3 = Tinted Glass (iOS Liquid Tinted frosted squircle + monochrome titanium tint)
+ */
+object IosIconRenderer {
+    const val STYLE_ORIGINAL = 0
+    const val STYLE_SQUIRCLE = 1
+    const val STYLE_DARK_GLASS = 2
+    const val STYLE_TINTED_GLASS = 3
+
+    val STYLE_LABELS = listOf("Asli HP", "Squircle", "Dark Glass", "Tinted")
+    val TINT_LABELS = listOf("Titanium Perak", "Biru Pasifik", "Oranye Desert", "Zamrud", "Ungu Cosmic")
+    val TINT_COLORS = intArrayOf(
+        0xFFE4E8F0.toInt(), // Titanium Silver
+        0xFF64B5FF.toInt(), // Pacific Blue
+        0xFFFF9F4A.toInt(), // Desert Titanium Amber
+        0xFF5CE09A.toInt(), // Aurora Emerald
+        0xFFC59BFF.toInt(), // Cosmic Violet
+    )
+
+    fun tintColorFor(index: Int): Int =
+        TINT_COLORS[index.coerceIn(0, TINT_COLORS.lastIndex)]
+
+    fun renderAppIcon(
+        pm: PackageManager,
+        drawable: Drawable,
+        style: Int,
+        tintColor: Int,
+        sizePx: Int = 144,
+    ): Bitmap {
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val s = sizePx.toFloat()
+
+        if (style == STYLE_ORIGINAL) {
+            drawable.setBounds(0, 0, sizePx, sizePx)
+            drawable.draw(c)
+            return out
+        }
+
+        val radius = s * 0.23f
+        val rect = RectF(0f, 0f, s, s)
+        val squircle = Path().apply {
+            addRoundRect(rect, radius, radius, Path.Direction.CW)
+        }
+
+        when (style) {
+            STYLE_SQUIRCLE -> {
+                c.withSave {
+                    c.clipPath(squircle)
+                    if (Build.VERSION.SDK_INT >= 26 && drawable is AdaptiveIconDrawable) {
+                        val bleed = (s * 0.22f).roundToInt()
+                        drawable.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                        drawable.draw(c)
+                    } else {
+                        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            shader = LinearGradient(
+                                0f, 0f, 0f, s,
+                                0xFF1F242E.toInt(),
+                                0xFF11141B.toInt(),
+                                Shader.TileMode.CLAMP,
+                            )
+                        }
+                        c.drawRect(rect, bgPaint)
+                        val pad = (s * 0.14f).roundToInt()
+                        drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
+                        drawable.draw(c)
+                    }
+                    drawGlassBorder(c, rect, radius, s, strongRim = false)
+                }
+            }
+
+            STYLE_DARK_GLASS -> {
+                c.withSave {
+                    c.clipPath(squircle)
+                    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, 0f, s,
+                            0xFF1E222B.toInt(),
+                            0xFF0A0C10.toInt(),
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    c.drawRect(rect, bgPaint)
+                    drawDarkOrTintedForeground(c, drawable, sizePx, tint = null)
+                    drawGlassBorder(c, rect, radius, s, strongRim = true)
+                }
+            }
+
+            STYLE_TINTED_GLASS -> {
+                c.withSave {
+                    c.clipPath(squircle)
+                    val topTint = blendColor(0xFF181C24.toInt(), tintColor, 0.22f)
+                    val botTint = blendColor(0xFF080A0E.toInt(), tintColor, 0.10f)
+                    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(0f, 0f, 0f, s, topTint, botTint, Shader.TileMode.CLAMP)
+                    }
+                    c.drawRect(rect, bgPaint)
+                    drawDarkOrTintedForeground(c, drawable, sizePx, tint = tintColor)
+                    drawGlassBorder(c, rect, radius, s, strongRim = true, tintEdge = tintColor)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun drawDarkOrTintedForeground(
+        canvas: Canvas,
+        drawable: Drawable,
+        sizePx: Int,
+        tint: Int?,
+    ) {
+        val fgBitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val fgCanvas = Canvas(fgBitmap)
+        val isAdaptive = Build.VERSION.SDK_INT >= 26 && drawable is AdaptiveIconDrawable
+        if (isAdaptive) {
+            val ad = drawable as AdaptiveIconDrawable
+            val fg = ad.foreground
+            if (fg != null) {
+                val bleed = (sizePx * 0.18f).roundToInt()
+                fg.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                fg.draw(fgCanvas)
+            } else {
+                val bleed = (sizePx * 0.18f).roundToInt()
+                drawable.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                drawable.draw(fgCanvas)
+            }
+        } else {
+            val pad = (sizePx * 0.15f).roundToInt()
+            drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
+            drawable.draw(fgCanvas)
+        }
+
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (tint != null) {
+            if (isAdaptive && (drawable as AdaptiveIconDrawable).foreground != null) {
+                paint.colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_ATOP)
+            } else {
+                // Monochrome luminance-preserving tint for legacy raster icons
+                val r = Color.red(tint) / 255f
+                val g = Color.green(tint) / 255f
+                val b = Color.blue(tint) / 255f
+                val cm = ColorMatrix().apply {
+                    setSaturation(0f)
+                    val scale = ColorMatrix(
+                        floatArrayOf(
+                            r * 1.15f, 0f, 0f, 0f, 10f,
+                            0f, g * 1.15f, 0f, 0f, 10f,
+                            0f, 0f, b * 1.15f, 0f, 10f,
+                            0f, 0f, 0f, 1f, 0f,
+                        ),
+                    )
+                    postConcat(scale)
+                }
+                paint.colorFilter = ColorMatrixColorFilter(cm)
+            }
+        } else if (!isAdaptive) {
+            // Subtle dark-mode contrast lift so icons sit comfortably on dark obsidian glass
+            val cm = ColorMatrix(
+                floatArrayOf(
+                    0.94f, 0f, 0f, 0f, 4f,
+                    0f, 0.94f, 0f, 0f, 4f,
+                    0f, 0f, 0.96f, 0f, 6f,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            paint.colorFilter = ColorMatrixColorFilter(cm)
+        }
+        canvas.drawBitmap(fgBitmap, 0f, 0f, paint)
+    }
+
+    private fun drawGlassBorder(
+        c: Canvas,
+        rect: RectF,
+        radius: Float,
+        s: Float,
+        strongRim: Boolean,
+        tintEdge: Int? = null,
+    ) {
+        val strokeW = (s * 0.022f).coerceAtLeast(1.5f)
+        val inset = strokeW / 2f
+        val r = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+        val topCol = if (tintEdge != null) {
+            blendColor(0x55FFFFFF, tintEdge, 0.45f)
+        } else if (strongRim) {
+            0x44FFFFFF
+        } else {
+            0x28FFFFFF
+        }
+        val botCol = if (strongRim) 0x14FFFFFF else 0x0AFFFFFF
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+            shader = LinearGradient(0f, 0f, 0f, s, topCol, botCol, Shader.TileMode.CLAMP)
+        }
+        c.drawRoundRect(r, radius - inset, radius - inset, p)
+    }
+
+    private fun blendColor(base: Int, overlay: Int, ratio: Float): Int {
+        val inv = 1f - ratio
+        val a = Color.alpha(base)
+        val r = (Color.red(base) * inv + Color.red(overlay) * ratio).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(base) * inv + Color.green(overlay) * ratio).roundToInt().coerceIn(0, 255)
+        val b = (Color.blue(base) * inv + Color.blue(overlay) * ratio).roundToInt().coerceIn(0, 255)
+        return Color.argb(a, r, g, b)
+    }
+}

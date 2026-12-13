@@ -1,0 +1,312 @@
+package com.wakanakinme.aiservise.launcher
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.overlay.MediaFilter
+import java.util.Locale
+
+data class LauncherAppEntry(
+    val packageName: String,
+    val activityName: String,
+    val label: String,
+    val categoryGroup: String,
+    val icon: ImageBitmap,
+) {
+    val componentName: ComponentName
+        get() = ComponentName(packageName, activityName)
+}
+
+/**
+ * Manages optional iPhone 17/18 Pro Max launcher state, Home alias registration,
+ * app catalog + App Library grouping, home-screen widget pinning, and custom iOS shortcut pinning.
+ */
+object IosLauncherManager {
+    private const val HOME_ALIAS_CLASS = "com.wakanakinme.aiservise.launcher.IosLauncherHomeAlias"
+
+    val WALLPAPER_LABELS = listOf(
+        "Obsidian Titanium",
+        "Pacific Blue",
+        "Desert Titanium",
+        "Emerald Aurora",
+        "Pure OLED",
+        "Ilustrasi",
+    )
+
+    fun homeAliasComponent(ctx: Context): ComponentName =
+        ComponentName(ctx, HOME_ALIAS_CLASS)
+
+    fun syncHomeAlias(ctx: Context) {
+        val wantEnabled = Prefs.get(ctx).iosLauncherHomeEnabled()
+        val target = if (wantEnabled) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        try {
+            val pm = ctx.packageManager
+            val cn = homeAliasComponent(ctx)
+            if (pm.getComponentEnabledSetting(cn) != target) {
+                pm.setComponentEnabledSetting(cn, target, PackageManager.DONT_KILL_APP)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun setHomeLauncherEnabled(ctx: Context, enabled: Boolean) {
+        Prefs.get(ctx).setIosLauncherHomeEnabled(enabled)
+        syncHomeAlias(ctx)
+    }
+
+    fun isDefaultHomeLauncher(ctx: Context): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = ctx.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            resolved?.activityInfo?.packageName == ctx.packageName
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun openHomeSettings(ctx: Context): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_HOME_SETTINGS),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+        )
+        for (i in candidates) {
+            try {
+                if (ctx !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(i)
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        return false
+    }
+
+    fun openPreviewLauncher(ctx: Context) {
+        try {
+            val i = Intent(ctx, IosLauncherActivity::class.java)
+                .putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)
+            if (ctx !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun loadLaunchableApps(ctx: Context, iconStyle: Int, tintIdx: Int): List<LauncherAppEntry> {
+        val pm = ctx.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = pm.queryIntentActivities(intent, 0)
+        val seen = HashSet<String>()
+        val tintColor = IosIconRenderer.tintColorFor(tintIdx)
+        val out = ArrayList<LauncherAppEntry>(resolved.size)
+
+        for (ri in resolved) {
+            val ai = ri.activityInfo ?: continue
+            val pkg = ai.packageName ?: continue
+            val act = ai.name ?: continue
+            val key = "$pkg/$act"
+            if (!seen.add(key)) continue
+            val label = try {
+                ri.loadLabel(pm).toString().trim().ifEmpty { pkg }
+            } catch (_: Throwable) {
+                pkg
+            }
+            val rawDrawable = try {
+                ri.loadIcon(pm)
+            } catch (_: Throwable) {
+                pm.defaultActivityIcon
+            }
+            val bmp = IosIconRenderer.renderAppIcon(pm, rawDrawable, iconStyle, tintColor, 144)
+            out.add(
+                LauncherAppEntry(
+                    packageName = pkg,
+                    activityName = act,
+                    label = label,
+                    categoryGroup = categorizeApp(ctx, ai.applicationInfo, pkg),
+                    icon = bmp.asImageBitmap(),
+                ),
+            )
+        }
+        out.sortBy { it.label.lowercase(Locale.getDefault()) }
+        return out
+    }
+
+    fun resolveDockApps(ctx: Context, allApps: List<LauncherAppEntry>): List<LauncherAppEntry> {
+        val prefs = Prefs.get(ctx)
+        val byPkg = allApps.associateBy { it.packageName }
+        val saved = prefs.launcherDockPackages().mapNotNull { byPkg[it] }
+        if (saved.isNotEmpty()) {
+            return saved.take(4)
+        }
+        val preferredDefaults = listOf(
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.whatsapp",
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.android.chrome",
+            "com.android.camera",
+            "com.transsion.camera",
+            ctx.packageName,
+        )
+        val picked = ArrayList<LauncherAppEntry>(4)
+        for (pkg in preferredDefaults) {
+            val match = byPkg[pkg]
+            if (match != null && picked.none { it.packageName == match.packageName }) {
+                picked.add(match)
+                if (picked.size == 4) break
+            }
+        }
+        for (app in allApps) {
+            if (picked.size == 4) break
+            if (picked.none { it.packageName == app.packageName }) {
+                picked.add(app)
+            }
+        }
+        return picked
+    }
+
+    fun launchApp(ctx: Context, entry: LauncherAppEntry): Boolean {
+        return try {
+            val i = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = entry.componentName
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+            }
+            ctx.startActivity(i)
+            true
+        } catch (_: Throwable) {
+            try {
+                val fallback = ctx.packageManager.getLaunchIntentForPackage(entry.packageName)
+                if (fallback != null) {
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ctx.startActivity(fallback)
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    fun openAppInfo(ctx: Context, pkg: String) {
+        try {
+            val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun canPinWidget(ctx: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported
+            } catch (_: Throwable) {
+                false
+            }
+        } else {
+            false
+        }
+    }
+
+    fun requestPinClockWidget(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        return try {
+            val awm = AppWidgetManager.getInstance(ctx)
+            if (!awm.isRequestPinAppWidgetSupported) return false
+            awm.requestPinAppWidget(ComponentName(ctx, IosClockSystemWidgetProvider::class.java), null, null)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun requestPinControlWidget(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        return try {
+            val awm = AppWidgetManager.getInstance(ctx)
+            if (!awm.isRequestPinAppWidgetSupported) return false
+            awm.requestPinAppWidget(ComponentName(ctx, IosControlWidgetProvider::class.java), null, null)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun canPinShortcut(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        return try {
+            ctx.getSystemService(ShortcutManager::class.java)?.isRequestPinShortcutSupported == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Pins an individual iPhone-styled app icon shortcut to the user's regular launcher
+     * (100% optional, works even without enabling Wakana as the Home launcher).
+     */
+    fun pinStyledAppShortcut(ctx: Context, pkg: String, style: Int, tintIdx: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        return try {
+            val sm = ctx.getSystemService(ShortcutManager::class.java) ?: return false
+            if (!sm.isRequestPinShortcutSupported) return false
+            val pm = ctx.packageManager
+            val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: return false
+            if (launchIntent.action == null) launchIntent.action = Intent.ACTION_MAIN
+            val ai = pm.getApplicationInfo(pkg, 0)
+            val label = pm.getApplicationLabel(ai).toString().ifBlank { pkg }
+            val drawable = pm.getApplicationIcon(ai)
+            val bmp: Bitmap = IosIconRenderer.renderAppIcon(
+                pm,
+                drawable,
+                if (style == IosIconRenderer.STYLE_ORIGINAL) IosIconRenderer.STYLE_DARK_GLASS else style,
+                IosIconRenderer.tintColorFor(tintIdx),
+                144,
+            )
+            val info = ShortcutInfo.Builder(ctx, "wakana_ios_sc_${pkg}_${style}_$tintIdx")
+                .setShortLabel(label)
+                .setLongLabel(label)
+                .setIcon(Icon.createWithBitmap(bmp))
+                .setIntent(launchIntent)
+                .build()
+            sm.requestPinShortcut(info, null)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun categorizeApp(ctx: Context, ai: ApplicationInfo?, pkg: String): String {
+        if (MediaFilter.isGamePackage(ctx, pkg)) return "Game"
+        if (ai != null && Build.VERSION.SDK_INT >= 26) {
+            return when (ai.category) {
+                ApplicationInfo.CATEGORY_GAME -> "Game"
+                ApplicationInfo.CATEGORY_SOCIAL -> "Sosial & Chat"
+                ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO -> "Hiburan & Media"
+                ApplicationInfo.CATEGORY_PRODUCTIVITY,
+                ApplicationInfo.CATEGORY_MAPS,
+                ApplicationInfo.CATEGORY_NEWS -> "Produktivitas"
+                ApplicationInfo.CATEGORY_IMAGE -> "Foto & Kamera"
+                else -> "Utilitas & Lainnya"
+            }
+        }
+        return if (MediaFilter.isVideoOrSocialPackage(ctx, pkg)) "Sosial & Hiburan" else "Utilitas & Lainnya"
+    }
+}

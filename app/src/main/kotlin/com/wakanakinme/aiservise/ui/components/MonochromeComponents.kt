@@ -2,6 +2,7 @@ package com.wakanakinme.aiservise.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,8 +67,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.firewall.FirewallAppItem
 import com.wakanakinme.aiservise.firewall.FirewallApps
 import com.wakanakinme.aiservise.record.RecorderMath
@@ -100,19 +104,25 @@ fun WakanaGlassBackground(
             .fillMaxSize()
             .background(WakanaPalette.Black),
     ) {
+        Image(
+            painter = painterResource(R.drawable.app_bg_custom),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0B0E14),
-                        Color(0xFF040507),
-                        Color(0xFF080B10),
+                        Color(0xA606080D),
+                        Color(0x7406080D),
+                        Color(0xAD05070B),
                     ),
                 ),
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x1EFFFFFF), Color.Transparent),
+                    colors = listOf(Color(0x16FFFFFF), Color.Transparent),
                     center = Offset(size.width * 0.16f, size.height * 0.08f),
                     radius = size.maxDimension * 0.48f,
                 ),
@@ -121,21 +131,12 @@ fun WakanaGlassBackground(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x14CFD8E6), Color.Transparent),
+                    colors = listOf(Color(0x10CFD8E6), Color.Transparent),
                     center = Offset(size.width * 0.88f, size.height * 0.42f),
                     radius = size.maxDimension * 0.44f,
                 ),
                 radius = size.maxDimension * 0.44f,
                 center = Offset(size.width * 0.88f, size.height * 0.42f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x12FFFFFF), Color.Transparent),
-                    center = Offset(size.width * 0.45f, size.height * 0.92f),
-                    radius = size.maxDimension * 0.42f,
-                ),
-                radius = size.maxDimension * 0.42f,
-                center = Offset(size.width * 0.45f, size.height * 0.92f),
             )
         }
         content()
@@ -152,7 +153,7 @@ fun WakanaCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0x9E0F1218))
+            .background(Color(0xBA0C0F15))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(

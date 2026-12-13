@@ -350,6 +350,41 @@ class Prefs private constructor(context: Context) {
     fun autoClearClipEnabled(): Boolean = bool("pro_auto_clear_clip", false)
     fun setAutoClearClipEnabled(v: Boolean) = setBool("pro_auto_clear_clip", v)
 
+    // ---- optional iPhone 17 / 18 Pro Max launcher, widgets & icons ----
+    fun iosLauncherHomeEnabled(): Boolean = bool("ios_launcher_home_enabled", false)
+    fun setIosLauncherHomeEnabled(v: Boolean) = setBool("ios_launcher_home_enabled", v)
+
+    /** 0 = Asli HP, 1 = Squircle iPhone, 2 = Dark Glass, 3 = Tinted Glass */
+    fun launcherIconStyle(): Int = integer("launcher_icon_style", 2).coerceIn(0, 3)
+    fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 3))
+
+    /** 0 = Titanium Perak, 1 = Biru Pasifik, 2 = Oranye Desert, 3 = Zamrud, 4 = Ungu Cosmic */
+    fun launcherTintIndex(): Int = integer("launcher_tint_index", 0).coerceIn(0, 4)
+    fun setLauncherTintIndex(v: Int) = setInt("launcher_tint_index", v.coerceIn(0, 4))
+
+    /** 0 = Obsidian Titanium, 1 = Pacific Blue, 2 = Desert Titanium, 3 = Emerald Aurora, 4 = Pure OLED, 5 = Ilustrasi */
+    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 5)
+    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 5))
+
+    fun launcherWidgetClock(): Boolean = bool("launcher_w_clock", true)
+    fun setLauncherWidgetClock(v: Boolean) = setBool("launcher_w_clock", v)
+    fun launcherWidgetTelemetry(): Boolean = bool("launcher_w_telemetry", true)
+    fun setLauncherWidgetTelemetry(v: Boolean) = setBool("launcher_w_telemetry", v)
+    fun launcherWidgetControls(): Boolean = bool("launcher_w_controls", true)
+    fun setLauncherWidgetControls(v: Boolean) = setBool("launcher_w_controls", v)
+    fun launcherWidgetMedia(): Boolean = bool("launcher_w_media", false)
+    fun setLauncherWidgetMedia(v: Boolean) = setBool("launcher_w_media", v)
+
+    fun launcherDockPackages(): List<String> =
+        str("launcher_dock_pkgs", "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    fun setLauncherDockPackages(pkgs: List<String>) {
+        setStr("launcher_dock_pkgs", pkgs.take(4).joinToString(","))
+    }
+
     // ---- app ----
     fun lastSeenVersion(): Int = integer("last_seen_version", 0)
     fun setLastSeenVersion(v: Int) = setInt("last_seen_version", v)

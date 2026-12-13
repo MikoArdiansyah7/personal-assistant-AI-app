@@ -23,4 +23,7 @@
     <string name="backup_section_desc">Simpan dan pilih file .json secara manual agar setelan tetap aman saat aplikasi dicopot lalu dipasang ulang. Cadangan dari versi lama langsung terbaca di APK versi terbaru.</string>
     <string name="backup_export_json">Simpan Pengaturan (.json)</string>
     <string name="backup_import_json">Muat Pengaturan (.json)</string>
+    <string name="widget_clock_desc">Widget jam, baterai, suhu &amp; FPS bergaya Liquid Glass iPhone 17/18 Pro Max</string>
+    <string name="widget_controls_desc">Widget kontrol cepat Firewall, Rekam Layar, Senter &amp; StandBy OLED</string>
+    <string name="launcher_label">Wakana iOS Beranda</string>
 </resources>

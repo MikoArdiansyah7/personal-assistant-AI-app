@@ -1,5 +1,12 @@
 # Riwayat perubahan
 
+## 1.8.9 - 2026-12-13
+Penambahan **Launcher, Widget Liquid Glass, dan Gaya Ikon Aplikasi ala iPhone 17 / 18 Pro Max** yang 100% opsional di tab **Fitur**.
+- **Launcher Beranda iOS Opsional (`IosLauncherActivity` + `IosLauncherHomeAlias`):** Secara bawaan **Mati** sehingga tombol Home tetap membuka launcher asli HP Anda. Bisa dicoba lewat tombol pratinjau kapan saja, atau diaktifkan sebagai launcher Beranda lengkap dengan halaman geser, Spotlight Search, Perpustakaan Aplikasi berkategori, dan Dock mengambang Liquid Glass.
+- **Widget Liquid Glass di Launcher & Beranda HP Biasa:** Menyediakan widget Jam & Kalender, Telemetri Baterai/Watt/Suhu/FPS/RAM, Kontrol Cepat (Firewall, Rekam, Senter, StandBy), serta Pemutar Musik di dalam launcher, serta 2 widget sistem Android asli (`Wakana Jam & FPS (iOS)` dan `Wakana Kontrol Cepat (iOS)`) yang bisa langsung dipasang ke beranda launcher bawaan HP.
+- **4 Gaya Ikon Aplikasi Opsional & Semat Pintasan (`IosIconRenderer`):** Pilih **Asli HP**, **Squircle**, **Dark Glass**, atau **Tinted Glass** (5 warna Titanium), sekaligus opsi memasang pintasan ikon bergaya iPhone ke beranda HP biasa tanpa mengganti launcher.
+- **Latar Belakang Ilustrasi Kustom (`WakanaGlassBackground` & Wallpaper Launcher):** Gambar latar kustom kini dipakai di seluruh layar aplikasi dengan lapisan kaca gelap agar teks tetap jelas, sekaligus tersedia sebagai wallpaper **Ilustrasi** pada Launcher iOS.
+
 ## 1.8.8 - 2026-12-13
 Perbaikan pemicu animasi equalizer Dynamic Island agar hanya muncul saat pemutaran musik/audio asli — tidak lagi muncul saat membuka game, berada di beranda, maupun saat membuka YouTube/TikTok.
 - **Filter Audio & Kategori Aplikasi (`MediaFilter` + `AudioPlaybackCallback`):** Mengganti pengecekan `isMusicActive` polos dengan pemantauan `AudioPlaybackConfiguration` real-time dan klasifikasi aplikasi (`CATEGORY_GAME`, `USAGE_GAME`, Launcher/Beranda, serta umpan video YouTube/TikTok) sehingga suara game, suara sentuhan/ekor audio di beranda, dan pratinjau bisu tidak lagi memicu animasi equalizer.
