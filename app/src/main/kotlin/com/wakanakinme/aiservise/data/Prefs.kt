@@ -288,6 +288,8 @@ class Prefs private constructor(context: Context) {
     fun setIslandShowNotif(v: Boolean) = setBool("island_show_notif", v)
     fun islandShowMedia(): Boolean = bool("island_show_media", true)
     fun setIslandShowMedia(v: Boolean) = setBool("island_show_media", v)
+    fun islandMediaVideoApps(): Boolean = bool("island_media_video_apps", false)
+    fun setIslandMediaVideoApps(v: Boolean) = setBool("island_media_video_apps", v)
     fun islandShowRecorderDot(): Boolean = bool("island_show_recorder_dot", true)
     fun setIslandShowRecorderDot(v: Boolean) = setBool("island_show_recorder_dot", v)
     fun islandShowFps(): Boolean = bool("island_show_fps", true)

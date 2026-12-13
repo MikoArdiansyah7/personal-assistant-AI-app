@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.wakanakinme.aiservise.data.Prefs
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -29,8 +30,9 @@ class WakanaNotificationService : NotificationListenerService() {
     private var activeCtrl: MediaController? = null
 
     private val mediaCb = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publishMedia()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = refreshFromSessions()
         override fun onMetadataChanged(metadata: MediaMetadata?) = publishMedia()
+        override fun onSessionDestroyed() = refreshFromSessions()
     }
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
@@ -95,11 +97,24 @@ class WakanaNotificationService : NotificationListenerService() {
         Bridge.clearIfKey(sbn.key)
     }
 
+    private fun refreshFromSessions() {
+        try {
+            val mgr = msm ?: return
+            val cn = ComponentName(this, WakanaNotificationService::class.java)
+            bindBestController(mgr.getActiveSessions(cn))
+        } catch (_: Throwable) {
+            publishMedia()
+        }
+    }
+
     private fun bindBestController(list: List<MediaController>?) {
-        val chosen = list?.firstOrNull { c ->
-            val st = c.playbackState?.state
-            st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
-        } ?: list?.firstOrNull()
+        val includeVideo = Prefs.get(this).islandMediaVideoApps()
+        val allowed = list?.filter { c ->
+            MediaFilter.isSessionAllowed(this, c.packageName ?: "", includeVideo)
+        }
+        val chosen = allowed?.firstOrNull { c ->
+            c.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: allowed?.firstOrNull()
 
         if (chosen?.sessionToken == activeCtrl?.sessionToken) {
             publishMedia()
@@ -128,17 +143,21 @@ class WakanaNotificationService : NotificationListenerService() {
             Bridge.updateMedia(MediaSnapshot.EMPTY)
             return
         }
+        val includeVideo = Prefs.get(this).islandMediaVideoApps()
+        val pkg = c.packageName ?: ""
+        if (!MediaFilter.isSessionAllowed(this, pkg, includeVideo)) {
+            Bridge.updateMedia(MediaSnapshot.EMPTY)
+            return
+        }
         val meta = c.metadata
         val pb = c.playbackState
-        val pkg = c.packageName ?: ""
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
             ?: loadAppLabel(this, pkg)
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
-        val playing = pb?.state == PlaybackState.STATE_PLAYING ||
-            pb?.state == PlaybackState.STATE_BUFFERING
+        val playing = pb?.state == PlaybackState.STATE_PLAYING
         val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val art = rawArt?.let { downscaleBitmap(it, 96) }
@@ -222,6 +241,11 @@ class WakanaNotificationService : NotificationListenerService() {
         internal fun updateMedia(m: MediaSnapshot) {
             media = m
             for (l in listeners) l.onMediaChanged(m)
+        }
+
+        fun refreshSessions() {
+            val inst = instance ?: return
+            inst.main.post { inst.refreshFromSessions() }
         }
 
         fun playPause() {

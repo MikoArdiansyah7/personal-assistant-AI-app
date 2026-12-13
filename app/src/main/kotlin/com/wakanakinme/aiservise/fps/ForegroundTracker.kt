@@ -1,6 +1,7 @@
 package com.wakanakinme.aiservise.fps
 
 import com.wakanakinme.aiservise.shizuku.ShellCommandRunner
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Tracks which app is in front via Accessibility events and resumed activity fallback. */
@@ -15,6 +16,7 @@ object ForegroundTracker {
     private var rawPkg: String = ""
     @Volatile
     private var listener: Listener? = null
+    private val extraListeners = CopyOnWriteArrayList<Listener>()
     private val DIRTY = AtomicBoolean(true)
 
     @JvmStatic
@@ -37,6 +39,16 @@ object ForegroundTracker {
     }
 
     @JvmStatic
+    fun addListener(l: Listener) {
+        extraListeners.addIfAbsent(l)
+    }
+
+    @JvmStatic
+    fun removeListener(l: Listener) {
+        extraListeners.remove(l)
+    }
+
+    @JvmStatic
     fun raw(): String = rawPkg
 
     @JvmStatic
@@ -44,6 +56,7 @@ object ForegroundTracker {
         if (pkg.isNullOrEmpty() || pkg == rawPkg) return
         rawPkg = pkg
         listener?.onForeground(pkg)
+        for (l in extraListeners) l.onForeground(pkg)
     }
 
     @JvmStatic
@@ -51,6 +64,7 @@ object ForegroundTracker {
         if (rawPkg.isEmpty()) return
         rawPkg = ""
         listener?.onForeground("")
+        for (l in extraListeners) l.onForeground("")
     }
 
     @JvmStatic

@@ -1,5 +1,11 @@
 # Riwayat perubahan
 
+## 1.8.8 - 2026-12-13
+Perbaikan pemicu animasi equalizer Dynamic Island agar hanya muncul saat pemutaran musik/audio asli — tidak lagi muncul saat membuka game, berada di beranda, maupun saat membuka YouTube/TikTok.
+- **Filter Audio & Kategori Aplikasi (`MediaFilter` + `AudioPlaybackCallback`):** Mengganti pengecekan `isMusicActive` polos dengan pemantauan `AudioPlaybackConfiguration` real-time dan klasifikasi aplikasi (`CATEGORY_GAME`, `USAGE_GAME`, Launcher/Beranda, serta umpan video YouTube/TikTok) sehingga suara game, suara sentuhan/ekor audio di beranda, dan pratinjau bisu tidak lagi memicu animasi equalizer.
+- **Sesi Media Lebih Akurat (`WakanaNotificationService`):** Mengabaikan status `STATE_BUFFERING` yang sering tertinggal di YouTube/TikTok, menangani `onSessionDestroyed()`, dan mencocokkan apakah audio benar-benar aktif sehingga animasi equalizer langsung berhenti seketika saat musik dijeda atau keluar ke beranda.
+- **Opsi Baru `Sertakan aplikasi video (YouTube, TikTok)`:** Tersedia di Pengaturan Overlay (Dynamic Island) dengan posisi bawaan **Mati**; nyalakan bila tetap ingin equalizer muncul saat memutar video di YouTube/TikTok.
+
 ## 1.8.7 - 2026-12-12
 Penguatan layanan latar depan perekam layar saat keluar ke Beranda atau pindah aplikasi (khususnya Android 11 / XOS / MediaTek) serta pintasan pengaturan latar belakang HP.
 - **Keep-Alive `BIND_IMPORTANT` & `WakeLock` Saat Merekam:** Selama perekaman berjalan, `RecorderService` kini diikat dengan `BIND_IMPORTANT` dari layanan Overlay / Aksesibilitas yang aktif, memegang `PARTIAL_WAKE_LOCK` sementara, serta memakai `PendingIntent` unik dan `PendingIntent.getForegroundService` untuk tombol Hentikan agar layanan `mediaProjection` tidak diturunkan sistem saat aplikasi keluar dari layar utama.

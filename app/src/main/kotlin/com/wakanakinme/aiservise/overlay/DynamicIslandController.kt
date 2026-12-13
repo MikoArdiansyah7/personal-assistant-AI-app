@@ -9,11 +9,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
@@ -27,12 +30,14 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.core.content.ContextCompat
+import com.wakanakinme.aiservise.access.WakanaAccessibilityService
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.core.PowerMath
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
+import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.fps.FpsRepository
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
@@ -122,21 +127,29 @@ class DynamicIslandController(private val ctx: Context) :
         main.post { island?.syncProState() }
     }
     private var lastMusicActive = false
+    private var lastNonHomePkg = ""
+    private var sessionPlayStartedMs = 0L
+    private var lastMediaAudioSeenMs = 0L
+    private var lastSessionPkg = ""
+    private var lastSessionPlaying = false
+    private var lastPushedSnap = WakanaNotificationService.MediaSnapshot.EMPTY
+    private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
+    private val fgListener = ForegroundTracker.Listener { pkg ->
+        main.post {
+            if (!shown) return@post
+            if (pkg.isNotEmpty() && !MediaFilter.isLauncherOrSystem(ctx, pkg)) {
+                lastNonHomePkg = pkg
+            }
+            evaluateMediaState()
+        }
+    }
     private val statsTick = object : Runnable {
         override fun run() {
             if (!shown) return
             val iv = island
             val isExp = iv?.mode == DynamicIslandView.MODE_EXPANDED
             pushSystemStats(measureRam = isExp)
-            val activeAudio = try {
-                audio?.isMusicActive == true
-            } catch (_: Throwable) {
-                false
-            }
-            if (activeAudio != lastMusicActive || isExp || iv?.mode == DynamicIslandView.MODE_MEDIA) {
-                lastMusicActive = activeAudio
-                iv?.setMusicActive(activeAudio, WakanaNotificationService.Bridge.media)
-            }
+            evaluateMediaState()
             main.postDelayed(this, if (isExp) 900L else 1600L)
         }
     }
@@ -152,12 +165,17 @@ class DynamicIslandController(private val ctx: Context) :
         FirewallVpnService.addListener(fwListener)
         WakanaNotificationService.Bridge.addListener(this)
         ProFeaturesEngine.addListener(proListener)
+        ForegroundTracker.addListener(fgListener)
+        val curFg = ForegroundTracker.raw().ifEmpty { ForegroundTracker.pkg() }
+        if (curFg.isNotEmpty() && !MediaFilter.isLauncherOrSystem(ctx, curFg)) {
+            lastNonHomePkg = curFg
+        }
+        registerPlaybackCallback()
         registerConfigReceiver()
         registerDisplayListener()
         registerBatteryReceiver()
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
-        lastMusicActive = audio?.isMusicActive == true
-        island?.setMusicActive(lastMusicActive, WakanaNotificationService.Bridge.media)
+        evaluateMediaState()
         island?.syncProState()
         syncIslandVisibility()
         main.post(statsTick)
@@ -172,6 +190,14 @@ class DynamicIslandController(private val ctx: Context) :
         FirewallVpnService.removeListener(fwListener)
         WakanaNotificationService.Bridge.removeListener(this)
         ProFeaturesEngine.removeListener(proListener)
+        ForegroundTracker.removeListener(fgListener)
+        playbackCallback?.let {
+            try {
+                audio?.unregisterAudioPlaybackCallback(it)
+            } catch (_: Throwable) {
+            }
+            playbackCallback = null
+        }
         cfgReceiver?.let {
             try {
                 ctx.unregisterReceiver(it)
@@ -209,6 +235,8 @@ class DynamicIslandController(private val ctx: Context) :
         refreshAnchor()
         island?.setOrientationContext(anchor.orientationMode, anchor.edge)
         island?.applyPrefs()
+        WakanaNotificationService.Bridge.refreshSessions()
+        evaluateMediaState()
         syncIslandVisibility()
         updateLayoutAnimated(animate = true)
     }
@@ -378,13 +406,128 @@ class DynamicIslandController(private val ctx: Context) :
 
     override fun onMediaChanged(media: WakanaNotificationService.MediaSnapshot) {
         main.post {
-            val activeAudio = try {
-                audio?.isMusicActive == true
-            } catch (_: Throwable) {
-                false
+            if (shown) evaluateMediaState()
+        }
+    }
+
+    private fun registerPlaybackCallback() {
+        val mgr = audio ?: return
+        val cb = object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+                if (shown) evaluateMediaState(configs)
             }
-            lastMusicActive = activeAudio
-            island?.setMusicActive(activeAudio, media)
+        }
+        playbackCallback = cb
+        try {
+            mgr.registerAudioPlaybackCallback(cb, main)
+        } catch (_: Throwable) {
+            playbackCallback = null
+        }
+    }
+
+    private fun evaluateMediaState(configs: List<AudioPlaybackConfiguration>? = null) {
+        val iv = island ?: return
+        if (!prefs.islandShowMedia()) {
+            lastMusicActive = false
+            lastSessionPlaying = false
+            iv.setMusicActive(false, WakanaNotificationService.MediaSnapshot.EMPTY)
+            return
+        }
+
+        val includeVideo = prefs.islandMediaVideoApps()
+        val rawSnap = WakanaNotificationService.Bridge.media
+        val sessionAllowed = rawSnap.hasSession &&
+            MediaFilter.isSessionAllowed(ctx, rawSnap.pkg, includeVideo)
+        val snap = if (sessionAllowed) rawSnap else WakanaNotificationService.MediaSnapshot.EMPTY
+
+        val activeConfigs = configs ?: try {
+            audio?.activePlaybackConfigurations
+        } catch (_: Throwable) {
+            null
+        }.orEmpty()
+
+        var hasGameAudio = false
+        var hasExplicitMusic = false
+        var hasExplicitMovie = false
+        var hasUnknownMedia = false
+        for (cfg in activeConfigs) {
+            val attrs = cfg.audioAttributes ?: continue
+            if (attrs.usage == AudioAttributes.USAGE_GAME) {
+                hasGameAudio = true
+                continue
+            }
+            if (attrs.usage != AudioAttributes.USAGE_MEDIA) continue
+            when (attrs.contentType) {
+                AudioAttributes.CONTENT_TYPE_MUSIC -> hasExplicitMusic = true
+                AudioAttributes.CONTENT_TYPE_MOVIE -> hasExplicitMovie = true
+                AudioAttributes.CONTENT_TYPE_SONIFICATION -> {}
+                else -> hasUnknownMedia = true
+            }
+        }
+        val hasAnyMediaAudio = hasExplicitMusic || hasExplicitMovie || hasUnknownMedia
+        val legacyMusicActive = try {
+            audio?.isMusicActive == true
+        } catch (_: Throwable) {
+            false
+        }
+        val audioConfirmed = hasAnyMediaAudio || (!hasGameAudio && legacyMusicActive)
+
+        val now = SystemClock.elapsedRealtime()
+        if (snap.hasSession && snap.isPlaying) {
+            if (!lastSessionPlaying || snap.pkg != lastSessionPkg) {
+                sessionPlayStartedMs = now
+            }
+            if (audioConfirmed) {
+                lastMediaAudioSeenMs = now
+            }
+            lastSessionPlaying = true
+            lastSessionPkg = snap.pkg
+        } else {
+            lastSessionPlaying = false
+            lastSessionPkg = snap.pkg
+        }
+
+        val effectiveSnap = if (snap.hasSession && snap.isPlaying) {
+            val silentLong = !audioConfirmed &&
+                (now - max(sessionPlayStartedMs, lastMediaAudioSeenMs)) > 1500L
+            if (silentLong) snap.copy(isPlaying = false) else snap
+        } else {
+            snap
+        }
+
+        val a11yRunning = WakanaAccessibilityService.instance != null
+        val rawFg = ForegroundTracker.raw()
+        val fg = rawFg.ifEmpty { if (a11yRunning) "" else ForegroundTracker.pkg() }
+        if (fg.isNotEmpty() && !MediaFilter.isLauncherOrSystem(ctx, fg)) {
+            lastNonHomePkg = fg
+        }
+
+        val onHomeOrSystem = a11yRunning && (rawFg.isEmpty() || MediaFilter.isLauncherOrSystem(ctx, rawFg))
+        val inGame = (fg.isNotEmpty() && MediaFilter.isGamePackage(ctx, fg)) ||
+            (hasGameAudio && !hasExplicitMusic)
+        val inExcludedVideo = !includeVideo && fg.isNotEmpty() && MediaFilter.isVideoOrSocialPackage(ctx, fg)
+        val inOwnApp = fg == ctx.packageName
+        val lastWasBlockedApp = lastNonHomePkg.isNotEmpty() && (
+            MediaFilter.isGamePackage(ctx, lastNonHomePkg) ||
+                (!includeVideo && MediaFilter.isVideoOrSocialPackage(ctx, lastNonHomePkg))
+            )
+
+        val fallbackAllowed = !effectiveSnap.hasSession && !inGame && !inExcludedVideo && !inOwnApp && when {
+            onHomeOrSystem -> hasExplicitMusic && !lastWasBlockedApp
+            hasExplicitMusic -> true
+            includeVideo && hasExplicitMovie -> true
+            hasUnknownMedia -> fg.isNotEmpty() && (
+                MediaFilter.isAudioAppPackage(ctx, fg) ||
+                    (includeVideo && MediaFilter.isVideoOrSocialPackage(ctx, fg))
+                )
+            else -> false
+        }
+
+        val isExp = iv.mode == DynamicIslandView.MODE_EXPANDED
+        if (fallbackAllowed != lastMusicActive || effectiveSnap != lastPushedSnap || isExp || iv.mode == DynamicIslandView.MODE_MEDIA) {
+            lastMusicActive = fallbackAllowed
+            lastPushedSnap = effectiveSnap
+            iv.setMusicActive(fallbackAllowed, effectiveSnap)
         }
     }
 

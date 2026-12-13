@@ -171,6 +171,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var islandRecDotColor by remember { mutableIntStateOf(prefs.islandRecDotColor()) }
     var islandShowRecorderDot by remember { mutableStateOf(prefs.islandShowRecorderDot()) }
     var islandShowMedia by remember { mutableStateOf(prefs.islandShowMedia()) }
+    var islandMediaVideoApps by remember { mutableStateOf(prefs.islandMediaVideoApps()) }
     var islandShowNotif by remember { mutableStateOf(prefs.islandShowNotif()) }
     var islandShowFps by remember { mutableStateOf(prefs.islandShowFps()) }
 
@@ -272,6 +273,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 leftOffsetY = prefs.islandLeftOffsetY()
                 rightOffsetX = prefs.islandRightOffsetX()
                 rightOffsetY = prefs.islandRightOffsetY()
+                islandMediaVideoApps = prefs.islandMediaVideoApps()
                 if (pendingIslandEnable && Perms.canDrawOverlays(context)) {
                     pendingIslandEnable = false
                     islandEnabled = true
@@ -945,7 +947,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     )
                     WakanaSwitchRow(
                         title = "Kontrol musik & visualizer",
-                        subtitle = "Gelombang suara & tombol Putar/Jeda/Lanjut langsung dari Island.",
+                        subtitle = "Gelombang suara & tombol Putar/Jeda/Lanjut saat pemutar musik aktif.",
                         checked = islandShowMedia,
                         onCheckedChange = {
                             islandShowMedia = it
@@ -954,6 +956,19 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         switchTestTag = "island_media_switch",
                     )
+                    if (islandShowMedia) {
+                        WakanaSwitchRow(
+                            title = "Sertakan aplikasi video (YouTube, TikTok)",
+                            subtitle = "Bawaan mati agar game, beranda, YouTube & TikTok tidak memicu equalizer. Nyalakan bila ingin animasi tampil saat video diputar.",
+                            checked = islandMediaVideoApps,
+                            onCheckedChange = {
+                                islandMediaVideoApps = it
+                                prefs.setIslandMediaVideoApps(it)
+                                OverlayService.applyNow()
+                            },
+                            switchTestTag = "island_media_video_switch",
+                        )
+                    }
                     WakanaSwitchRow(
                         title = "Logo notifikasi masuk (Mode Privasi)",
                         subtitle = "Hanya menampilkan logo aplikasi tanpa teks atau isi pesan (WhatsApp/chat aman).",
