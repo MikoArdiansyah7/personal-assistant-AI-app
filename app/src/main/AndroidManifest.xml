@@ -164,6 +164,14 @@
             android:stateNotNeeded="true"
             android:theme="@style/Theme.Wakana" />
 
+        <activity
+            android:name=".launcher.IosRecentsActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Wakana" />
+
         <activity-alias
             android:name=".launcher.IosLauncherHomeAlias"
             android:enabled="false"

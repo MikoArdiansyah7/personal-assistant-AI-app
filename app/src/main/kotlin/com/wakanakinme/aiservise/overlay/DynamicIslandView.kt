@@ -87,7 +87,7 @@ class DynamicIslandView(
     private var showNotif = true
 
     private val isVertical: Boolean
-        get() = mode != MODE_EXPANDED && edgeSide != CutoutDetector.EDGE_TOP
+        get() = mode != MODE_EXPANDED && mode != MODE_NOTIF && edgeSide != CutoutDetector.EDGE_TOP
 
     private var fpsState = FpsState.of(FpsState.IDLE, 0f, "", "")
     private var recording = false
@@ -538,15 +538,18 @@ class DynamicIslandView(
         }
 
         val thickPx = dp(heightDp.toFloat())
+        if (mode == MODE_NOTIF) {
+            // Always upright horizontal pill in Portrait, Landscape Left, and Landscape Right
+            val maxW = max(dp(160f), screenW - dp(20f))
+            val w = min(maxW, (dp(108f) * max(0.82f, min(1.25f, s))).roundToInt())
+            val h = max(thickPx, dp(36f))
+            return w to h
+        }
+
         if (edgeSide != CutoutDetector.EDGE_TOP) {
             // Landscape vertical capsule along Left or Right edge
             val maxH = max(dp(120f), screenH - dp(20f))
             return when (mode) {
-                MODE_NOTIF -> {
-                    val w = max(thickPx, dp(36f))
-                    val h = min(maxH, (dp(88f) * max(0.82f, min(1.25f, s))).roundToInt())
-                    w to h
-                }
                 MODE_CHARGE -> thickPx to min(maxH, (dp(122f) * s).roundToInt())
                 MODE_TIMER -> thickPx to min(maxH, (dp(112f) * s).roundToInt())
                 MODE_MEDIA -> {
@@ -567,12 +570,6 @@ class DynamicIslandView(
         // Portrait horizontal capsule along Top edge
         val maxW = max(dp(160f), screenW - dp(20f))
         return when (mode) {
-            MODE_NOTIF -> {
-                // Privacy icon-only capsule (compact pill showing app icon without text)
-                val w = min(maxW, (dp(104f) * max(0.82f, min(1.25f, s))).roundToInt())
-                val h = max(thickPx, dp(36f))
-                w to h
-            }
             MODE_CHARGE -> {
                 val w = min(maxW, (dp(198f) * s).roundToInt())
                 w to max(thickPx, dp(30f))
@@ -595,7 +592,8 @@ class DynamicIslandView(
     }
 
     private fun isMediaVisible(): Boolean =
-        showMedia && (media.isPlaying || musicActive)
+        orientationMode == CutoutDetector.MODE_PORTRAIT &&
+            showMedia && (media.isPlaying || musicActive)
 
     private fun applyVisibilityForMode() {
         val compactVisible = mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE || mode == MODE_TIMER
@@ -623,25 +621,16 @@ class DynamicIslandView(
             compactBadge.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
 
-        // Adjust notification icon alignment so it never collides with camera hole or recording dot
-        when {
-            edgeSide == CutoutDetector.EDGE_LEFT -> {
-                // Recording dot is at TOP -> app logo sits cleanly at BOTTOM
-                notifRow.orientation = LinearLayout.VERTICAL
-                notifRow.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-            }
-            edgeSide == CutoutDetector.EDGE_RIGHT -> {
-                // Recording dot is at BOTTOM -> app logo sits cleanly at TOP
-                notifRow.orientation = LinearLayout.VERTICAL
-                notifRow.gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-            }
-            else -> {
-                notifRow.orientation = LinearLayout.HORIZONTAL
-                notifRow.gravity = if (CutoutDetector.effectiveAlign(context) == 1) {
-                    Gravity.END or Gravity.CENTER_VERTICAL
-                } else {
-                    Gravity.START or Gravity.CENTER_VERTICAL
-                }
+        // Keep notifications upright horizontal across portrait and both horizontal orientations
+        if (orientationMode != CutoutDetector.MODE_PORTRAIT) {
+            notifRow.orientation = LinearLayout.HORIZONTAL
+            notifRow.gravity = Gravity.CENTER
+        } else {
+            notifRow.orientation = LinearLayout.HORIZONTAL
+            notifRow.gravity = if (CutoutDetector.effectiveAlign(context) == 1) {
+                Gravity.END or Gravity.CENTER_VERTICAL
+            } else {
+                Gravity.START or Gravity.CENTER_VERTICAL
             }
         }
 
@@ -769,7 +758,8 @@ class DynamicIslandView(
                 } else if (expRecRow.visibility != GONE) {
                     expRecRow.visibility = GONE
                 }
-                val showMed = showMedia && (media.hasSession || musicActive)
+                val showMed = orientationMode == CutoutDetector.MODE_PORTRAIT &&
+                    showMedia && (media.hasSession || musicActive)
                 if (expMediaRow.visibility != (if (showMed) VISIBLE else GONE)) {
                     expMediaRow.visibility = if (showMed) VISIBLE else GONE
                 }

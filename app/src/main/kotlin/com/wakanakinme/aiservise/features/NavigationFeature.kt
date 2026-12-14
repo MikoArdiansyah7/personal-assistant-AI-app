@@ -65,7 +65,12 @@ class NavigationFeature : Feature() {
                 OverlayService.hideOverlaysBriefly(1600)
             }
             host.closeThen({
-                if (!WakanaAccessibilityService.perform(action)) host.toast("Layanan aksesibilitas belum aktif")
+                val ctx = host.context()
+                if (action == WakanaAccessibilityService.RECENTS && Prefs.get(ctx).iosRecentsEnabled()) {
+                    com.wakanakinme.aiservise.launcher.IosRecentsActivity.launch(ctx)
+                } else if (!WakanaAccessibilityService.perform(action)) {
+                    host.toast("Layanan aksesibilitas belum aktif")
+                }
             }, delay)
         }
     }

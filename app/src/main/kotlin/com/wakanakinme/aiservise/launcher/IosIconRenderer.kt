@@ -60,19 +60,26 @@ object IosIconRenderer {
         val s = sizePx.toFloat()
 
         if (style == STYLE_ORIGINAL) {
-            val iw = drawable.intrinsicWidth
-            val ih = drawable.intrinsicHeight
-            if (iw > 0 && ih > 0 && iw != ih) {
-                val scale = minOf(s / iw.toFloat(), s / ih.toFloat())
-                val w = (iw * scale).roundToInt().coerceAtLeast(1)
-                val h = (ih * scale).roundToInt().coerceAtLeast(1)
-                val left = (sizePx - w) / 2
-                val top = (sizePx - h) / 2
-                drawable.setBounds(left, top, left + w, top + h)
-            } else {
+            if (Build.VERSION.SDK_INT >= 26 && drawable is AdaptiveIconDrawable) {
                 drawable.setBounds(0, 0, sizePx, sizePx)
+                drawable.draw(c)
+            } else {
+                val pad = (s * 0.04f).roundToInt()
+                val avail = (sizePx - pad * 2).coerceAtLeast(1)
+                val iw = drawable.intrinsicWidth
+                val ih = drawable.intrinsicHeight
+                if (iw > 0 && ih > 0 && iw != ih) {
+                    val scale = minOf(avail.toFloat() / iw.toFloat(), avail.toFloat() / ih.toFloat())
+                    val w = (iw * scale).roundToInt().coerceAtLeast(1)
+                    val h = (ih * scale).roundToInt().coerceAtLeast(1)
+                    val left = (sizePx - w) / 2
+                    val top = (sizePx - h) / 2
+                    drawable.setBounds(left, top, left + w, top + h)
+                } else {
+                    drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
+                }
+                drawable.draw(c)
             }
-            drawable.draw(c)
             return out
         }
 

@@ -359,7 +359,13 @@ class Prefs private constructor(context: Context) {
     fun setLauncherThemeMode(v: Int) = setInt("launcher_theme_mode", v.coerceIn(0, 2))
 
     /** 0 = Bar iPhone 18, 1 = Bar Android 17/18, 2 = Bar Waifu, 3 = Minimal */
-    fun launcherSystemBarStyle(): Int = integer("launcher_sys_bar_style", 0).coerceIn(0, 3)
+    fun launcherSystemBarStyle(): Int {
+        if (!bool("migrated_clean_bar_195", false)) {
+            setBool("migrated_clean_bar_195", true)
+            setInt("launcher_sys_bar_style", 3)
+        }
+        return integer("launcher_sys_bar_style", 3).coerceIn(0, 3)
+    }
     fun setLauncherSystemBarStyle(v: Int) = setInt("launcher_sys_bar_style", v.coerceIn(0, 3))
 
     /** 0 = Asli HP, 1 = Squircle, 2 = Dark Glass, 3 = Tinted Glass, 4 = Android 17/18, 5 = Waifu Pastel */
@@ -382,24 +388,83 @@ class Prefs private constructor(context: Context) {
     fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 8)
     fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 8))
 
-    fun launcherWidgetClock(): Boolean = bool("launcher_w_clock", true)
+    private fun ensureCompactWidgetMigration194() {
+        if (!bool("migrated_compact_widgets_194", false)) {
+            setBool("migrated_compact_widgets_194", true)
+            setBool("launcher_w_clock", false)
+            setBool("launcher_w_telemetry", true)
+            setBool("launcher_w_at_a_glance", false)
+            setBool("launcher_w_waifu", true)
+            setBool("launcher_w_network", false)
+            setBool("launcher_w_cores", false)
+            setBool("launcher_w_controls", false)
+            setBool("launcher_w_media", false)
+            setBool("launcher_w_photo", false)
+            setInt("launcher_spec_layout", 1)
+        }
+    }
+
+    fun launcherWidgetClock(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_clock", false)
+    }
     fun setLauncherWidgetClock(v: Boolean) = setBool("launcher_w_clock", v)
-    fun launcherWidgetTelemetry(): Boolean = bool("launcher_w_telemetry", true)
+    fun launcherWidgetTelemetry(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_telemetry", true)
+    }
     fun setLauncherWidgetTelemetry(v: Boolean) = setBool("launcher_w_telemetry", v)
-    fun launcherWidgetAtAGlance(): Boolean = bool("launcher_w_at_a_glance", true)
+    fun launcherWidgetAtAGlance(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_at_a_glance", false)
+    }
     fun setLauncherWidgetAtAGlance(v: Boolean) = setBool("launcher_w_at_a_glance", v)
-    fun launcherWidgetWaifu(): Boolean = bool("launcher_w_waifu", true)
+    fun launcherWidgetWaifu(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_waifu", true)
+    }
     fun setLauncherWidgetWaifu(v: Boolean) = setBool("launcher_w_waifu", v)
-    fun launcherWidgetNetwork(): Boolean = bool("launcher_w_network", true)
+    fun launcherWidgetNetwork(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_network", false)
+    }
     fun setLauncherWidgetNetwork(v: Boolean) = setBool("launcher_w_network", v)
-    fun launcherWidgetCores(): Boolean = bool("launcher_w_cores", true)
+    fun launcherWidgetCores(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_cores", false)
+    }
     fun setLauncherWidgetCores(v: Boolean) = setBool("launcher_w_cores", v)
-    fun launcherWidgetControls(): Boolean = bool("launcher_w_controls", true)
+    fun launcherWidgetControls(): Boolean {
+        ensureCompactWidgetMigration194()
+        return bool("launcher_w_controls", false)
+    }
     fun setLauncherWidgetControls(v: Boolean) = setBool("launcher_w_controls", v)
     fun launcherWidgetMedia(): Boolean = bool("launcher_w_media", false)
     fun setLauncherWidgetMedia(v: Boolean) = setBool("launcher_w_media", v)
     fun launcherWidgetPhoto(): Boolean = bool("launcher_w_photo", false)
     fun setLauncherWidgetPhoto(v: Boolean) = setBool("launcher_w_photo", v)
+    fun launcherWidgetWeather(): Boolean = bool("launcher_w_weather", true)
+    fun setLauncherWidgetWeather(v: Boolean) = setBool("launcher_w_weather", v)
+
+    fun launcherWidgetOnlineMusic(): Boolean = bool("launcher_w_online_music", true)
+    fun setLauncherWidgetOnlineMusic(v: Boolean) = setBool("launcher_w_online_music", v)
+
+    /** Engine starts OFF by default (0% CPU/RAM/network until user switches ON). */
+    fun launcherOnlineMusicPowerOn(): Boolean = bool("launcher_online_music_power_on", false)
+    fun setLauncherOnlineMusicPowerOn(v: Boolean) = setBool("launcher_online_music_power_on", v)
+
+    fun launcherOnlineMusicCategory(): Int = integer("launcher_online_music_cat", 0).coerceIn(0, 6)
+    fun setLauncherOnlineMusicCategory(v: Int) = setInt("launcher_online_music_cat", v.coerceIn(0, 6))
+
+    fun launcherWeatherCityIdx(): Int = integer("launcher_weather_city_idx", 0).coerceIn(0, 11)
+    fun setLauncherWeatherCityIdx(v: Int) = setInt("launcher_weather_city_idx", v.coerceIn(0, 11))
+
+    fun launcherWeatherCacheJson(): String = str("launcher_weather_cache_json", "")
+    fun setLauncherWeatherCacheJson(v: String) = setStr("launcher_weather_cache_json", v)
+    fun launcherWeatherCacheMs(): Long = str("launcher_weather_cache_ms", "0").toLongOrNull() ?: 0L
+    fun setLauncherWeatherCacheMs(v: Long) = setStr("launcher_weather_cache_ms", v.toString())
+    fun launcherWeatherCacheCity(): Int = integer("launcher_weather_cache_city", -1)
+    fun setLauncherWeatherCacheCity(v: Int) = setInt("launcher_weather_cache_city", v)
 
     /** Telemetry reload cadence in launcher when visible (default 2500ms for low CPU/GPU/battery). */
     fun launcherRefreshIntervalMs(): Int = integer("launcher_refresh_ms", 2500).coerceIn(2000, 5000)
@@ -416,6 +481,34 @@ class Prefs private constructor(context: Context) {
     fun waifuQuoteOffset(): Int = integer("launcher_waifu_quote_offset", 0)
     fun setWaifuQuoteOffset(v: Int) = setInt("launcher_waifu_quote_offset", v)
 
+    fun iosRecentsEnabled(): Boolean = bool("ios_recents_enabled", true)
+    fun setIosRecentsEnabled(v: Boolean) = setBool("ios_recents_enabled", v)
+
+    fun launcherLockedRecentPackages(): Set<String> =
+        str("launcher_locked_recent_pkgs", "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    fun setLauncherLockedRecentPackages(pkgs: Set<String>) {
+        setStr("launcher_locked_recent_pkgs", pkgs.sorted().joinToString(","))
+    }
+
+    fun launcherRecentPackages(): List<Pair<String, Long>> =
+        str("launcher_recent_pkgs", "")
+            .split(",")
+            .mapNotNull { entry ->
+                val parts = entry.split("@")
+                val pkg = parts.getOrNull(0)?.trim().orEmpty()
+                val ts = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
+                if (pkg.isNotEmpty()) pkg to ts else null
+            }
+
+    fun setLauncherRecentPackages(items: List<Pair<String, Long>>) {
+        setStr("launcher_recent_pkgs", items.take(20).joinToString(",") { "${it.first}@${it.second}" })
+    }
+
     fun launcherDockPackages(): List<String> =
         str("launcher_dock_pkgs", "")
             .split(",")
@@ -423,7 +516,7 @@ class Prefs private constructor(context: Context) {
             .filter { it.isNotEmpty() }
 
     fun setLauncherDockPackages(pkgs: List<String>) {
-        setStr("launcher_dock_pkgs", pkgs.take(4).joinToString(","))
+        setStr("launcher_dock_pkgs", pkgs.take(5).joinToString(","))
     }
 
     fun launcherExtraPages(): Int = integer("launcher_extra_pages", 0).coerceIn(0, 12)
@@ -454,6 +547,58 @@ class Prefs private constructor(context: Context) {
             map[pkg] = pageIdx.coerceIn(0, 20)
         }
         setStr("launcher_app_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
+    }
+
+    fun launcherWidgetOrder(): List<String> {
+        val defaults = listOf(
+            "photo",
+            "weather",
+            "music_online",
+            "waifu",
+            "specs44",
+            "rings",
+            "glance",
+            "clock_row",
+            "network",
+            "cores",
+            "controls",
+            "media",
+        )
+        val raw = str("launcher_widget_order", "")
+        if (raw.isBlank()) return defaults
+        val parsed = raw.split(",").map { it.trim() }.filter { it in defaults }
+        return (parsed + defaults.filter { it !in parsed }).distinct()
+    }
+
+    fun setLauncherWidgetOrder(order: List<String>) {
+        setStr("launcher_widget_order", order.distinct().joinToString(","))
+    }
+
+    fun launcherWidgetPageMap(): Map<String, Int> {
+        val raw = str("launcher_widget_page_map", "")
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for (item in raw.split(",")) {
+            val parts = item.split("=")
+            if (parts.size == 2) {
+                val id = parts[0].trim()
+                val idx = parts[1].trim().toIntOrNull()
+                if (id.isNotEmpty() && idx != null && idx >= 0) {
+                    out[id] = idx.coerceIn(0, 20)
+                }
+            }
+        }
+        return out
+    }
+
+    fun setLauncherWidgetPage(id: String, pageIdx: Int?) {
+        val map = launcherWidgetPageMap().toMutableMap()
+        if (pageIdx == null || pageIdx < 0) {
+            map.remove(id)
+        } else {
+            map[id] = pageIdx.coerceIn(0, 20)
+        }
+        setStr("launcher_widget_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
     }
 
     // ---- app ----

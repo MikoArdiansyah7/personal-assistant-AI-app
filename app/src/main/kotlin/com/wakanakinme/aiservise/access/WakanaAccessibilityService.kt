@@ -37,7 +37,10 @@ class WakanaAccessibilityService : AccessibilityService() {
         if (cs != null) {
             val p = cs.toString()
             val cls = e.className?.toString() ?: ""
-            if (!ignored(p)) ForegroundTracker.onWindowChanged(p)
+            if (!ignored(p)) {
+                ForegroundTracker.onWindowChanged(p)
+                com.wakanakinme.aiservise.launcher.RecentAppsTracker.record(this, p)
+            }
             if (isLeavingToSystem(p, cls)) {
                 ForegroundTracker.clearRaw()
             } else if (trackForFirewall(p, cls)) {
@@ -115,6 +118,7 @@ class WakanaAccessibilityService : AccessibilityService() {
         const val POWER_DIALOG = GLOBAL_ACTION_POWER_DIALOG
         const val LOCK_SCREEN = GLOBAL_ACTION_LOCK_SCREEN
         const val SCREENSHOT = GLOBAL_ACTION_TAKE_SCREENSHOT
+        const val SPLIT_SCREEN = GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
 
         @JvmStatic
         fun perform(action: Int): Boolean {

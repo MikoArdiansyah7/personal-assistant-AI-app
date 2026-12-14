@@ -118,20 +118,32 @@ object IosLauncherManager {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun loadLaunchableApps(ctx: Context, iconStyle: Int, tintIdx: Int): List<LauncherAppEntry> {
         val pm = ctx.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = pm.queryIntentActivities(intent, 0)
-        val seen = HashSet<String>()
-        val tintColor = IosIconRenderer.tintColorFor(tintIdx)
-        val out = ArrayList<LauncherAppEntry>(resolved.size)
-
+        val byPkg = LinkedHashMap<String, List<android.content.pm.ResolveInfo>>()
         for (ri in resolved) {
+            val pkg = ri.activityInfo?.packageName ?: continue
+            val list = byPkg[pkg] as? MutableList ?: ArrayList<android.content.pm.ResolveInfo>(2).also { byPkg[pkg] = it }
+            list.add(ri)
+        }
+
+        val seenPkgs = HashSet<String>(byPkg.size)
+        val tintColor = IosIconRenderer.tintColorFor(tintIdx)
+        val out = ArrayList<LauncherAppEntry>(byPkg.size)
+
+        for ((pkg, candidates) in byPkg) {
+            if (!seenPkgs.add(pkg)) continue
+            val primaryCls = try {
+                pm.getLaunchIntentForPackage(pkg)?.component?.className
+            } catch (_: Throwable) {
+                null
+            }
+            val ri = candidates.firstOrNull { it.activityInfo?.name == primaryCls } ?: candidates.first()
             val ai = ri.activityInfo ?: continue
-            val pkg = ai.packageName ?: continue
             val act = ai.name ?: continue
-            val key = "$pkg/$act"
-            if (!seen.add(key)) continue
             val label = try {
                 ri.loadLabel(pm).toString().trim().ifEmpty { pkg }
             } catch (_: Throwable) {
@@ -153,6 +165,7 @@ object IosLauncherManager {
                 ),
             )
         }
+
         out.sortBy { it.label.lowercase(Locale.getDefault()) }
         return out
     }
@@ -162,7 +175,7 @@ object IosLauncherManager {
         val byPkg = allApps.associateBy { it.packageName }
         val saved = prefs.launcherDockPackages().mapNotNull { byPkg[it] }
         if (saved.isNotEmpty()) {
-            return saved.take(4)
+            return saved.take(5)
         }
         val preferredDefaults = listOf(
             "com.android.dialer",
@@ -175,16 +188,16 @@ object IosLauncherManager {
             "com.transsion.camera",
             ctx.packageName,
         )
-        val picked = ArrayList<LauncherAppEntry>(4)
+        val picked = ArrayList<LauncherAppEntry>(5)
         for (pkg in preferredDefaults) {
             val match = byPkg[pkg]
             if (match != null && picked.none { it.packageName == match.packageName }) {
                 picked.add(match)
-                if (picked.size == 4) break
+                if (picked.size == 5) break
             }
         }
         for (app in allApps) {
-            if (picked.size == 4) break
+            if (picked.size == 5) break
             if (picked.none { it.packageName == app.packageName }) {
                 picked.add(app)
             }
@@ -196,10 +209,15 @@ object IosLauncherManager {
         return try {
             val i = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
-                component = entry.componentName
+                if (entry.activityName.isNotEmpty()) {
+                    component = entry.componentName
+                } else {
+                    setPackage(entry.packageName)
+                }
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
             }
             ctx.startActivity(i)
+            RecentAppsTracker.record(ctx, entry.packageName)
             true
         } catch (_: Throwable) {
             try {
@@ -207,6 +225,7 @@ object IosLauncherManager {
                 if (fallback != null) {
                     fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ctx.startActivity(fallback)
+                    RecentAppsTracker.record(ctx, entry.packageName)
                     true
                 } else {
                     false
@@ -320,6 +339,17 @@ object IosLauncherManager {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    fun bitmapToImage(bmp: Bitmap): ImageBitmap = bmp.asImageBitmap()
+
+    fun categorizePackage(ctx: Context, pkg: String): String {
+        val ai = try {
+            ctx.packageManager.getApplicationInfo(pkg, 0)
+        } catch (_: Throwable) {
+            null
+        }
+        return categorizeApp(ctx, ai, pkg)
     }
 
     @Suppress("DEPRECATION")

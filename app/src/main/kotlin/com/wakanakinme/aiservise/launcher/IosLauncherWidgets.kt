@@ -14,10 +14,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,31 +39,54 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -82,9 +109,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -92,10 +122,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.Perms
@@ -110,6 +142,7 @@ import com.wakanakinme.aiservise.overlay.NetMonitor
 import com.wakanakinme.aiservise.overlay.WakanaNotificationService
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
+import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -219,12 +252,14 @@ fun IosLiquidWallpaper(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IosGlassWidgetCard(
     modifier: Modifier = Modifier,
     themeMode: Int = 0,
     contentPadding: Dp = 10.dp,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val corner = when (themeMode) {
@@ -253,7 +288,14 @@ fun IosGlassWidgetCard(
                 shape = shape,
             )
             .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+                if (onClick != null || onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = onClick ?: {},
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .padding(contentPadding),
         content = content,
@@ -428,27 +470,76 @@ fun LauncherSystemIconBar(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+fun widgetDisplayTitle(id: String): String = when (id) {
+    "photo" -> "Foto Liquid Glass"
+    "weather" -> "Cuaca Indonesia & Atami"
+    "music_online" -> "Musik Internet (Open-Source)"
+    "waifu" -> "Waifu Companion"
+    "specs44" -> "Info Spesifikasi 4×4"
+    "rings" -> "Ring Sistem HP"
+    "glance" -> "Android 17/18 At-a-Glance"
+    "clock_row" -> "Jam & Detail Baterai"
+    "network" -> "Jaringan & RAM"
+    "cores" -> "CPU & GPU Tiap Core"
+    "controls" -> "Kontrol Cepat Pro"
+    "media" -> "Pemutar Media Sistem"
+    else -> "Widget"
+}
+
+class LauncherWidgetRuntimeState(
+    val maxDisplayHz: Int,
+    val nowMs: Long,
+    val battPct: Int,
+    val battTemp: Float,
+    val battVoltMv: Int,
+    val battWatts: Double,
+    val battCharging: Boolean,
+    val ramPct: Int,
+    val ramUsedGb: String,
+    val ramTotalGb: String,
+    val cleaningRam: Boolean,
+    val fpsState: FpsState,
+    val cpuGpu: CpuGpuSnapshot,
+    val netPingMs: Int,
+    val netNote: String,
+    val netDownBps: Long,
+    val netUpBps: Long,
+    val bitsUnit: Boolean,
+    val fwRunning: Boolean,
+    val recRunning: Boolean,
+    val torchOn: Boolean,
+    val mediaSnap: WakanaNotificationService.MediaSnapshot,
+    val dailyQuote: WaifuDailyQuotes.WaifuQuote,
+    val weatherCityIdx: Int,
+    val weatherSnap: WeatherRepository.DualWeatherSnapshot?,
+    val weatherLoading: Boolean,
+    val onCleanRam: () -> Unit,
+    val onCycleQuote: () -> Unit,
+    val onToggleFirewall: () -> Unit,
+    val onToggleTorch: () -> Unit,
+    val onToggleRecord: () -> Unit,
+    val onStandBy: () -> Unit,
+    val onCycleIndonesiaCity: () -> Unit,
+    val onOpenWeatherCityPicker: () -> Unit,
+    val onRefreshWeather: () -> Unit,
+    val onOpenWakana: () -> Unit,
+    val onPickWidgetPhoto: () -> Unit,
+)
+
 @Composable
-fun IosLauncherWidgetsSection(
-    themeMode: Int,
-    specLayout: Int,
+fun rememberLauncherWidgetRuntimeState(
     refreshIntervalMs: Int,
-    showClock: Boolean,
-    showTelemetry: Boolean,
-    showAtAGlance: Boolean,
-    showWaifu: Boolean,
-    showNetwork: Boolean,
-    showCores: Boolean,
-    showControls: Boolean,
-    showMedia: Boolean,
-    showPhoto: Boolean,
-    photoAspect: Int,
-    photoVersion: Int,
+    needClock: Boolean,
+    needTelemetry: Boolean,
+    needAtAGlance: Boolean,
+    needWaifu: Boolean,
+    needNetwork: Boolean,
+    needCores: Boolean,
+    needWeather: Boolean,
     onOpenWakana: () -> Unit,
     onPickWidgetPhoto: () -> Unit,
     onToast: (String) -> Unit,
-) {
+): LauncherWidgetRuntimeState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs.get(context) }
@@ -484,6 +575,15 @@ fun IosLauncherWidgetsSection(
     var torchOn by remember { mutableStateOf(ProFeaturesEngine.torchOn) }
     var mediaSnap by remember { mutableStateOf(WakanaNotificationService.Bridge.media) }
     var quoteOffset by remember { mutableIntStateOf(prefs.waifuQuoteOffset()) }
+    var weatherCityIdx by remember { mutableIntStateOf(prefs.launcherWeatherCityIdx()) }
+    var weatherSnap by remember {
+        mutableStateOf<WeatherRepository.DualWeatherSnapshot?>(
+            WeatherRepository.loadCachedSnapshot(context, weatherCityIdx),
+        )
+    }
+    var weatherLoading by remember { mutableStateOf(false) }
+    var weatherRefreshTick by remember { mutableIntStateOf(0) }
+    var cityPickerOpen by remember { mutableStateOf(false) }
 
     val refreshRamNow: () -> Unit = remember(context) {
         {
@@ -539,19 +639,19 @@ fun IosLauncherWidgetsSection(
     LaunchedEffect(
         isResumed,
         refreshIntervalMs,
-        showClock,
-        showTelemetry,
-        showAtAGlance,
-        showWaifu,
-        showCores,
+        needClock,
+        needTelemetry,
+        needAtAGlance,
+        needWaifu,
+        needCores,
     ) {
         val stepMs = refreshIntervalMs.toLong().coerceIn(2000L, 5000L)
         while (isResumed) {
             nowMs = System.currentTimeMillis()
-            if (showTelemetry || showAtAGlance || showWaifu || showCores) {
+            if (needTelemetry || needAtAGlance || needWaifu || needCores) {
                 refreshRamNow()
             }
-            if (showTelemetry || showCores) {
+            if (needTelemetry || needCores) {
                 val snap = withContext(Dispatchers.IO) { telemetryReader.sample(context) }
                 cpuGpu = snap
             }
@@ -559,8 +659,24 @@ fun IosLauncherWidgetsSection(
         }
     }
 
-    DisposableEffect(isResumed, showNetwork) {
-        val netMonitor = if (isResumed && showNetwork) {
+    LaunchedEffect(isResumed, needWeather, weatherCityIdx, weatherRefreshTick) {
+        if (!isResumed || !needWeather) return@LaunchedEffect
+        weatherLoading = true
+        val snap = withContext(Dispatchers.IO) {
+            WeatherRepository.loadDualWeather(
+                ctx = context,
+                cityIdx = weatherCityIdx,
+                forceRefresh = weatherRefreshTick > 0,
+            )
+        }
+        if (snap != null) {
+            weatherSnap = snap
+        }
+        weatherLoading = false
+    }
+
+    DisposableEffect(isResumed, needNetwork) {
+        val netMonitor = if (isResumed && needNetwork) {
             NetMonitor(context, prefs) { r ->
                 netPingMs = r.pingMs
                 netNote = r.note
@@ -671,183 +787,834 @@ fun IosLauncherWidgetsSection(
         prefs.setWaifuQuoteOffset(next)
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    if (cityPickerOpen) {
+        AlertDialog(
+            onDismissRequest = { cityPickerOpen = false },
+            containerColor = Color(0xF210141C),
+            title = {
+                Text(
+                    text = "Pilih Wilayah Indonesia",
+                    color = WakanaPalette.White,
+                )
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(WeatherRepository.INDONESIA_CITIES) { idx, city ->
+                        val selected = idx == weatherCityIdx
+                        Surface(
+                            onClick = {
+                                weatherCityIdx = idx
+                                prefs.setLauncherWeatherCityIdx(idx)
+                                weatherRefreshTick++
+                                cityPickerOpen = false
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) Color(0x3864D2FF) else Color(0x1EFFFFFF),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) Color(0xAA64D2FF) else Color(0x33FFFFFF),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("weather_city_option_$idx"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = if (selected) Color(0xFF64D2FF) else WakanaPalette.Silver,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = city.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = WakanaPalette.White,
+                                        )
+                                        Text(
+                                            text = city.region,
+                                            fontSize = 11.sp,
+                                            color = WakanaPalette.Silver,
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Text(
+                                        text = "Aktif",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF64D2FF),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { cityPickerOpen = false }) {
+                    Text("Tutup", color = WakanaPalette.Mist)
+                }
+            },
+        )
+    }
+
+    return LauncherWidgetRuntimeState(
+        maxDisplayHz = maxDisplayHz,
+        nowMs = nowMs,
+        battPct = battPct,
+        battTemp = battTemp,
+        battVoltMv = battVoltMv,
+        battWatts = battWatts,
+        battCharging = battCharging,
+        ramPct = ramPct,
+        ramUsedGb = ramUsedGb,
+        ramTotalGb = ramTotalGb,
+        cleaningRam = cleaningRam,
+        fpsState = fpsState,
+        cpuGpu = cpuGpu,
+        netPingMs = netPingMs,
+        netNote = netNote,
+        netDownBps = netDownBps,
+        netUpBps = netUpBps,
+        bitsUnit = prefs.netUnit() == 1,
+        fwRunning = fwRunning,
+        recRunning = recRunning,
+        torchOn = torchOn,
+        mediaSnap = mediaSnap,
+        dailyQuote = dailyQuote,
+        weatherCityIdx = weatherCityIdx,
+        weatherSnap = weatherSnap,
+        weatherLoading = weatherLoading,
+        onCleanRam = runCleanRam,
+        onCycleQuote = cycleQuote,
+        onToggleFirewall = toggleFirewall,
+        onToggleTorch = {
+            ProFeaturesEngine.toggleTorch(context)
+            torchOn = ProFeaturesEngine.torchOn
+        },
+        onToggleRecord = { RecorderService.toggle(context) },
+        onStandBy = { ProFeaturesEngine.launchStandBy(context) },
+        onCycleIndonesiaCity = {
+            val next = (weatherCityIdx + 1) % WeatherRepository.INDONESIA_CITIES.size
+            weatherCityIdx = next
+            prefs.setLauncherWeatherCityIdx(next)
+            weatherRefreshTick++
+        },
+        onOpenWeatherCityPicker = { cityPickerOpen = true },
+        onRefreshWeather = { weatherRefreshTick++ },
+        onOpenWakana = onOpenWakana,
+        onPickWidgetPhoto = onPickWidgetPhoto,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SingleLauncherWidgetItem(
+    widgetId: String,
+    themeMode: Int,
+    showClockInRow: Boolean,
+    showTelemetryInRow: Boolean,
+    specLayout: Int,
+    photoAspect: Int,
+    photoVersion: Int,
+    runtime: LauncherWidgetRuntimeState,
+    editingWidgets: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    currentPage: Int,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onMoveLeftPage: () -> Unit,
+    onMoveRightPage: () -> Unit,
+    onHideWidget: () -> Unit,
+    onLongPressWidget: (String) -> Unit,
+) {
+    val density = LocalDensity.current
+    val verticalSwapPx = with(density) { 96.dp.toPx() }
+    val horizontalPagePx = with(density) { 125.dp.toPx() }
+    var dragX by remember(widgetId, currentPage) { mutableFloatStateOf(0f) }
+    var dragY by remember(widgetId, currentPage) { mutableFloatStateOf(0f) }
+    var dragging by remember(widgetId, currentPage) { mutableStateOf(false) }
+
+    val longClickHandler: () -> Unit = { onLongPressWidget(widgetId) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (dragging) 5f else 0f)
+            .graphicsLayer {
+                translationX = dragX
+                translationY = dragY
+                val sc = if (dragging) 0.985f else 1f
+                scaleX = sc
+                scaleY = sc
+            }
+            .then(
+                if (editingWidgets) {
+                    Modifier.pointerInput(widgetId, currentPage, canMoveUp, canMoveDown) {
+                        detectDragGestures(
+                            onDragStart = { dragging = true },
+                            onDragEnd = {
+                                dragging = false
+                                dragX = 0f
+                                dragY = 0f
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                dragX = 0f
+                                dragY = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragX += dragAmount.x
+                                dragY += dragAmount.y
+                                if (dragY < -verticalSwapPx && canMoveUp) {
+                                    dragY = 0f
+                                    onMoveUp()
+                                } else if (dragY > verticalSwapPx && canMoveDown) {
+                                    dragY = 0f
+                                    onMoveDown()
+                                } else if (dragX < -horizontalPagePx && currentPage > 0) {
+                                    dragX = 0f
+                                    dragY = 0f
+                                    dragging = false
+                                    onMoveLeftPage()
+                                } else if (dragX > horizontalPagePx) {
+                                    dragX = 0f
+                                    dragY = 0f
+                                    dragging = false
+                                    onMoveRightPage()
+                                }
+                            },
+                        )
+                    }
+                } else {
+                    Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = longClickHandler,
+                    )
+                },
+            )
+            .then(
+                if (editingWidgets) {
+                    Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.4.dp, Color(0xAA7FD0FF), RoundedCornerShape(22.dp))
+                        .padding(2.dp)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        if (showPhoto) {
-            PhotoGlassWidget(
+        when (widgetId) {
+            "photo" -> PhotoGlassWidget(
                 aspectMode = photoAspect,
                 photoVersion = photoVersion,
-                battPct = battPct,
-                dailyQuote = dailyQuote,
-                onCycleQuote = cycleQuote,
-                onClick = onPickWidgetPhoto,
+                battPct = runtime.battPct,
+                dailyQuote = runtime.dailyQuote,
+                onCycleQuote = runtime.onCycleQuote,
+                onClick = runtime.onPickWidgetPhoto,
+                onLongClick = longClickHandler,
             )
-        }
 
-        if (showWaifu) {
-            WaifuCompanionGlassWidget(
+            "weather" -> WeatherDualGlassWidget(
+                themeMode = themeMode,
+                snapshot = runtime.weatherSnap,
+                cityNameFallback = WeatherRepository.INDONESIA_CITIES[runtime.weatherCityIdx].name,
+                loading = runtime.weatherLoading,
+                onOpenCityPicker = runtime.onOpenWeatherCityPicker,
+                onRefresh = runtime.onRefreshWeather,
+                onLongClick = longClickHandler,
+            )
+
+            "music_online" -> OnlineMusicGlassWidget(
+                themeMode = themeMode,
+                onLongClick = longClickHandler,
+            )
+
+            "waifu" -> WaifuCompanionGlassWidget(
                 photoVersion = photoVersion,
-                battPct = battPct,
-                ramPct = ramPct,
-                dailyQuote = dailyQuote,
-                cleaningRam = cleaningRam,
-                onCleanRam = runCleanRam,
-                onCycleQuote = cycleQuote,
-                onPickPhoto = onPickWidgetPhoto,
-                onOpenWakana = onOpenWakana,
+                battPct = runtime.battPct,
+                ramPct = runtime.ramPct,
+                dailyQuote = runtime.dailyQuote,
+                cleaningRam = runtime.cleaningRam,
+                onCleanRam = runtime.onCleanRam,
+                onCycleQuote = runtime.onCycleQuote,
+                onPickPhoto = runtime.onPickWidgetPhoto,
+                onLongClick = longClickHandler,
+            )
+
+            "specs44" -> Specs4x4GlassWidget(
+                themeMode = themeMode,
+                maxDisplayHz = runtime.maxDisplayHz,
+                battPct = runtime.battPct,
+                battTemp = runtime.battTemp,
+                battVoltMv = runtime.battVoltMv,
+                battWatts = runtime.battWatts,
+                battCharging = runtime.battCharging,
+                ramPct = runtime.ramPct,
+                ramSub = "${runtime.ramUsedGb}/${runtime.ramTotalGb} GB",
+                cpuPct = runtime.cpuGpu.totalCpuPct,
+                gpuPct = runtime.cpuGpu.gpu.loadPct,
+                gpuSub = if (runtime.cpuGpu.gpu.freqMhz > 0) "${runtime.cpuGpu.gpu.freqMhz} MHz" else if (runtime.cpuGpu.shellAvailable) "Aktif" else "Shizuku",
+                fpsState = runtime.fpsState,
+                pingMs = runtime.netPingMs,
+                downBps = runtime.netDownBps,
+                upBps = runtime.netUpBps,
+                bitsUnit = runtime.bitsUnit,
+                cleaningRam = runtime.cleaningRam,
+                onCleanRam = runtime.onCleanRam,
+                onOpenWakana = runtime.onOpenWakana,
+                onLongClick = longClickHandler,
+            )
+
+            "rings" -> RingsSystemGlassWidget(
+                themeMode = themeMode,
+                battPct = runtime.battPct,
+                battCharging = runtime.battCharging,
+                ramPct = runtime.ramPct,
+                ramSub = "${runtime.ramUsedGb}/${runtime.ramTotalGb} GB",
+                cpuPct = runtime.cpuGpu.totalCpuPct,
+                gpuPct = runtime.cpuGpu.gpu.loadPct,
+                gpuSub = if (runtime.cpuGpu.gpu.freqMhz > 0) "${runtime.cpuGpu.gpu.freqMhz} MHz" else if (runtime.cpuGpu.shellAvailable) "Aktif" else "Shizuku",
+                cleaningRam = runtime.cleaningRam,
+                onCleanRam = runtime.onCleanRam,
+                onOpenWakana = runtime.onOpenWakana,
+                onLongClick = longClickHandler,
+            )
+
+            "glance" -> Android18GlanceGlassWidget(
+                nowMs = runtime.nowMs,
+                battPct = runtime.battPct,
+                battTemp = runtime.battTemp,
+                battCharging = runtime.battCharging,
+                ramPct = runtime.ramPct,
+                fpsState = runtime.fpsState,
+                torchOn = runtime.torchOn,
+                fwRunning = runtime.fwRunning,
+                cleaningRam = runtime.cleaningRam,
+                onCleanRam = runtime.onCleanRam,
+                onTorch = runtime.onToggleTorch,
+                onFirewall = runtime.onToggleFirewall,
+                onOpenWakana = runtime.onOpenWakana,
+                onLongClick = longClickHandler,
+            )
+
+            "clock_row" -> {
+                val showBatteryInRow = showTelemetryInRow && (showClockInRow || specLayout == 0)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showClockInRow) {
+                        ClockGlassWidget(
+                            nowMs = runtime.nowMs,
+                            themeMode = themeMode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(92.dp)
+                                .testTag("launcher_widget_clock"),
+                            onClick = runtime.onOpenWakana,
+                            onLongClick = longClickHandler,
+                        )
+                    }
+                    if (showBatteryInRow) {
+                        BatteryDetailsGlassWidget(
+                            battPct = runtime.battPct,
+                            battTemp = runtime.battTemp,
+                            battVoltMv = runtime.battVoltMv,
+                            battWatts = runtime.battWatts,
+                            battCharging = runtime.battCharging,
+                            fpsState = runtime.fpsState,
+                            themeMode = themeMode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(92.dp)
+                                .testTag("launcher_widget_telemetry"),
+                            onClick = runtime.onOpenWakana,
+                            onLongClick = longClickHandler,
+                        )
+                    }
+                }
+            }
+
+            "network" -> NetworkAndRamGlassWidget(
+                themeMode = themeMode,
+                pingMs = runtime.netPingMs,
+                pingNote = runtime.netNote,
+                downBps = runtime.netDownBps,
+                upBps = runtime.netUpBps,
+                bitsUnit = runtime.bitsUnit,
+                ramPct = runtime.ramPct,
+                cleaningRam = runtime.cleaningRam,
+                onCleanRam = runtime.onCleanRam,
+                onLongClick = longClickHandler,
+            )
+
+            "cores" -> CpuGpuCoresGlassWidget(
+                themeMode = themeMode,
+                snapshot = runtime.cpuGpu,
+                onOpenWakana = runtime.onOpenWakana,
+                onLongClick = longClickHandler,
+            )
+
+            "controls" -> QuickControlsGlassWidget(
+                themeMode = themeMode,
+                fwRunning = runtime.fwRunning,
+                recRunning = runtime.recRunning,
+                torchOn = runtime.torchOn,
+                cleaningRam = runtime.cleaningRam,
+                onFirewall = runtime.onToggleFirewall,
+                onRecord = runtime.onToggleRecord,
+                onTorch = runtime.onToggleTorch,
+                onCleanRam = runtime.onCleanRam,
+                onStandBy = runtime.onStandBy,
+                onLongClick = longClickHandler,
+            )
+
+            "media" -> MediaGlassWidget(
+                themeMode = themeMode,
+                media = runtime.mediaSnap,
+                onLongClick = longClickHandler,
             )
         }
 
-        if (showAtAGlance) {
-            Android18GlanceGlassWidget(
-                nowMs = nowMs,
-                battPct = battPct,
-                battTemp = battTemp,
-                battCharging = battCharging,
-                ramPct = ramPct,
-                fpsState = fpsState,
-                torchOn = torchOn,
-                fwRunning = fwRunning,
-                cleaningRam = cleaningRam,
-                onCleanRam = runCleanRam,
-                onTorch = {
-                    ProFeaturesEngine.toggleTorch(context)
-                    torchOn = ProFeaturesEngine.torchOn
-                },
-                onFirewall = toggleFirewall,
-                onOpenWakana = onOpenWakana,
-            )
-        }
-
-        if (showClock || showTelemetry) {
+        if (editingWidgets) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xD90E141F))
+                    .border(1.dp, Color(0x887FD0FF), CircleShape)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (showClock) {
-                    ClockGlassWidget(
-                        nowMs = nowMs,
-                        themeMode = themeMode,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(96.dp)
-                            .testTag("launcher_widget_clock"),
-                        onClick = {
-                            try {
-                                context.startActivity(
-                                    Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            } catch (_: Throwable) {
-                                ProFeaturesEngine.launchStandBy(context)
-                            }
-                        },
+                if (canMoveUp) {
+                    WidgetMoveChip(
+                        icon = Icons.Rounded.ArrowUpward,
+                        desc = "Geser widget ke atas",
+                        onClick = onMoveUp,
+                        testTag = "widget_up_$widgetId",
                     )
                 }
-                if (showTelemetry) {
-                    BatteryDetailsGlassWidget(
-                        battPct = battPct,
-                        battTemp = battTemp,
-                        battVoltMv = battVoltMv,
-                        battWatts = battWatts,
-                        battCharging = battCharging,
-                        fpsState = fpsState,
-                        themeMode = themeMode,
+                if (canMoveDown) {
+                    WidgetMoveChip(
+                        icon = Icons.Rounded.ArrowDownward,
+                        desc = "Geser widget ke bawah",
+                        onClick = onMoveDown,
+                        testTag = "widget_down_$widgetId",
+                    )
+                }
+                if (currentPage > 0) {
+                    WidgetMoveChip(
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        desc = "Pindah ke halaman kiri",
+                        onClick = onMoveLeftPage,
+                        testTag = "widget_left_$widgetId",
+                    )
+                }
+                WidgetMoveChip(
+                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    desc = "Pindah ke halaman kanan",
+                    onClick = onMoveRightPage,
+                    testTag = "widget_right_$widgetId",
+                )
+                WidgetMoveChip(
+                    icon = Icons.Rounded.Close,
+                    desc = "Sembunyikan widget",
+                    tint = Color(0xFFFF7A7A),
+                    onClick = onHideWidget,
+                    testTag = "widget_hide_$widgetId",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetMoveChip(
+    icon: ImageVector,
+    desc: String,
+    tint: Color = WakanaPalette.White,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(Color(0x26FFFFFF))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = desc,
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun OnlineMusicGlassWidget(
+    themeMode: Int,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val state by OnlineMusicEngine.state.collectAsStateWithLifecycle()
+    var searchDialogOpen by remember { mutableStateOf(false) }
+    var queueDialogOpen by remember { mutableStateOf(false) }
+    var queryInput by remember { mutableStateOf(state.searchQuery) }
+
+    val accent = when {
+        state.poweredOn -> Color(0xFF5CE09A)
+        themeMode == 2 -> Color(0xFFFF9CE3)
+        else -> Color(0xFF7FD0FF)
+    }
+
+    IosGlassWidgetCard(
+        themeMode = themeMode,
+        contentPadding = 9.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("launcher_widget_online_music"),
+        onClick = {
+            if (!state.poweredOn) {
+                OnlineMusicEngine.setPoweredOn(context, true, autoPlay = true)
+            } else {
+                queueDialogOpen = true
+            }
+        },
+        onLongClick = onLongClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "MUSIK INTERNET · OPEN-SOURCE",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                    )
+                    Text(
+                        text = if (state.poweredOn) state.activeSources else "Lagu Baru · Lama · DJ (Nonaktif / 0% Beban)",
+                        fontSize = 9.sp,
+                        color = WakanaPalette.Mist,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    onClick = {
+                        OnlineMusicEngine.setPoweredOn(context, !state.poweredOn, autoPlay = true)
+                    },
+                    shape = CircleShape,
+                    color = if (state.poweredOn) Color(0x3D5CE09A) else Color(0x28FFFFFF),
+                    border = BorderStroke(
+                        1.dp,
+                        if (state.poweredOn) Color(0xAA5CE09A) else Color(0x55FFFFFF),
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .testTag("launcher_music_power_switch"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = if (state.poweredOn) "Matikan musik internet" else "Nyalakan musik internet",
+                            tint = if (state.poweredOn) Color(0xFF5CE09A) else WakanaPalette.Silver,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (state.poweredOn) "ON" else "OFF",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.poweredOn) Color(0xFF5CE09A) else WakanaPalette.White,
+                        )
+                    }
+                }
+            }
+
+            if (!state.poweredOn) {
+                Text(
+                    text = "Streaming murni dari internet tanpa file lokal. Ketuk ON untuk langsung memutar lagu lama, hits baru, atau DJ.",
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = WakanaPalette.Silver,
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OnlineMusicEngine.MusicCategory.entries.forEach { cat ->
+                        val selected = state.category == cat && state.searchQuery.isEmpty()
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) Color(0x3D5CE09A) else Color(0x1EFFFFFF))
+                                .border(
+                                    1.dp,
+                                    if (selected) Color(0xAA5CE09A) else Color(0x33FFFFFF),
+                                    CircleShape,
+                                )
+                                .clickable { OnlineMusicEngine.selectCategory(context, cat) }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = cat.label,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) Color(0xFFB8FFD7) else WakanaPalette.Silver,
+                            )
+                        }
+                    }
+                }
+
+                val curTrack = state.currentTrack
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x240A0F18))
+                        .clickable { queueDialogOpen = true }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(96.dp)
-                            .testTag("launcher_widget_telemetry"),
-                        onClick = onOpenWakana,
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x2E5CE09A)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (curTrack?.isLiveStream == true) Icons.Rounded.QueueMusic else Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = Color(0xFF5CE09A),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                state.loading -> "Menarik lagu dari API open-source…"
+                                curTrack != null -> curTrack.title
+                                state.errorMsg.isNotEmpty() -> state.errorMsg
+                                else -> "Siap memutar musik internet"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WakanaPalette.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                state.buffering && curTrack != null -> "Buffering ${curTrack.source} · ${curTrack.artist}"
+                                curTrack != null -> "${curTrack.source} · ${curTrack.artist}"
+                                else -> "Ketuk daftar atau tombol cari"
+                            },
+                            fontSize = 10.sp,
+                            color = if (state.errorMsg.isNotEmpty()) Color(0xFFFFD666) else WakanaPalette.Mist,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Cari lagu atau DJ di internet",
+                        tint = WakanaPalette.Silver,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                queryInput = state.searchQuery
+                                searchDialogOpen = true
+                            }
+                            .padding(9.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Lagu sebelumnya",
+                        tint = WakanaPalette.Silver,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { OnlineMusicEngine.prev(context) }
+                            .padding(9.dp),
+                    )
+                    Icon(
+                        imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.playing) "Jeda" else "Putar",
+                        tint = WakanaPalette.White,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x335CE09A))
+                            .clickable { OnlineMusicEngine.togglePlayPause(context) }
+                            .padding(9.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Lagu berikutnya",
+                        tint = WakanaPalette.Silver,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { OnlineMusicEngine.next(context) }
+                            .padding(9.dp),
                     )
                 }
             }
         }
+    }
 
-        if (showTelemetry && (specLayout == 1 || specLayout == 2)) {
-            Specs4x4GlassWidget(
-                themeMode = themeMode,
-                maxDisplayHz = maxDisplayHz,
-                battPct = battPct,
-                battTemp = battTemp,
-                battVoltMv = battVoltMv,
-                battWatts = battWatts,
-                battCharging = battCharging,
-                ramPct = ramPct,
-                ramSub = "$ramUsedGb/$ramTotalGb GB",
-                cpuPct = cpuGpu.totalCpuPct,
-                gpuPct = cpuGpu.gpu.loadPct,
-                gpuSub = if (cpuGpu.gpu.freqMhz > 0) "${cpuGpu.gpu.freqMhz} MHz" else if (cpuGpu.shellAvailable) "Aktif" else "Shizuku",
-                fpsState = fpsState,
-                pingMs = netPingMs,
-                downBps = netDownBps,
-                upBps = netUpBps,
-                bitsUnit = prefs.netUnit() == 1,
-                cleaningRam = cleaningRam,
-                onCleanRam = runCleanRam,
-                onOpenWakana = onOpenWakana,
-            )
-        }
+    if (searchDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { searchDialogOpen = false },
+            containerColor = Color(0xF210141C),
+            title = {
+                Text("Cari Musik di Internet", color = WakanaPalette.White)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Cari judul lagu lama, lagu baru, DJ, remix, atau artis via Audius, Radio Browser & iTunes.",
+                        fontSize = 12.sp,
+                        color = WakanaPalette.Silver,
+                    )
+                    OutlinedTextField(
+                        value = queryInput,
+                        onValueChange = { queryInput = it },
+                        singleLine = true,
+                        placeholder = { Text("Contoh: DJ remix, 90s hits, pop indo…") },
+                        colors = wakanaFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        searchDialogOpen = false
+                        OnlineMusicEngine.searchInternet(context, queryInput)
+                    },
+                ) {
+                    Text("Cari & Putar", color = Color(0xFF5CE09A))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { searchDialogOpen = false }) {
+                    Text("Batal", color = WakanaPalette.Mist)
+                }
+            },
+        )
+    }
 
-        if (showTelemetry && (specLayout == 0 || specLayout == 2)) {
-            RingsSystemGlassWidget(
-                themeMode = themeMode,
-                battPct = battPct,
-                battCharging = battCharging,
-                ramPct = ramPct,
-                ramSub = "$ramUsedGb/$ramTotalGb GB",
-                cpuPct = cpuGpu.totalCpuPct,
-                gpuPct = cpuGpu.gpu.loadPct,
-                gpuSub = if (cpuGpu.gpu.freqMhz > 0) "${cpuGpu.gpu.freqMhz} MHz" else if (cpuGpu.shellAvailable) "Aktif" else "Shizuku",
-                cleaningRam = cleaningRam,
-                onCleanRam = runCleanRam,
-                onOpenWakana = onOpenWakana,
-            )
-        }
-
-        if (showNetwork) {
-            NetworkAndRamGlassWidget(
-                themeMode = themeMode,
-                pingMs = netPingMs,
-                pingNote = netNote,
-                downBps = netDownBps,
-                upBps = netUpBps,
-                bitsUnit = prefs.netUnit() == 1,
-                ramPct = ramPct,
-                cleaningRam = cleaningRam,
-                onCleanRam = runCleanRam,
-            )
-        }
-
-        if (showCores) {
-            CpuGpuCoresGlassWidget(
-                themeMode = themeMode,
-                snapshot = cpuGpu,
-                onOpenWakana = onOpenWakana,
-            )
-        }
-
-        if (showControls) {
-            QuickControlsGlassWidget(
-                themeMode = themeMode,
-                fwRunning = fwRunning,
-                recRunning = recRunning,
-                torchOn = torchOn,
-                cleaningRam = cleaningRam,
-                onFirewall = toggleFirewall,
-                onRecord = { RecorderService.toggle(context) },
-                onTorch = {
-                    ProFeaturesEngine.toggleTorch(context)
-                    torchOn = ProFeaturesEngine.torchOn
-                },
-                onCleanRam = runCleanRam,
-                onStandBy = { ProFeaturesEngine.launchStandBy(context) },
-            )
-        }
-
-        if (showMedia) {
-            MediaGlassWidget(themeMode = themeMode, media = mediaSnap)
-        }
+    if (queueDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { queueDialogOpen = false },
+            containerColor = Color(0xF210141C),
+            title = {
+                Text("Daftar Stream Internet (${state.tracks.size})", color = WakanaPalette.White)
+            },
+            text = {
+                if (state.tracks.isEmpty()) {
+                    Text(
+                        text = if (state.loading) "Sedang mengambil dari API…" else "Belum ada daftar lagu. Ketuk Muat Ulang atau Cari.",
+                        color = WakanaPalette.Silver,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(state.tracks) { idx, tr ->
+                            val active = idx == state.currentIndex
+                            Surface(
+                                onClick = {
+                                    queueDialogOpen = false
+                                    OnlineMusicEngine.playTrack(context, idx)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (active) Color(0x385CE09A) else Color(0x1EFFFFFF),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (active) Color(0xAA5CE09A) else Color(0x28FFFFFF),
+                                ),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = tr.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) Color(0xFFB8FFD7) else WakanaPalette.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${tr.source} · ${tr.artist} · ${tr.genre}",
+                                        fontSize = 10.5.sp,
+                                        color = WakanaPalette.Silver,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        queueDialogOpen = false
+                        queryInput = state.searchQuery
+                        searchDialogOpen = true
+                    },
+                ) {
+                    Text("Cari Lagu", color = Color(0xFF7FD0FF))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { queueDialogOpen = false }) {
+                    Text("Tutup", color = WakanaPalette.Mist)
+                }
+            },
+        )
     }
 }
 
@@ -873,6 +1640,7 @@ private fun Specs4x4GlassWidget(
     cleaningRam: Boolean,
     onCleanRam: () -> Unit,
     onOpenWakana: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val cpuCores = remember { Runtime.getRuntime().availableProcessors() }
     val abi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64" }
@@ -884,15 +1652,16 @@ private fun Specs4x4GlassWidget(
 
     IosGlassWidgetCard(
         themeMode = themeMode,
-        contentPadding = 7.dp,
+        contentPadding = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("launcher_widget_specs_4x4"),
         onClick = onOpenWakana,
+        onLongClick = onLongClick,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -906,7 +1675,7 @@ private fun Specs4x4GlassWidget(
                 ) {
                     Text(
                         text = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = WakanaPalette.White,
                         maxLines = 1,
@@ -915,7 +1684,7 @@ private fun Specs4x4GlassWidget(
                     )
                     Text(
                         text = "· A${Build.VERSION.RELEASE} · ${cpuCores}C · $abi",
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         color = WakanaPalette.Mist,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -929,10 +1698,10 @@ private fun Specs4x4GlassWidget(
                 ) {
                     Text(
                         text = "$maxDisplayHz Hz",
-                        fontSize = 9.5.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
             }
@@ -949,7 +1718,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 31.dp,
+                    ringSize = 28.dp,
                     compact = true,
                 )
                 LiquidRingGauge(
@@ -960,7 +1729,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFF64B5FF),
                     onClick = onCleanRam,
                     modifier = Modifier.weight(1f),
-                    ringSize = 31.dp,
+                    ringSize = 28.dp,
                     compact = true,
                 )
                 LiquidRingGauge(
@@ -971,7 +1740,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFFC59BFF),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 31.dp,
+                    ringSize = 28.dp,
                     compact = true,
                 )
                 LiquidRingGauge(
@@ -982,7 +1751,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFFFF6B8B),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 31.dp,
+                    ringSize = 28.dp,
                     compact = true,
                 )
             }
@@ -994,23 +1763,23 @@ private fun Specs4x4GlassWidget(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(Color(0x1EFFFFFF))
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
                     text = "Daya $wattStr · $tempStr · $voltStr · $fpsStr",
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
                     color = WakanaPalette.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "Ping ${NetMath.formatPing(pingMs)} · ↓ ${NetMath.formatRate(downBps, bitsUnit)} · ↑ ${NetMath.formatRate(upBps, bitsUnit)}",
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
                     color = WakanaPalette.Silver,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1058,6 +1827,7 @@ private fun Specs4x4GlassWidget(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoGlassWidget(
     aspectMode: Int,
@@ -1066,6 +1836,7 @@ private fun PhotoGlassWidget(
     dailyQuote: WaifuDailyQuotes.WaifuQuote,
     onCycleQuote: () -> Unit,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var customBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -1076,18 +1847,16 @@ private fun PhotoGlassWidget(
         }
     }
 
-    val boxHeight = when (aspectMode) {
-        1 -> 136.dp // 6x4 lebar ramping
-        2 -> 196.dp // 4x6 tinggi padat
-        else -> 164.dp // 4x4 penuh layar tanpa kegedean
+    val frameModifier = when (aspectMode) {
+        1 -> Modifier.fillMaxWidth().height(126.dp) // 6x4 lebar
+        2 -> Modifier.width(120.dp).height(148.dp) // 4x6 vertikal
+        else -> Modifier.size(144.dp) // 4x4 persegi
     }
     val sizeLabel = IosLauncherManager.PHOTO_ASPECT_LABELS.getOrElse(aspectMode) { "4×4" }
     val shape = RoundedCornerShape(20.dp)
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(boxHeight)
+        modifier = frameModifier
             .clip(shape)
             .border(
                 width = 1.dp,
@@ -1096,7 +1865,10 @@ private fun PhotoGlassWidget(
                 ),
                 shape = shape,
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .testTag("launcher_widget_photo"),
     ) {
         if (customBmp != null) {
@@ -1182,7 +1954,7 @@ private fun WaifuCompanionGlassWidget(
     onCleanRam: () -> Unit,
     onCycleQuote: () -> Unit,
     onPickPhoto: () -> Unit,
-    onOpenWakana: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var avatarBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -1195,24 +1967,26 @@ private fun WaifuCompanionGlassWidget(
 
     IosGlassWidgetCard(
         themeMode = 2,
+        contentPadding = 7.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("launcher_widget_waifu"),
         onClick = onCycleQuote,
+        onLongClick = onLongClick,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(62.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .border(
-                        width = 1.5.dp,
+                        width = 1.2.dp,
                         brush = Brush.linearGradient(listOf(Color(0xFFFF9CE3), Color(0xFF7FD0FF))),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(14.dp),
                     )
                     .clickable(onClick = onPickPhoto),
             ) {
@@ -1247,12 +2021,12 @@ private fun WaifuCompanionGlassWidget(
                             imageVector = Icons.Rounded.Favorite,
                             contentDescription = null,
                             tint = Color(0xFFFF9CE3),
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Wakana · ${dailyQuote.badge}",
-                            fontSize = 10.5.sp,
+                            text = "Wakana · ${dailyQuote.badge} · BAT ${if (battPct >= 0) "$battPct%" else "–"}",
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFFFB8EB),
                             maxLines = 1,
@@ -1260,21 +2034,13 @@ private fun WaifuCompanionGlassWidget(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = dailyQuote.text,
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.5.sp,
                     color = WakanaPalette.White,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "BAT ${if (battPct >= 0) "$battPct%" else "–"} · RAM $ramPct% · Ketuk foto ganti / ketuk kata ganti",
-                    fontSize = 9.5.sp,
-                    color = WakanaPalette.Mist,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1283,12 +2049,12 @@ private fun WaifuCompanionGlassWidget(
                 shape = CircleShape,
                 color = Color(0x36FF9CE3),
                 border = BorderStroke(1.dp, Color(0x70FF9CE3)),
-                modifier = Modifier.heightIn(min = 44.dp).testTag("launcher_waifu_ram_btn"),
+                modifier = Modifier.heightIn(min = 38.dp).testTag("launcher_waifu_ram_btn"),
             ) {
                 Column(
                     modifier = Modifier
                         .clickable(onClick = onCleanRam)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -1296,11 +2062,11 @@ private fun WaifuCompanionGlassWidget(
                         imageVector = Icons.Rounded.CleaningServices,
                         contentDescription = "Bersihkan RAM",
                         tint = Color(0xFFFFB8EB),
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(12.dp),
                     )
                     Text(
-                        text = if (cleaningRam) "…" else "RAM",
-                        fontSize = 9.5.sp,
+                        text = if (cleaningRam) "…" else "RAM $ramPct%",
+                        fontSize = 8.5.sp,
                         color = WakanaPalette.White,
                     )
                 }
@@ -1324,6 +2090,7 @@ private fun Android18GlanceGlassWidget(
     onTorch: () -> Unit,
     onFirewall: () -> Unit,
     onOpenWakana: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val locale = remember { Locale.forLanguageTag("id-ID") }
     val dateFmt = remember(locale) { SimpleDateFormat("EEEE, d MMMM", locale) }
@@ -1337,6 +2104,7 @@ private fun Android18GlanceGlassWidget(
             .fillMaxWidth()
             .testTag("launcher_widget_android18"),
         onClick = onOpenWakana,
+        onLongClick = onLongClick,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(
@@ -1445,6 +2213,7 @@ private fun ClockGlassWidget(
     themeMode: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val locale = remember { Locale.forLanguageTag("id-ID") }
     val timeFmt = remember(locale) { SimpleDateFormat("HH:mm", locale) }
@@ -1457,26 +2226,32 @@ private fun ClockGlassWidget(
         else -> Color(0xFFFF9F4A)
     }
 
-    IosGlassWidgetCard(modifier = modifier, themeMode = themeMode, onClick = onClick) {
+    IosGlassWidgetCard(
+        modifier = modifier,
+        themeMode = themeMode,
+        contentPadding = 7.dp,
+        onClick = onClick,
+        onLongClick = onLongClick,
+    ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = dayFmt.format(dateObj).replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = 10.sp,
                 color = dayColor,
             )
             Text(
                 text = timeFmt.format(dateObj),
-                fontSize = 29.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Light,
                 letterSpacing = (-1).sp,
                 color = WakanaPalette.White,
             )
             Text(
                 text = dateFmt.format(dateObj),
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 color = WakanaPalette.Silver,
             )
         }
@@ -1494,8 +2269,14 @@ private fun BatteryDetailsGlassWidget(
     themeMode: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    IosGlassWidgetCard(modifier = modifier, themeMode = themeMode, onClick = onClick) {
+    IosGlassWidgetCard(
+        modifier = modifier,
+        themeMode = themeMode,
+        onClick = onClick,
+        onLongClick = onLongClick,
+    ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -1563,10 +2344,12 @@ private fun RingsSystemGlassWidget(
     cleaningRam: Boolean,
     onCleanRam: () -> Unit,
     onOpenWakana: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     IosGlassWidgetCard(
         themeMode = themeMode,
         modifier = Modifier.fillMaxWidth().testTag("launcher_widget_rings"),
+        onLongClick = onLongClick,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -1752,10 +2535,12 @@ private fun NetworkAndRamGlassWidget(
     ramPct: Int,
     cleaningRam: Boolean,
     onCleanRam: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     IosGlassWidgetCard(
         themeMode = themeMode,
         modifier = Modifier.fillMaxWidth().testTag("launcher_widget_network"),
+        onLongClick = onLongClick,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1850,6 +2635,7 @@ private fun CpuGpuCoresGlassWidget(
     themeMode: Int,
     snapshot: CpuGpuSnapshot,
     onOpenWakana: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     IosGlassWidgetCard(
         themeMode = themeMode,
@@ -1857,6 +2643,7 @@ private fun CpuGpuCoresGlassWidget(
             .fillMaxWidth()
             .testTag("launcher_widget_cores"),
         onClick = if (!snapshot.shellAvailable) onOpenWakana else null,
+        onLongClick = onLongClick,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -2009,8 +2796,9 @@ private fun QuickControlsGlassWidget(
     onTorch: () -> Unit,
     onCleanRam: () -> Unit,
     onStandBy: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    IosGlassWidgetCard(themeMode = themeMode, modifier = Modifier.fillMaxWidth()) {
+    IosGlassWidgetCard(themeMode = themeMode, modifier = Modifier.fillMaxWidth(), onLongClick = onLongClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -2113,6 +2901,7 @@ private fun WidgetControlTile(
 private fun MediaGlassWidget(
     themeMode: Int,
     media: WakanaNotificationService.MediaSnapshot,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     IosGlassWidgetCard(
@@ -2121,6 +2910,7 @@ private fun MediaGlassWidget(
             .fillMaxWidth()
             .testTag("launcher_widget_media"),
         onClick = { WakanaNotificationService.Bridge.openMediaApp(context) },
+        onLongClick = onLongClick,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2203,4 +2993,206 @@ private fun MediaGlassWidget(
             )
         }
     }
+}
+
+@Composable
+private fun WeatherDualGlassWidget(
+    themeMode: Int,
+    snapshot: WeatherRepository.DualWeatherSnapshot?,
+    cityNameFallback: String,
+    loading: Boolean,
+    onOpenCityPicker: () -> Unit,
+    onRefresh: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    IosGlassWidgetCard(
+        themeMode = themeMode,
+        contentPadding = 10.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 144.dp)
+            .testTag("launcher_widget_weather"),
+        onLongClick = onLongClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "CUACA · OPEN-METEO",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF7FD0FF),
+                    )
+                    if (snapshot?.errorNote?.isNotEmpty() == true) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "· Offline",
+                            fontSize = 9.sp,
+                            color = Color(0xFFFFD666),
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x28FFFFFF))
+                            .clickable(onClick = onOpenCityPicker)
+                            .testTag("launcher_weather_city_btn")
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Pilih Kota: ${snapshot?.indonesia?.cityName ?: cityNameFallback} ▾",
+                            fontSize = 9.5.sp,
+                            color = WakanaPalette.White,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x28FFFFFF))
+                            .clickable(onClick = onRefresh)
+                            .testTag("launcher_weather_refresh_btn"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Muat ulang cuaca",
+                            tint = if (loading) Color(0xFF7FD0FF) else WakanaPalette.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WeatherCityPanel(
+                    tag = "INDONESIA",
+                    city = snapshot?.indonesia,
+                    fallbackTitle = cityNameFallback,
+                    loading = loading,
+                    accent = Color(0xFF64D2FF),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenCityPicker,
+                )
+                WeatherCityPanel(
+                    tag = "JEPANG · JST",
+                    city = snapshot?.atami,
+                    fallbackTitle = "Atami, Shizuoka",
+                    loading = loading,
+                    accent = Color(0xFFFF9CE3),
+                    modifier = Modifier.weight(1f),
+                    onClick = onRefresh,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherCityPanel(
+    tag: String,
+    city: WeatherRepository.CityWeather?,
+    fallbackTitle: String,
+    loading: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0x240B111C))
+            .border(1.dp, accent.copy(alpha = 0.35f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = tag,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+            )
+            Text(
+                text = city?.localTime ?: "--:--",
+                fontSize = 9.sp,
+                color = WakanaPalette.Silver,
+            )
+        }
+        Text(
+            text = city?.let { "${it.cityName} · ${it.region.substringBefore(",")}" } ?: fallbackTitle,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = WakanaPalette.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (city != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = weatherIconFor(city.weatherCode, city.isDay),
+                    contentDescription = city.conditionId,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "${city.tempC.roundToInt()}°C",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WakanaPalette.White,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${city.minC.roundToInt()}°/${city.maxC.roundToInt()}°",
+                    fontSize = 9.5.sp,
+                    color = WakanaPalette.Silver,
+                )
+            }
+            Text(
+                text = "${city.conditionId} · Lembap ${city.humidityPct}%",
+                fontSize = 9.5.sp,
+                color = WakanaPalette.Mist,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Text(
+                text = if (loading) "Mengambil cuaca…" else "Ketuk ↻ muat ulang",
+                fontSize = 10.sp,
+                color = WakanaPalette.Silver,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+private fun weatherIconFor(code: Int, isDay: Boolean): ImageVector = when {
+    code == 0 || code == 1 -> if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay
+    code in listOf(2, 3, 45, 48) -> Icons.Rounded.Cloud
+    code in listOf(51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82) -> Icons.Rounded.WaterDrop
+    code in listOf(71, 73, 75, 77, 85, 86) -> Icons.Rounded.AcUnit
+    code in listOf(95, 96, 99) -> Icons.Rounded.Thunderstorm
+    else -> Icons.Rounded.Cloud
 }

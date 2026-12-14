@@ -307,6 +307,7 @@ class DynamicIslandController(private val ctx: Context) :
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         val touchThrough = (previewModeOverride == null) &&
             mode != DynamicIslandView.MODE_EXPANDED &&
+            mode != DynamicIslandView.MODE_NOTIF &&
             when (anchor.orientationMode) {
                 CutoutDetector.MODE_LAND_LEFT -> prefs.islandLeftLockTouch()
                 CutoutDetector.MODE_LAND_RIGHT -> prefs.islandRightLockTouch()
@@ -427,9 +428,11 @@ class DynamicIslandController(private val ctx: Context) :
 
     private fun evaluateMediaState(configs: List<AudioPlaybackConfiguration>? = null) {
         val iv = island ?: return
-        if (!prefs.islandShowMedia()) {
+        val isHorizontal = screenW > screenH || anchor.orientationMode != CutoutDetector.MODE_PORTRAIT
+        if (!prefs.islandShowMedia() || isHorizontal) {
             lastMusicActive = false
             lastSessionPlaying = false
+            lastPushedSnap = WakanaNotificationService.MediaSnapshot.EMPTY
             iv.setMusicActive(false, WakanaNotificationService.MediaSnapshot.EMPTY)
             return
         }
@@ -556,6 +559,15 @@ class DynamicIslandController(private val ctx: Context) :
             val targetY = Ui.dp(ctx, (baseTopDp + prefs.islandOffsetY()).toFloat())
                 .coerceIn(sidePad, max(sidePad, screenH - h - sidePad))
             return targetX to targetY
+        }
+
+        if (mode == DynamicIslandView.MODE_NOTIF &&
+            (isLandscape || anchor.orientationMode != CutoutDetector.MODE_PORTRAIT)
+        ) {
+            // Upright, top-centered capsule identical in Landscape Left & Landscape Right
+            val tx = ((screenW - w) / 2).coerceIn(sidePad, max(sidePad, screenW - w - sidePad))
+            val ty = Ui.dp(ctx, 8f).coerceIn(0, max(0, screenH - h - sidePad))
+            return tx to ty
         }
 
         return when (anchor.orientationMode) {

@@ -139,6 +139,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
     val scope = rememberCoroutineScope()
 
     var homeEnabled by remember { mutableStateOf(prefs.iosLauncherHomeEnabled()) }
+    var iosRecentsEnabled by remember { mutableStateOf(prefs.iosRecentsEnabled()) }
     var isDefaultHome by remember { mutableStateOf(IosLauncherManager.isDefaultHomeLauncher(context)) }
     var themeMode by remember { mutableIntStateOf(prefs.launcherThemeMode()) }
     var systemBarStyle by remember { mutableIntStateOf(prefs.launcherSystemBarStyle()) }
@@ -191,6 +192,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 homeEnabled = prefs.iosLauncherHomeEnabled()
+                iosRecentsEnabled = prefs.iosRecentsEnabled()
                 isDefaultHome = IosLauncherManager.isDefaultHomeLauncher(context)
                 themeMode = prefs.launcherThemeMode()
                 systemBarStyle = prefs.launcherSystemBarStyle()
@@ -234,6 +236,18 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
                 }
             },
             switchTestTag = "pro_ios_launcher_home_switch",
+        )
+
+        WakanaSwitchRow(
+            title = "Halaman Terbaru (Recents) ala iPhone",
+            subtitle = "Ganti tampilan Terbaru di tombol Aksesibilitas / Bola / Launcher menjadi kartu geser horizontal seperti iPhone.",
+            checked = iosRecentsEnabled,
+            onCheckedChange = { on ->
+                iosRecentsEnabled = on
+                prefs.setIosRecentsEnabled(on)
+                onToast(if (on) "Halaman Terbaru ala iPhone aktif" else "Tombol Terbaru memakai tampilan bawaan Android")
+            },
+            switchTestTag = "pro_ios_recents_switch",
         )
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -627,15 +641,16 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
             },
             text = {
                 Text(
-                    text = "A. Cara Aktifkan Launcher (iPhone 18 / Android 17-18 / Waifu):\n" +
+                    text = "A. Cara Aktifkan Launcher (Android 17/18 · iPhone 18 · Waifu):\n" +
                         "1. Ketuk 'Buka Pratinjau Launcher iOS' untuk mencoba tanpa mengubah Beranda HP.\n" +
                         "2. Untuk menjadikan Launcher Utama, nyalakan saklar 'Aktifkan Launcher Beranda iOS (Opsional)' lalu pilih 'Wakana iOS Beranda'.\n" +
-                        "3. Launcher otomatis menyesuaikan Hz layar tertinggi HP Anda (90/120/144/240/244+ Hz) dan menghentikan telemetri saat di latar belakang agar hemat RAM, CPU, GPU, & baterai.\n" +
-                        "4. Untuk membuat halaman baru: ketuk '+ Halaman' di pojok atas Launcher (atau tahan ikon aplikasi > Pindahkan ke Halaman).\n\n" +
+                        "3. Halaman Beranda depan menampilkan Widget & aplikasi pilihanmu saja; geser ke halaman kanan ('Semua Aplikasi') untuk melihat seluruh aplikasi dan tahan ikon untuk menaruhnya di Beranda.\n" +
+                        "4. Tahan area kosong atau tahan Widget untuk mengatur posisi bebas (geser atas/bawah maupun pindah antar halaman Launcher), pilih wilayah Cuaca (Jakarta, Cakung, Jaktim, Jaksel, Pangandaran, dll + Atami Jepang), serta hidupkan saklar ON/OFF Musik Internet (Open-Source Audius/Radio/iTunes).\n" +
+                        "5. Nyalakan 'Halaman Terbaru (Recents) ala iPhone' agar gestur Aksesibilitas / Bola membuka pengalih kartu bertumpuk (bisa Kunci aplikasi, Split 2 Apk, dan Bersihkan).\n\n" +
                         "B. Cara Pasang Widget & Ikon Tanpa Ganti Launcher:\n" +
                         "1. Biarkan saklar Launcher dalam keadaan Mati.\n" +
-                        "2. Pilih Gaya Ikon (Squircle / Dark Glass / Tinted / Android 18 / Waifu).\n" +
-                        "3. Pasang Widget Info Spek (4×4 atau Panjang), Android 17/18, Waifu Companion, Foto 4×4/6×4/4×6, Jam, atau Kontrol Cepat langsung dari kartu ini atau menu Widget Beranda HP.",
+                        "2. Pilih Gaya Ikon (Asli HP / Squircle / Dark Glass / Tinted / Android 18 / Waifu).\n" +
+                        "3. Pasang Widget Info Spek (4×4 atau Panjang), Cuaca Indonesia & Atami Jepang, Android 17/18, Waifu Companion, Foto 4×4/6×4/4×6, Jam, atau Kontrol Cepat langsung dari kartu ini atau menu Widget Beranda HP.",
                     style = MaterialTheme.typography.bodySmall,
                     color = WakanaPalette.Silver,
                 )

@@ -440,8 +440,8 @@ private fun RecorderSettingsScreen(
                     )
                     WakanaHairline()
                     WakanaValueRow(
-                        title = "Frame rate rata-rata",
-                        subtitle = "Batas frame per detik",
+                        title = "Frame rate terkunci (CFR)",
+                        subtitle = "Dikunci konstan — hasil video tetap stabil meski FPS game naik/turun",
                         value = "$snappedFps fps",
                         onClick = { activeDialog = RecorderDialogKind.FPS },
                         testTag = "recorder_fps_row",
@@ -941,8 +941,8 @@ private fun RecorderSettingsScreen(
                 )
             }
             WakanaChoiceDialog(
-                title = "Frame rate rata-rata",
-                subtitle = "Batas atas frame per detik. Jumlah sebenarnya mengikuti layar: bila layar diam tidak ada frame baru. Bila encoder tidak mendukung pilihanmu, frame rate diturunkan otomatis dan kamu diberi tahu.",
+                title = "Frame rate terkunci (CFR)",
+                subtitle = "Video direkam konstan tepat pada FPS pilihan (mis. 30 atau 60 fps): jika game turun di bawah target, frame tetap dipacu halus sesuai FPS pilihan; jika game di atas 60 fps, encoder tetap dikunci agar ringan & mulus.",
                 options = ops,
                 selectedIndex = sel,
                 onSelect = { idx ->

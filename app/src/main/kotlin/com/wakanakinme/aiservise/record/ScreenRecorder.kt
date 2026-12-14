@@ -93,6 +93,8 @@ internal class ScreenRecorder(
     private var vEnc: MediaCodec? = null
     private var aEnc: MediaCodec? = null
     private var inSurface: Surface? = null
+    private var captureSurface: Surface? = null
+    private var cfrPacer: CfrSurfacePacer? = null
     @Volatile
     private var vd: VirtualDisplay? = null
     @Volatile
@@ -241,7 +243,8 @@ internal class ScreenRecorder(
                 }
             }
 
-            summaryText = "$outW×$outH · $outFps fps · ${RecorderMath.codecName(outCodec)} · " +
+            val cfrTag = if (cfrPacer != null) " (CFR terkunci)" else ""
+            summaryText = "$outW×$outH · $outFps fps$cfrTag · ${RecorderMath.codecName(outCodec)} · " +
                 "${cfg.videoKbps / 1000} Mbps" +
                 if (audio) " · ${audioLabel()}" else " · tanpa audio"
             Dbg.d(
@@ -297,13 +300,14 @@ internal class ScreenRecorder(
                         }
                     }, main)
                 }
+                val targetSurface = captureSurface ?: inSurface
                 val v = p.createVirtualDisplay(
                     "WakanaRec",
                     outW,
                     outH,
                     dpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    inSurface,
+                    targetSurface,
                     null,
                     null
                 ) ?: throw IOException("Layar virtual gagal dibuat")
@@ -379,6 +383,26 @@ internal class ScreenRecorder(
                     outH = sz.h
                     outFps = fps
                     outCodec = codec
+                    val rawSurface = inSurface
+                    if (rawSurface != null) {
+                        val pacer = CfrSurfacePacer(
+                            encoderSurface = rawSurface,
+                            width = sz.w,
+                            height = sz.h,
+                            targetFps = fps,
+                            onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
+                        )
+                        if (pacer.start() && pacer.inputSurface != null) {
+                            cfrPacer = pacer
+                            captureSurface = pacer.inputSurface
+                            encoderLine += " [CFR terkunci $fps fps]"
+                            Dbg.d(TAG, "CFR aktif: terkunci tepat $fps fps (${sz.w}x${sz.h})")
+                        } else {
+                            cfrPacer = null
+                            captureSurface = rawSurface
+                            Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
+                        }
+                    }
                     if (codec != cfg.codec) {
                         warn("${RecorderMath.codecName(cfg.codec)} tidak bisa dipakai, memakai H.264")
                     }
@@ -411,23 +435,19 @@ internal class ScreenRecorder(
             f.setInteger(MediaFormat.KEY_BIT_RATE, bps)
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            if (level >= 1) {
-                if (info.vbr) {
-                    f.setInteger(
-                        MediaFormat.KEY_BITRATE_MODE,
-                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                    )
-                }
-                f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100000L)
+            if (level >= 1 && info.vbr) {
+                f.setInteger(
+                    MediaFormat.KEY_BITRATE_MODE,
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                )
             }
-            if (level >= 2) f.setFloat("max-fps-to-encoder", fps.toFloat())
             enc = MediaCodec.createByCodecName(info.name)
             enc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val s = enc.createInputSurface()
             enc.start()
             vEnc = enc
             inSurface = s
-            encoderLine = "${info.name}${if (info.hardware) " (hardware)" else " (software)"}, $sz, $fps fps, ${RecorderMath.codecName(codec)}, ${bps / 1000} kbps, tingkat $level"
+            encoderLine = "${info.name}${if (info.hardware) " (hardware)" else " (software)"}, $sz, $fps fps CFR, ${RecorderMath.codecName(codec)}, ${bps / 1000} kbps, tingkat $level"
             Dbg.d(TAG, "encoder $encoderLine")
             null
         } catch (t: Throwable) {
@@ -770,7 +790,7 @@ internal class ScreenRecorder(
                 outH,
                 dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                inSurface,
+                captureSurface ?: inSurface,
                 null,
                 null
             )
@@ -936,6 +956,9 @@ internal class ScreenRecorder(
         val v0 = vd
         vd = null
         try { v0?.release() } catch (_: Throwable) {}
+        val pacer = cfrPacer
+        cfrPacer = null
+        try { pacer?.stop() } catch (_: Throwable) {}
         videoEosDeadline = SystemClock.elapsedRealtime() + 6000
         try { vEnc?.signalEndOfInputStream() } catch (_: Throwable) {}
         joinThread(vThread, 7000)
@@ -948,6 +971,11 @@ internal class ScreenRecorder(
         try { vEnc?.release() } catch (_: Throwable) {}
         try { aEnc?.stop() } catch (_: Throwable) {}
         try { aEnc?.release() } catch (_: Throwable) {}
+        val cs = captureSurface
+        captureSurface = null
+        if (cs != null && cs !== inSurface) {
+            try { cs.release() } catch (_: Throwable) {}
+        }
         try { inSurface?.release() } catch (_: Throwable) {}
         releaseRecorders()
         val prePj = preProjection
