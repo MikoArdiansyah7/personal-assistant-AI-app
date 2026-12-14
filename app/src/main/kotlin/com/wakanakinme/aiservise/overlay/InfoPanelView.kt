@@ -11,6 +11,10 @@ import android.text.TextUtils
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.wakanakinme.aiservise.ai.WakanaAssistantState
+import com.wakanakinme.aiservise.ai.WakanaPhase
+import com.wakanakinme.aiservise.ai.WakanaPromptActivity
+import com.wakanakinme.aiservise.ai.WakanaVoiceService
 import com.wakanakinme.aiservise.core.CpuMath
 import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.PowerMath
@@ -73,6 +77,10 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
     private val pingValue: TextView
     private val downValue: TextView
     private val upValue: TextView
+    private val wakanaSub: TextView
+    private val wakanaToggleBtn: TextView
+    private val wakanaAskBtn: TextView
+    private val wakanaStateListener = Runnable { h.post { refreshWakanaStrip() } }
     private var net: NetMonitor? = null
     private var polling = false
     private var cpuBusy = false
@@ -123,6 +131,62 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
             }
         )
         netRow.visibility = if (prefs.netInfoEnabled()) VISIBLE else GONE
+
+        val wakanaBox = Kit.hbox(ctx).apply {
+            background = Ui.glassBox(ctx, 0x2E42203E, 0x1A180D1F, 14f, 0x66FF9CE3, 1f)
+            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 6f), Ui.dp(ctx, 8f), Ui.dp(ctx, 6f))
+        }
+        val wakanaTextCol = Kit.vbox(ctx)
+        val wakanaTitle = Ui.text(ctx, "♡ Istri AI Wakana", 10.5f, 0xFFFFB8EB.toInt(), Ui.MEDIUM).apply {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        wakanaSub = Ui.text(ctx, "Tertidur (0% beban)", 9.5f, Ui.MIST, Ui.REGULAR).apply {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        wakanaTextCol.addView(wakanaTitle)
+        wakanaTextCol.addView(wakanaSub)
+        wakanaBox.addView(wakanaTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        wakanaAskBtn = Kit.button(ctx, "Ketik", false) {
+            host.close()
+            try {
+                ctx.startActivity(
+                    Intent(ctx, WakanaPromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (_: Throwable) {
+            }
+        }.apply {
+            textSize = 10.5f
+            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 5f), Ui.dp(ctx, 8f), Ui.dp(ctx, 5f))
+            isSingleLine = true
+        }
+        wakanaBox.addView(
+            wakanaAskBtn,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                rightMargin = Ui.dp(ctx, 5f)
+            },
+        )
+
+        wakanaToggleBtn = Kit.button(ctx, "ON", true) {
+            val nowOn = prefs.wakanaAiAssistantEnabled() && WakanaVoiceService.running
+            val next = !nowOn
+            WakanaVoiceService.setEnabled(ctx, next, listenNow = false)
+            refreshWakanaStrip()
+            host.toast(if (next) "Wakana aktif ~ panggil \"Wakana\" ya Anata" else "Wakana tertidur (0% beban)")
+        }.apply {
+            textSize = 10.5f
+            setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 5f), Ui.dp(ctx, 10f), Ui.dp(ctx, 5f))
+            isSingleLine = true
+        }
+        wakanaBox.addView(wakanaToggleBtn)
+        addView(
+            wakanaBox,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(ctx, 6f)
+            },
+        )
 
         cleanBtn = Kit.button(ctx, "Bersihkan RAM", true) { clean() }.apply {
             textSize = 12.5f
@@ -212,10 +276,12 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        WakanaAssistantState.addListener(wakanaStateListener)
         updateVisibility()
     }
 
     override fun onDetachedFromWindow() {
+        WakanaAssistantState.removeListener(wakanaStateListener)
         stopPolling()
         super.onDetachedFromWindow()
     }
@@ -230,7 +296,22 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
         updateVisibility()
     }
 
+    private fun refreshWakanaStrip() {
+        val snap = WakanaAssistantState.current()
+        val active = prefs.wakanaAiAssistantEnabled() && (WakanaVoiceService.running || snap.enabled)
+        val statusText = when {
+            !active -> "Tertidur · 0% beban"
+            snap.phase == WakanaPhase.LISTENING_COMMAND -> "Mendengar Anata…"
+            snap.phase == WakanaPhase.THINKING -> "Memproses…"
+            snap.phase == WakanaPhase.SPEAKING -> "Berbicara ♡"
+            else -> "Aktif · Panggil \"Wakana\""
+        }
+        setTextIfChanged(wakanaSub, statusText)
+        setTextIfChanged(wakanaToggleBtn, if (active) "OFF" else "ON")
+    }
+
     private fun refreshFast() {
+        refreshWakanaStrip()
         try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val mi = ActivityManager.MemoryInfo()

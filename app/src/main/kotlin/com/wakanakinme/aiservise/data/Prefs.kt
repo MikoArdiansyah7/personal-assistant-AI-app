@@ -398,7 +398,6 @@ class Prefs private constructor(context: Context) {
             setBool("launcher_w_network", false)
             setBool("launcher_w_cores", false)
             setBool("launcher_w_controls", false)
-            setBool("launcher_w_media", false)
             setBool("launcher_w_photo", false)
             setInt("launcher_spec_layout", 1)
         }
@@ -439,22 +438,16 @@ class Prefs private constructor(context: Context) {
         return bool("launcher_w_controls", false)
     }
     fun setLauncherWidgetControls(v: Boolean) = setBool("launcher_w_controls", v)
-    fun launcherWidgetMedia(): Boolean = bool("launcher_w_media", false)
-    fun setLauncherWidgetMedia(v: Boolean) = setBool("launcher_w_media", v)
     fun launcherWidgetPhoto(): Boolean = bool("launcher_w_photo", false)
     fun setLauncherWidgetPhoto(v: Boolean) = setBool("launcher_w_photo", v)
     fun launcherWidgetWeather(): Boolean = bool("launcher_w_weather", true)
     fun setLauncherWidgetWeather(v: Boolean) = setBool("launcher_w_weather", v)
+    fun launcherWidgetAssistant(): Boolean = bool("launcher_w_assistant", true)
+    fun setLauncherWidgetAssistant(v: Boolean) = setBool("launcher_w_assistant", v)
 
-    fun launcherWidgetOnlineMusic(): Boolean = bool("launcher_w_online_music", true)
-    fun setLauncherWidgetOnlineMusic(v: Boolean) = setBool("launcher_w_online_music", v)
-
-    /** Engine starts OFF by default (0% CPU/RAM/network until user switches ON). */
-    fun launcherOnlineMusicPowerOn(): Boolean = bool("launcher_online_music_power_on", false)
-    fun setLauncherOnlineMusicPowerOn(v: Boolean) = setBool("launcher_online_music_power_on", v)
-
-    fun launcherOnlineMusicCategory(): Int = integer("launcher_online_music_cat", 0).coerceIn(0, 6)
-    fun setLauncherOnlineMusicCategory(v: Int) = setInt("launcher_online_music_cat", v.coerceIn(0, 6))
+    // ---- wakana kinme ai voice assistant (off by default for zero load) ----
+    fun wakanaAiAssistantEnabled(): Boolean = bool("wakana_ai_assistant_on", false)
+    fun setWakanaAiAssistantEnabled(v: Boolean) = setBool("wakana_ai_assistant_on", v)
 
     fun launcherWeatherCityIdx(): Int = integer("launcher_weather_city_idx", 0).coerceIn(0, 11)
     fun setLauncherWeatherCityIdx(v: Int) = setInt("launcher_weather_city_idx", v.coerceIn(0, 11))
@@ -551,9 +544,9 @@ class Prefs private constructor(context: Context) {
 
     fun launcherWidgetOrder(): List<String> {
         val defaults = listOf(
+            "assistant",
             "photo",
             "weather",
-            "music_online",
             "waifu",
             "specs44",
             "rings",
@@ -562,7 +555,6 @@ class Prefs private constructor(context: Context) {
             "network",
             "cores",
             "controls",
-            "media",
         )
         val raw = str("launcher_widget_order", "")
         if (raw.isBlank()) return defaults

@@ -21,7 +21,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -41,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,19 +61,11 @@ import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SignalCellularAlt
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -83,7 +73,6 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -127,8 +116,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Mic
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.R
+import com.wakanakinme.aiservise.ai.WakanaAssistantState
+import com.wakanakinme.aiservise.ai.WakanaPhase
+import com.wakanakinme.aiservise.ai.WakanaPromptActivity
+import com.wakanakinme.aiservise.ai.WakanaVoiceService
 import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.core.PowerMath
@@ -139,10 +134,8 @@ import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
 import com.wakanakinme.aiservise.fps.FpsRepository
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.overlay.NetMonitor
-import com.wakanakinme.aiservise.overlay.WakanaNotificationService
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
-import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -471,9 +464,9 @@ fun LauncherSystemIconBar(
 }
 
 fun widgetDisplayTitle(id: String): String = when (id) {
+    "assistant" -> "Istri AI Wakana Kinme (ON/OFF)"
     "photo" -> "Foto Liquid Glass"
     "weather" -> "Cuaca Indonesia & Atami"
-    "music_online" -> "Musik Internet (Open-Source)"
     "waifu" -> "Waifu Companion"
     "specs44" -> "Info Spesifikasi 4×4"
     "rings" -> "Ring Sistem HP"
@@ -482,7 +475,6 @@ fun widgetDisplayTitle(id: String): String = when (id) {
     "network" -> "Jaringan & RAM"
     "cores" -> "CPU & GPU Tiap Core"
     "controls" -> "Kontrol Cepat Pro"
-    "media" -> "Pemutar Media Sistem"
     else -> "Widget"
 }
 
@@ -508,7 +500,6 @@ class LauncherWidgetRuntimeState(
     val fwRunning: Boolean,
     val recRunning: Boolean,
     val torchOn: Boolean,
-    val mediaSnap: WakanaNotificationService.MediaSnapshot,
     val dailyQuote: WaifuDailyQuotes.WaifuQuote,
     val weatherCityIdx: Int,
     val weatherSnap: WeatherRepository.DualWeatherSnapshot?,
@@ -573,7 +564,6 @@ fun rememberLauncherWidgetRuntimeState(
     var fwRunning by remember { mutableStateOf(FirewallVpnService.running) }
     var recRunning by remember { mutableStateOf(RecorderService.running) }
     var torchOn by remember { mutableStateOf(ProFeaturesEngine.torchOn) }
-    var mediaSnap by remember { mutableStateOf(WakanaNotificationService.Bridge.media) }
     var quoteOffset by remember { mutableIntStateOf(prefs.waifuQuoteOffset()) }
     var weatherCityIdx by remember { mutableIntStateOf(prefs.launcherWeatherCityIdx()) }
     var weatherSnap by remember {
@@ -695,11 +685,6 @@ fun rememberLauncherWidgetRuntimeState(
         val fwL = Runnable { fwRunning = FirewallVpnService.running }
         val recL = Runnable { recRunning = RecorderService.running }
         val proL = Runnable { torchOn = ProFeaturesEngine.torchOn }
-        val mediaL = object : WakanaNotificationService.Bridge.Listener {
-            override fun onMediaChanged(media: WakanaNotificationService.MediaSnapshot) {
-                mediaSnap = media
-            }
-        }
         val batRecv = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 if (intent == null) return
@@ -727,7 +712,6 @@ fun rememberLauncherWidgetRuntimeState(
         FirewallVpnService.addListener(fwL)
         RecorderService.addListener(recL)
         ProFeaturesEngine.addListener(proL)
-        WakanaNotificationService.Bridge.addListener(mediaL)
         val sticky = try {
             ContextCompat.registerReceiver(
                 context,
@@ -744,7 +728,6 @@ fun rememberLauncherWidgetRuntimeState(
             FirewallVpnService.removeListener(fwL)
             RecorderService.removeListener(recL)
             ProFeaturesEngine.removeListener(proL)
-            WakanaNotificationService.Bridge.removeListener(mediaL)
             try {
                 context.unregisterReceiver(batRecv)
             } catch (_: Throwable) {
@@ -892,7 +875,6 @@ fun rememberLauncherWidgetRuntimeState(
         fwRunning = fwRunning,
         recRunning = recRunning,
         torchOn = torchOn,
-        mediaSnap = mediaSnap,
         dailyQuote = dailyQuote,
         weatherCityIdx = weatherCityIdx,
         weatherSnap = weatherSnap,
@@ -1019,6 +1001,11 @@ fun SingleLauncherWidgetItem(
             ),
     ) {
         when (widgetId) {
+            "assistant" -> WakanaWifeAssistantGlassWidget(
+                onOpenWakana = runtime.onOpenWakana,
+                onLongClick = longClickHandler,
+            )
+
             "photo" -> PhotoGlassWidget(
                 aspectMode = photoAspect,
                 photoVersion = photoVersion,
@@ -1036,11 +1023,6 @@ fun SingleLauncherWidgetItem(
                 loading = runtime.weatherLoading,
                 onOpenCityPicker = runtime.onOpenWeatherCityPicker,
                 onRefresh = runtime.onRefreshWeather,
-                onLongClick = longClickHandler,
-            )
-
-            "music_online" -> OnlineMusicGlassWidget(
-                themeMode = themeMode,
                 onLongClick = longClickHandler,
             )
 
@@ -1183,12 +1165,6 @@ fun SingleLauncherWidgetItem(
                 onStandBy = runtime.onStandBy,
                 onLongClick = longClickHandler,
             )
-
-            "media" -> MediaGlassWidget(
-                themeMode = themeMode,
-                media = runtime.mediaSnap,
-                onLongClick = longClickHandler,
-            )
         }
 
         if (editingWidgets) {
@@ -1267,353 +1243,6 @@ private fun WidgetMoveChip(
             contentDescription = desc,
             tint = tint,
             modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun OnlineMusicGlassWidget(
-    themeMode: Int,
-    onLongClick: (() -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    val state by OnlineMusicEngine.state.collectAsStateWithLifecycle()
-    var searchDialogOpen by remember { mutableStateOf(false) }
-    var queueDialogOpen by remember { mutableStateOf(false) }
-    var queryInput by remember { mutableStateOf(state.searchQuery) }
-
-    val accent = when {
-        state.poweredOn -> Color(0xFF5CE09A)
-        themeMode == 2 -> Color(0xFFFF9CE3)
-        else -> Color(0xFF7FD0FF)
-    }
-
-    IosGlassWidgetCard(
-        themeMode = themeMode,
-        contentPadding = 9.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("launcher_widget_online_music"),
-        onClick = {
-            if (!state.poweredOn) {
-                OnlineMusicEngine.setPoweredOn(context, true, autoPlay = true)
-            } else {
-                queueDialogOpen = true
-            }
-        },
-        onLongClick = onLongClick,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "MUSIK INTERNET · OPEN-SOURCE",
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
-                    )
-                    Text(
-                        text = if (state.poweredOn) state.activeSources else "Lagu Baru · Lama · DJ (Nonaktif / 0% Beban)",
-                        fontSize = 9.sp,
-                        color = WakanaPalette.Mist,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Surface(
-                    onClick = {
-                        OnlineMusicEngine.setPoweredOn(context, !state.poweredOn, autoPlay = true)
-                    },
-                    shape = CircleShape,
-                    color = if (state.poweredOn) Color(0x3D5CE09A) else Color(0x28FFFFFF),
-                    border = BorderStroke(
-                        1.dp,
-                        if (state.poweredOn) Color(0xAA5CE09A) else Color(0x55FFFFFF),
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 34.dp)
-                        .testTag("launcher_music_power_switch"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PowerSettingsNew,
-                            contentDescription = if (state.poweredOn) "Matikan musik internet" else "Nyalakan musik internet",
-                            tint = if (state.poweredOn) Color(0xFF5CE09A) else WakanaPalette.Silver,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = if (state.poweredOn) "ON" else "OFF",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (state.poweredOn) Color(0xFF5CE09A) else WakanaPalette.White,
-                        )
-                    }
-                }
-            }
-
-            if (!state.poweredOn) {
-                Text(
-                    text = "Streaming murni dari internet tanpa file lokal. Ketuk ON untuk langsung memutar lagu lama, hits baru, atau DJ.",
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
-                    color = WakanaPalette.Silver,
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OnlineMusicEngine.MusicCategory.entries.forEach { cat ->
-                        val selected = state.category == cat && state.searchQuery.isEmpty()
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (selected) Color(0x3D5CE09A) else Color(0x1EFFFFFF))
-                                .border(
-                                    1.dp,
-                                    if (selected) Color(0xAA5CE09A) else Color(0x33FFFFFF),
-                                    CircleShape,
-                                )
-                                .clickable { OnlineMusicEngine.selectCategory(context, cat) }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = cat.label,
-                                fontSize = 9.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) Color(0xFFB8FFD7) else WakanaPalette.Silver,
-                            )
-                        }
-                    }
-                }
-
-                val curTrack = state.currentTrack
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x240A0F18))
-                        .clickable { queueDialogOpen = true }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0x2E5CE09A)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (curTrack?.isLiveStream == true) Icons.Rounded.QueueMusic else Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = Color(0xFF5CE09A),
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when {
-                                state.loading -> "Menarik lagu dari API open-source…"
-                                curTrack != null -> curTrack.title
-                                state.errorMsg.isNotEmpty() -> state.errorMsg
-                                else -> "Siap memutar musik internet"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = WakanaPalette.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                state.buffering && curTrack != null -> "Buffering ${curTrack.source} · ${curTrack.artist}"
-                                curTrack != null -> "${curTrack.source} · ${curTrack.artist}"
-                                else -> "Ketuk daftar atau tombol cari"
-                            },
-                            fontSize = 10.sp,
-                            color = if (state.errorMsg.isNotEmpty()) Color(0xFFFFD666) else WakanaPalette.Mist,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Cari lagu atau DJ di internet",
-                        tint = WakanaPalette.Silver,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                queryInput = state.searchQuery
-                                searchDialogOpen = true
-                            }
-                            .padding(9.dp),
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Lagu sebelumnya",
-                        tint = WakanaPalette.Silver,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable { OnlineMusicEngine.prev(context) }
-                            .padding(9.dp),
-                    )
-                    Icon(
-                        imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.playing) "Jeda" else "Putar",
-                        tint = WakanaPalette.White,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x335CE09A))
-                            .clickable { OnlineMusicEngine.togglePlayPause(context) }
-                            .padding(9.dp),
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Lagu berikutnya",
-                        tint = WakanaPalette.Silver,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable { OnlineMusicEngine.next(context) }
-                            .padding(9.dp),
-                    )
-                }
-            }
-        }
-    }
-
-    if (searchDialogOpen) {
-        AlertDialog(
-            onDismissRequest = { searchDialogOpen = false },
-            containerColor = Color(0xF210141C),
-            title = {
-                Text("Cari Musik di Internet", color = WakanaPalette.White)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Cari judul lagu lama, lagu baru, DJ, remix, atau artis via Audius, Radio Browser & iTunes.",
-                        fontSize = 12.sp,
-                        color = WakanaPalette.Silver,
-                    )
-                    OutlinedTextField(
-                        value = queryInput,
-                        onValueChange = { queryInput = it },
-                        singleLine = true,
-                        placeholder = { Text("Contoh: DJ remix, 90s hits, pop indo…") },
-                        colors = wakanaFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        searchDialogOpen = false
-                        OnlineMusicEngine.searchInternet(context, queryInput)
-                    },
-                ) {
-                    Text("Cari & Putar", color = Color(0xFF5CE09A))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { searchDialogOpen = false }) {
-                    Text("Batal", color = WakanaPalette.Mist)
-                }
-            },
-        )
-    }
-
-    if (queueDialogOpen) {
-        AlertDialog(
-            onDismissRequest = { queueDialogOpen = false },
-            containerColor = Color(0xF210141C),
-            title = {
-                Text("Daftar Stream Internet (${state.tracks.size})", color = WakanaPalette.White)
-            },
-            text = {
-                if (state.tracks.isEmpty()) {
-                    Text(
-                        text = if (state.loading) "Sedang mengambil dari API…" else "Belum ada daftar lagu. Ketuk Muat Ulang atau Cari.",
-                        color = WakanaPalette.Silver,
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        itemsIndexed(state.tracks) { idx, tr ->
-                            val active = idx == state.currentIndex
-                            Surface(
-                                onClick = {
-                                    queueDialogOpen = false
-                                    OnlineMusicEngine.playTrack(context, idx)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (active) Color(0x385CE09A) else Color(0x1EFFFFFF),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (active) Color(0xAA5CE09A) else Color(0x28FFFFFF),
-                                ),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
-                                        text = tr.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color(0xFFB8FFD7) else WakanaPalette.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${tr.source} · ${tr.artist} · ${tr.genre}",
-                                        fontSize = 10.5.sp,
-                                        color = WakanaPalette.Silver,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        queueDialogOpen = false
-                        queryInput = state.searchQuery
-                        searchDialogOpen = true
-                    },
-                ) {
-                    Text("Cari Lagu", color = Color(0xFF7FD0FF))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { queueDialogOpen = false }) {
-                    Text("Tutup", color = WakanaPalette.Mist)
-                }
-            },
         )
     }
 }
@@ -2898,104 +2527,6 @@ private fun WidgetControlTile(
 }
 
 @Composable
-private fun MediaGlassWidget(
-    themeMode: Int,
-    media: WakanaNotificationService.MediaSnapshot,
-    onLongClick: (() -> Unit)? = null,
-) {
-    val context = LocalContext.current
-    IosGlassWidgetCard(
-        themeMode = themeMode,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("launcher_widget_media"),
-        onClick = { WakanaNotificationService.Bridge.openMediaApp(context) },
-        onLongClick = onLongClick,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val artBmp = media.art?.asImageBitmap()
-            if (artBmp != null) {
-                Image(
-                    bitmap = artBmp,
-                    contentDescription = media.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x26FFFFFF)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = WakanaPalette.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = media.title.ifEmpty { "Tidak ada musik aktif" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = WakanaPalette.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = media.artist.ifEmpty {
-                        if (media.hasSession) "Ketuk untuk buka pemutar" else "Putar lagu untuk kontrol cepat"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WakanaPalette.Mist,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.SkipPrevious,
-                contentDescription = "Sebelumnya",
-                tint = WakanaPalette.Silver,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable { WakanaNotificationService.Bridge.prev() }
-                    .padding(12.dp),
-            )
-            Icon(
-                imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = "Putar atau jeda",
-                tint = WakanaPalette.White,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable { WakanaNotificationService.Bridge.playPause() }
-                    .padding(11.dp),
-            )
-            Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = "Berikutnya",
-                tint = WakanaPalette.Silver,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable { WakanaNotificationService.Bridge.next() }
-                    .padding(12.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun WeatherDualGlassWidget(
     themeMode: Int,
     snapshot: WeatherRepository.DualWeatherSnapshot?,
@@ -3195,4 +2726,210 @@ private fun weatherIconFor(code: Int, isDay: Boolean): ImageVector = when {
     code in listOf(71, 73, 75, 77, 85, 86) -> Icons.Rounded.AcUnit
     code in listOf(95, 96, 99) -> Icons.Rounded.Thunderstorm
     else -> Icons.Rounded.Cloud
+}
+
+@Composable
+private fun WakanaWifeAssistantGlassWidget(
+    onOpenWakana: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    val aiSnap by WakanaAssistantState.snapshot.collectAsStateWithLifecycle()
+    var enabledFlag by remember { mutableStateOf(prefs.wakanaAiAssistantEnabled()) }
+    val isActive = (enabledFlag && WakanaVoiceService.running) || aiSnap.enabled
+
+    LaunchedEffect(aiSnap.enabled, WakanaVoiceService.running) {
+        enabledFlag = prefs.wakanaAiAssistantEnabled()
+    }
+
+    IosGlassWidgetCard(
+        themeMode = 2,
+        contentPadding = 9.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("launcher_widget_wakana_assistant"),
+        onClick = {
+            if (!isActive) {
+                WakanaVoiceService.setEnabled(context, true, listenNow = false)
+                enabledFlag = true
+            } else {
+                WakanaVoiceService.triggerCommandListen(context)
+            }
+        },
+        onLongClick = onLongClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.profile_default),
+                    contentDescription = "Avatar Wakana Kinme AI",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.4.dp,
+                            color = if (isActive) Color(0xFF5CE09A) else Color(0x88FF9CE3),
+                            shape = CircleShape,
+                        )
+                        .clickable(onClick = onOpenWakana),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Wakana Kinme · Istri AI",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFFFB8EB),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = when {
+                            !isActive -> "Tertidur · 0% beban HP (hemat daya)"
+                            aiSnap.phase == WakanaPhase.LISTENING_COMMAND -> "Mendengarkan Anata…"
+                            aiSnap.phase == WakanaPhase.THINKING -> "Memikirkan jawaban untuk Anata…"
+                            aiSnap.phase == WakanaPhase.SPEAKING -> "Sedang berbicara dengan Anata ♡"
+                            aiSnap.phase == WakanaPhase.ERROR -> "Ada kendala koneksi/izin"
+                            else -> "Aktif · Panggil \"Wakana\" kapan saja"
+                        },
+                        fontSize = 10.sp,
+                        color = if (isActive) Color(0xFF5CE09A) else WakanaPalette.Silver,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // Master ON/OFF pill ("Mode Panggil Istri Tercinta")
+                Surface(
+                    onClick = {
+                        val next = !isActive
+                        enabledFlag = next
+                        WakanaVoiceService.setEnabled(context, next, listenNow = false)
+                    },
+                    shape = CircleShape,
+                    color = if (isActive) Color(0x3D5CE09A) else Color(0x2EFFFFFF),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isActive) Color(0xFF5CE09A) else Color(0x55FF9CE3),
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 38.dp)
+                        .testTag("launcher_wakana_ai_toggle"),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (isActive) "AKTIF · ON" else "TIDUR · OFF",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isActive) Color(0xFF5CE09A) else Color(0xFFFFC8F0),
+                        )
+                    }
+                }
+            }
+
+            if (aiSnap.subtitleId.isNotBlank() || aiSnap.errorText.isNotBlank()) {
+                val preview = if (aiSnap.errorText.isNotBlank()) aiSnap.errorText else aiSnap.subtitleId
+                Text(
+                    text = preview,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = if (aiSnap.errorText.isNotBlank()) Color(0xFFFFA5A5) else WakanaPalette.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x24000000))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    onClick = { WakanaVoiceService.triggerCommandListen(context) },
+                    shape = CircleShape,
+                    color = Color(0x36FF9CE3),
+                    border = BorderStroke(1.dp, Color(0x70FF9CE3)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 36.dp)
+                        .testTag("launcher_wakana_ai_mic"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Panggil Wakana",
+                            tint = Color(0xFFFFB8EB),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Panggil Suara",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WakanaPalette.White,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(context, WakanaPromptActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    },
+                    shape = CircleShape,
+                    color = Color(0x2E7FD0FF),
+                    border = BorderStroke(1.dp, Color(0x707FD0FF)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 36.dp)
+                        .testTag("launcher_wakana_ai_type"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Ketik perintah ke Wakana",
+                            tint = Color(0xFF7FD0FF),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Ketik ke Wakana",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = WakanaPalette.White,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

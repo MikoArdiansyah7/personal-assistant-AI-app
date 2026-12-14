@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        com.wakanakinme.aiservise.ai.configureAppCheck(this, intent)
         IosLauncherManager.syncHomeAlias(this)
         IosWidgetUpdater.refreshAll(this)
         setContent {
@@ -1075,6 +1076,133 @@ private fun FeaturesTab(
                             onClick = onOpenRecorderSettings,
                             modifier = Modifier.testTag("feature_recorder_settings_button"),
                         )
+                    }
+
+                    "wakana_ai" -> {
+                        val aiContext = LocalContext.current
+                        val aiSnap by com.wakanakinme.aiservise.ai.WakanaAssistantState.snapshot.collectAsStateWithLifecycle()
+                        val aiPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(aiContext) }
+                        var aiActive by remember(aiSnap.enabled) {
+                            mutableStateOf(
+                                (aiPrefs.wakanaAiAssistantEnabled() && com.wakanakinme.aiservise.ai.WakanaVoiceService.running) ||
+                                    aiSnap.enabled,
+                            )
+                        }
+                        var aiInputText by remember { mutableStateOf("") }
+                        val micPermLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestPermission(),
+                        ) { granted ->
+                            if (granted) {
+                                aiActive = true
+                                com.wakanakinme.aiservise.ai.WakanaVoiceService.setEnabled(aiContext, true, listenNow = false)
+                                viewModel.refresh()
+                            } else {
+                                aiActive = false
+                                viewModel.emitToast("Izin mikrofon ditolak; ketuk Ketik jika ingin obrolan teks.")
+                            }
+                        }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Mode Panggil Istri Tercinta (ON / OFF)",
+                            subtitle = if (aiActive) "Aktif · panggil \"Wakana\" (suara Indonesia + subtitle bawah)" else "Tertidur · 0% beban baterai, RAM & CPU",
+                            checked = aiActive,
+                            onCheckedChange = { on ->
+                                if (on) {
+                                    if (com.wakanakinme.aiservise.ai.WakanaVoiceService.hasMicPermission(aiContext)) {
+                                        aiActive = true
+                                        com.wakanakinme.aiservise.ai.WakanaVoiceService.setEnabled(aiContext, true, listenNow = false)
+                                    } else {
+                                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                } else {
+                                    aiActive = false
+                                    com.wakanakinme.aiservise.ai.WakanaVoiceService.setEnabled(aiContext, false)
+                                }
+                                viewModel.refresh()
+                            },
+                            switchTestTag = "feature_wakana_ai_mode_switch",
+                        )
+
+                        if (aiSnap.subtitleId.isNotBlank() || aiSnap.errorText.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x2A3B1E38))
+                                    .border(1.dp, Color(0x66FF9CE3), RoundedCornerShape(14.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (aiSnap.jpLine.isNotBlank()) {
+                                    Text(
+                                        text = aiSnap.jpLine,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFFFB8EB),
+                                    )
+                                }
+                                Text(
+                                    text = if (aiSnap.errorText.isNotBlank()) aiSnap.errorText else aiSnap.subtitleId,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (aiSnap.errorText.isNotBlank()) Color(0xFFFF9A9A) else WakanaPalette.White,
+                                )
+                                if (aiSnap.lastActionNote.isNotBlank()) {
+                                    Text(
+                                        text = "Aksi: ${aiSnap.lastActionNote}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFF7FD0FF),
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        androidx.compose.material3.OutlinedTextField(
+                            value = aiInputText,
+                            onValueChange = { aiInputText = it },
+                            singleLine = true,
+                            placeholder = { Text("Tulis perintah ke Wakana, Anata…") },
+                            colors = com.wakanakinme.aiservise.ui.components.wakanaFieldColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("feature_wakana_ai_input"),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            WakanaButton(
+                                text = "Panggil Suara",
+                                primary = false,
+                                onClick = {
+                                    if (com.wakanakinme.aiservise.ai.WakanaVoiceService.hasMicPermission(aiContext)) {
+                                        aiActive = true
+                                        com.wakanakinme.aiservise.ai.WakanaVoiceService.triggerCommandListen(aiContext)
+                                    } else {
+                                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("feature_wakana_ai_voice_btn"),
+                            )
+                            WakanaButton(
+                                text = "Kirim ke Wakana",
+                                primary = true,
+                                onClick = {
+                                    val clean = aiInputText.trim()
+                                    if (clean.isNotEmpty()) {
+                                        com.wakanakinme.aiservise.ai.WakanaVoiceService.submitUserText(aiContext, clean)
+                                        aiInputText = ""
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("feature_wakana_ai_send_btn"),
+                            )
+                        }
                     }
                 }
             }

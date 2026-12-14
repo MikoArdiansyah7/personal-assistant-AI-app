@@ -19,6 +19,7 @@ object FeatureRegistry {
         register(FirewallFeature())
         register(RecorderFeature())
         register(SystemInfoFeature())
+        register(WakanaAssistantFeature())
         register(com.wakanakinme.aiservise.pro.StandByFeature())
         register(com.wakanakinme.aiservise.pro.NightShiftFeature())
         register(com.wakanakinme.aiservise.pro.AmbientSoundFeature())

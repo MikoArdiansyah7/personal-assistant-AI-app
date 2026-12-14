@@ -13,5 +13,10 @@ class BootReceiver : BroadcastReceiver() {
         if ((p.overlayEnabled() || p.islandEnabled()) && p.restoreOnBoot() && Perms.canDrawOverlays(context)) {
             OverlayService.start(context)
         }
+        if (p.wakanaAiAssistantEnabled() && p.restoreOnBoot() &&
+            com.wakanakinme.aiservise.ai.WakanaVoiceService.hasMicPermission(context)
+        ) {
+            com.wakanakinme.aiservise.ai.WakanaVoiceService.setEnabled(context, true)
+        }
     }
 }

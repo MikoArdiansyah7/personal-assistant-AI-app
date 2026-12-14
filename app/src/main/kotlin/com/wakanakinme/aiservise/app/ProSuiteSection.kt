@@ -645,7 +645,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
                         "1. Ketuk 'Buka Pratinjau Launcher iOS' untuk mencoba tanpa mengubah Beranda HP.\n" +
                         "2. Untuk menjadikan Launcher Utama, nyalakan saklar 'Aktifkan Launcher Beranda iOS (Opsional)' lalu pilih 'Wakana iOS Beranda'.\n" +
                         "3. Halaman Beranda depan menampilkan Widget & aplikasi pilihanmu saja; geser ke halaman kanan ('Semua Aplikasi') untuk melihat seluruh aplikasi dan tahan ikon untuk menaruhnya di Beranda.\n" +
-                        "4. Tahan area kosong atau tahan Widget untuk mengatur posisi bebas (geser atas/bawah maupun pindah antar halaman Launcher), pilih wilayah Cuaca (Jakarta, Cakung, Jaktim, Jaksel, Pangandaran, dll + Atami Jepang), serta hidupkan saklar ON/OFF Musik Internet (Open-Source Audius/Radio/iTunes).\n" +
+                        "4. Tahan area kosong atau tahan Widget untuk mengatur posisi bebas (geser atas/bawah maupun pindah antar halaman Launcher) serta pilih wilayah Cuaca (Jakarta, Cakung, Jaktim, Jaksel, Pangandaran, dll + Atami Jepang).\n" +
                         "5. Nyalakan 'Halaman Terbaru (Recents) ala iPhone' agar gestur Aksesibilitas / Bola membuka pengalih kartu bertumpuk (bisa Kunci aplikasi, Split 2 Apk, dan Bersihkan).\n\n" +
                         "B. Cara Pasang Widget & Ikon Tanpa Ganti Launcher:\n" +
                         "1. Biarkan saklar Launcher dalam keadaan Mati.\n" +

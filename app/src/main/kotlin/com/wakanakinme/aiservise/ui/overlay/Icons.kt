@@ -38,6 +38,7 @@ object Icons {
     const val CAMERA = 26
     const val MOON = 27
     const val WAVE = 28
+    const val WAKANA_AI = 29
 
     @JvmStatic
     fun draw(c: Canvas, id: Int, cx: Float, cy: Float, size: Float, p: Paint) {
@@ -221,6 +222,12 @@ object Icons {
                 a.quadTo(-0.44f, -0.72f, 0f, 0f)
                 a.quadTo(0.44f, 0.72f, 0.88f, 0f)
                 c.drawPath(a, p)
+            }
+            WAKANA_AI -> {
+                c.drawRoundRect(RectF(-0.34f, -0.86f, 0.34f, 0.14f), 0.34f, 0.34f, p)
+                c.drawArc(RectF(-0.62f, -0.35f, 0.62f, 0.45f), 0f, 180f, false, p)
+                c.drawLine(0f, 0.45f, 0f, 0.84f, p)
+                c.drawLine(-0.36f, 0.84f, 0.36f, 0.84f, p)
             }
         }
         c.restore()

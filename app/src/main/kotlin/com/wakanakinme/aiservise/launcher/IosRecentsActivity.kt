@@ -10,6 +10,7 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -70,10 +71,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,12 +85,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.access.WakanaAccessibilityService
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.RamCleaner
+import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,8 +102,9 @@ import kotlin.math.roundToInt
 
 /**
  * Stacked iPhone-style overlapping App Switcher (Halaman Terbaru Aksesibilitas).
- * Supports per-app Lock protection, Split-Screen pairing of 2 apps, swipe-up dismiss,
- * and a single clean centered "Bersihkan" button.
+ * Displays captured real screen previews inside full-height phone-proportion cards,
+ * cascades older cards behind on the left edge, slides front cards off to the right,
+ * and supports per-app Lock, Split 2 Apps, swipe-up dismiss, and centered "Bersihkan".
  */
 class IosRecentsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -181,11 +188,39 @@ class IosRecentsActivity : ComponentActivity() {
     companion object {
         @JvmStatic
         fun launch(ctx: Context) {
-            try {
-                val i = Intent(ctx, IosRecentsActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                ctx.startActivity(i)
-            } catch (_: Throwable) {
+            val appCtx = ctx.applicationContext
+            val fireActivity = Runnable {
+                try {
+                    val i = Intent(appCtx, IosRecentsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    appCtx.startActivity(i)
+                } catch (_: Throwable) {
+                }
+            }
+            val liveApp = WakanaAccessibilityService.currentCaptureTargetPkg()
+            if (
+                liveApp.isNotBlank() &&
+                liveApp != appCtx.packageName &&
+                WakanaAccessibilityService.instance != null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            ) {
+                val started = AtomicBoolean(false)
+                val mainH = Handler(Looper.getMainLooper())
+                val startOnce = {
+                    if (started.compareAndSet(false, true)) {
+                        if (Looper.myLooper() == Looper.getMainLooper()) {
+                            fireActivity.run()
+                        } else {
+                            mainH.post(fireActivity)
+                        }
+                    }
+                }
+                mainH.postDelayed({ startOnce() }, 130L)
+                WakanaAccessibilityService.capturePreviewFor(liveApp) {
+                    startOnce()
+                }
+            } else {
+                fireActivity.run()
             }
         }
     }
@@ -204,6 +239,7 @@ private fun IosRecentsScreen(
     val wallpaperIdx = remember { prefs.launcherWallpaper() }
     val iconStyle = remember { prefs.launcherIconStyle() }
     val tintIdx = remember { prefs.launcherTintIndex() }
+    val previewVersion by RecentAppsTracker.previewVersion.collectAsStateWithLifecycle()
 
     var recents by remember { mutableStateOf<List<Pair<LauncherAppEntry, Long>>>(emptyList()) }
     var allLaunchable by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
@@ -213,8 +249,16 @@ private fun IosRecentsScreen(
     var splitPrimaryApp by remember { mutableStateOf<LauncherAppEntry?>(null) }
     var splitSearch by remember { mutableStateOf("") }
 
+    BackHandler {
+        if (splitPrimaryApp != null) {
+            splitPrimaryApp = null
+        } else {
+            onClose()
+        }
+    }
+
     LaunchedEffect(refreshTick) {
-        loading = true
+        if (recents.isEmpty()) loading = true
         val pair = withContext(Dispatchers.Default) {
             val r = RecentAppsTracker.listRecent(context, iconStyle, tintIdx)
             val all = if (allLaunchable.isEmpty()) {
@@ -229,66 +273,22 @@ private fun IosRecentsScreen(
         loading = false
     }
 
+    // Oldest at index 0 (left stack), newest at lastIndex (front-most card on right-center).
+    val deckItems = remember(recents) { recents.reversed() }
+
     IosLiquidWallpaper(presetIndex = wallpaperIdx, customWallpaperVersion = 0) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x9005070D))
+                .background(Color(0x9C05070D))
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 8.dp, bottom = 10.dp),
+                    .padding(top = 4.dp, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = "Aplikasi Terbaru",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = WakanaPalette.White,
-                        )
-                        val lockedCount = recents.count { it.first.packageName in lockedPkgs }
-                        Text(
-                            text = when {
-                                recents.isEmpty() -> "Riwayat kosong"
-                                lockedCount > 0 -> "${recents.size} aplikasi ($lockedCount terkunci) · Geser ke atas untuk tutup"
-                                else -> "${recents.size} aplikasi · Geser ke atas untuk tutup"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WakanaPalette.Silver,
-                        )
-                    }
-                    Surface(
-                        onClick = onClose,
-                        shape = CircleShape,
-                        color = Color(0x2AFFFFFF),
-                        border = BorderStroke(1.dp, Color(0x44FFFFFF)),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("recents_close_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Tutup",
-                                tint = WakanaPalette.White,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
@@ -301,7 +301,7 @@ private fun IosRecentsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = WakanaPalette.Silver,
                         )
-                    } else if (recents.isEmpty()) {
+                    } else if (deckItems.isEmpty()) {
                         IosGlassWidgetCard(
                             themeMode = themeMode,
                             modifier = Modifier
@@ -330,115 +330,162 @@ private fun IosRecentsScreen(
                             }
                         }
                     } else {
-                        val cardWidth = minOf(maxWidth * 0.72f, 290.dp)
-                        val sidePad = ((maxWidth - cardWidth) / 2f).coerceAtLeast(16.dp)
-                        val overlapSpacing = -(cardWidth * 0.30f)
-                        val pagerState = rememberPagerState(pageCount = { recents.size })
+                        val density = LocalDensity.current
+                        val phoneAspect = (maxWidth / maxHeight).coerceIn(0.48f, 0.64f)
+                        val cardHeight = (maxHeight * 0.76f).coerceIn(260.dp, 540.dp)
+                        val cardWidth = (cardHeight * phoneAspect).coerceIn(maxWidth * 0.62f, maxWidth * 0.74f)
+                        val maxWidthPx = with(density) { maxWidth.toPx() }
+                        val cardWidthPx = with(density) { cardWidth.toPx() }
+
+                        val pagerState = rememberPagerState(
+                            initialPage = deckItems.lastIndex,
+                            pageCount = { deckItems.size },
+                        )
+
+                        LaunchedEffect(deckItems.size) {
+                            if (deckItems.isNotEmpty() && pagerState.currentPage >= deckItems.size) {
+                                pagerState.scrollToPage(deckItems.lastIndex)
+                            }
+                        }
 
                         HorizontalPager(
                             state = pagerState,
-                            contentPadding = PaddingValues(horizontal = sidePad),
-                            pageSpacing = overlapSpacing,
-                            beyondViewportPageCount = 3,
+                            contentPadding = PaddingValues(0.dp),
+                            pageSpacing = 0.dp,
+                            beyondViewportPageCount = 5,
+                            key = { idx -> deckItems[idx].first.packageName },
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
-                            val (app, openedMs) = recents[page]
+                            val (app, openedMs) = deckItems[page]
                             val isLocked = app.packageName in lockedPkgs
-                            val rawOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                            val dist = abs(rawOffset)
-                            val scale = (1f - 0.075f * dist.coerceAtMost(2.2f)).coerceAtLeast(0.80f)
-                            val alpha = (1f - 0.14f * dist.coerceAtMost(2.5f)).coerceAtLeast(0.58f)
-                            val zOrder = 100f - dist * 10f
+                            val previewBmp = remember(app.packageName, previewVersion) {
+                                RecentAppsTracker.loadPreviewImage(context, app.packageName)
+                            }
+
+                            val rel = page - (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            val baseCancel = -rel * maxWidthPx
+                            val restRightShift = if (deckItems.size > 1) {
+                                ((maxWidthPx - cardWidthPx) * 0.34f).coerceAtLeast(0f)
+                            } else {
+                                0f
+                            }
+                            val deckDeltaX = when {
+                                rel > 0f -> rel * (maxWidthPx * 1.12f)
+                                rel >= -1f -> rel * (cardWidthPx * 0.23f)
+                                else -> (-cardWidthPx * 0.23f) + (rel + 1f) * (cardWidthPx * 0.085f)
+                            }
+                            val scale = when {
+                                rel > 0f -> 1f + 0.02f * rel.coerceAtMost(1f)
+                                else -> (1f - 0.06f * (-rel).coerceAtMost(3.5f)).coerceAtLeast(0.78f)
+                            }
+                            val alpha = when {
+                                rel > 0f -> (1f - rel * 1.15f).coerceIn(0f, 1f)
+                                rel < -3.2f -> (1f - ((-rel - 3.2f) * 0.9f)).coerceIn(0f, 0.72f)
+                                else -> (1f - 0.08f * (-rel)).coerceAtLeast(0.70f)
+                            }
+                            val zOrder = if (rel > 0f) 100f + rel * 12f else 100f + rel
+                            val isFront = abs(rel) < 0.35f
                             var dragOffsetY by remember(app.packageName) { mutableFloatStateOf(0f) }
 
-                            StackedRecentCard(
-                                app = app,
-                                openedMs = openedMs,
-                                themeMode = themeMode,
-                                isLocked = isLocked,
-                                isFront = dist < 0.35f,
+                            Box(
                                 modifier = Modifier
+                                    .fillMaxSize()
                                     .zIndex(zOrder)
-                                    .width(cardWidth)
-                                    .heightIn(max = (maxHeight * 0.90f).coerceAtMost(500.dp))
                                     .graphicsLayer {
+                                        translationX = baseCancel + restRightShift + deckDeltaX
                                         scaleX = scale
                                         scaleY = scale
                                         this.alpha = alpha
-                                    }
-                                    .offset { IntOffset(0, dragOffsetY.roundToInt()) }
-                                    .pointerInput(app.packageName, isLocked) {
-                                        detectVerticalDragGestures(
-                                            onDragEnd = {
-                                                if (dragOffsetY < -140f) {
-                                                    if (isLocked) {
-                                                        dragOffsetY = 0f
-                                                        Toast.makeText(
-                                                            context,
-                                                            "${app.label} terkunci — buka kunci dulu untuk menutup",
-                                                            Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                    } else {
-                                                        scope.launch {
-                                                            withContext(Dispatchers.IO) {
-                                                                RecentAppsTracker.dismissAndForceStopIfPossible(
-                                                                    context,
-                                                                    app.packageName,
-                                                                )
-                                                            }
-                                                            refreshTick++
-                                                        }
-                                                    }
-                                                } else {
-                                                    dragOffsetY = 0f
-                                                }
-                                            },
-                                            onDragCancel = { dragOffsetY = 0f },
-                                            onVerticalDrag = { _, dragAmount ->
-                                                val next = dragOffsetY + dragAmount
-                                                dragOffsetY = next.coerceAtMost(20f)
-                                            },
-                                        )
                                     },
-                                onOpen = {
-                                    IosLauncherManager.launchApp(context, app)
-                                    onClose()
-                                },
-                                onToggleLock = {
-                                    val next = lockedPkgs.toMutableSet()
-                                    val nowLocked = if (app.packageName in next) {
-                                        next.remove(app.packageName)
-                                        false
-                                    } else {
-                                        next.add(app.packageName)
-                                        true
-                                    }
-                                    lockedPkgs = next
-                                    prefs.setLauncherLockedRecentPackages(next)
-                                    Toast.makeText(
-                                        context,
-                                        if (nowLocked) "${app.label} dikunci (aman dari Bersihkan)" else "Kunci ${app.label} dibuka",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                },
-                                onSplit = {
-                                    splitSearch = ""
-                                    splitPrimaryApp = app
-                                },
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                StackedRecentCard(
+                                    app = app,
+                                    openedMs = openedMs,
+                                    previewBitmap = previewBmp,
+                                    themeMode = themeMode,
+                                    isLocked = isLocked,
+                                    isFront = isFront,
+                                    modifier = Modifier
+                                        .width(cardWidth)
+                                        .height(cardHeight)
+                                        .offset { IntOffset(0, dragOffsetY.roundToInt()) }
+                                        .pointerInput(app.packageName, isLocked) {
+                                            detectVerticalDragGestures(
+                                                onDragEnd = {
+                                                    if (dragOffsetY < -140f) {
+                                                        if (isLocked) {
+                                                            dragOffsetY = 0f
+                                                            Toast.makeText(
+                                                                context,
+                                                                "${app.label} terkunci — buka kunci dulu untuk menutup",
+                                                                Toast.LENGTH_SHORT,
+                                                            ).show()
+                                                        } else {
+                                                            scope.launch {
+                                                                withContext(Dispatchers.IO) {
+                                                                    RecentAppsTracker.dismissAndForceStopIfPossible(
+                                                                        context,
+                                                                        app.packageName,
+                                                                    )
+                                                                }
+                                                                refreshTick++
+                                                            }
+                                                        }
+                                                    } else {
+                                                        dragOffsetY = 0f
+                                                    }
+                                                },
+                                                onDragCancel = { dragOffsetY = 0f },
+                                                onVerticalDrag = { _, dragAmount ->
+                                                    val next = dragOffsetY + dragAmount
+                                                    dragOffsetY = next.coerceAtMost(20f)
+                                                },
+                                            )
+                                        },
+                                    onOpen = {
+                                        if (isFront) {
+                                            IosLauncherManager.launchApp(context, app)
+                                            onClose()
+                                        } else {
+                                            scope.launch { pagerState.animateScrollToPage(page) }
+                                        }
+                                    },
+                                    onToggleLock = {
+                                        val next = lockedPkgs.toMutableSet()
+                                        val nowLocked = if (app.packageName in next) {
+                                            next.remove(app.packageName)
+                                            false
+                                        } else {
+                                            next.add(app.packageName)
+                                            true
+                                        }
+                                        lockedPkgs = next
+                                        prefs.setLauncherLockedRecentPackages(next)
+                                        Toast.makeText(
+                                            context,
+                                            if (nowLocked) "${app.label} dikunci (aman dari Bersihkan)" else "Kunci ${app.label} dibuka",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onSplit = {
+                                        splitSearch = ""
+                                        splitPrimaryApp = app
+                                    },
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // Single centered "Bersihkan" pill button (respects locked apps)
+                // Bottom bar: centered "Bersihkan" pill + bottom-right circular close button
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 24.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(horizontal = 20.dp),
                 ) {
                     Surface(
                         onClick = {
@@ -464,11 +511,12 @@ private fun IosRecentsScreen(
                         color = Color(0x38FFFFFF),
                         border = BorderStroke(1.2.dp, Color(0x68FFFFFF)),
                         modifier = Modifier
+                            .align(Alignment.Center)
                             .heightIn(min = 48.dp)
                             .testTag("recents_clean_btn"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 26.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -484,6 +532,26 @@ private fun IosRecentsScreen(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = WakanaPalette.White,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onClose,
+                        shape = CircleShape,
+                        color = Color(0x2EFFFFFF),
+                        border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(48.dp)
+                            .testTag("recents_close_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Tutup",
+                                tint = WakanaPalette.White,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -580,6 +648,7 @@ private fun IosRecentsScreen(
 private fun StackedRecentCard(
     app: LauncherAppEntry,
     openedMs: Long,
+    previewBitmap: ImageBitmap?,
     themeMode: Int,
     isLocked: Boolean,
     isFront: Boolean,
@@ -589,27 +658,27 @@ private fun StackedRecentCard(
     onSplit: () -> Unit,
 ) {
     val ageText = remember(openedMs) { formatRelativeAge(openedMs) }
-    val cardShape = RoundedCornerShape(26.dp)
+    val cardShape = RoundedCornerShape(22.dp)
     val cardGradient = when (themeMode) {
         1 -> listOf(Color(0xF51A2C44), Color(0xEB0E1522))
         2 -> listOf(Color(0xF53B1E3D), Color(0xEB150D1E))
-        else -> listOf(Color(0xF5212836), Color(0xEB0D1119))
+        else -> listOf(Color(0xF51F2633), Color(0xEB0C1018))
     }
     val rimColor = when {
-        isLocked -> Color(0xAA64D2FF)
-        isFront -> Color(0x70FFFFFF)
-        else -> Color(0x40FFFFFF)
+        isLocked -> Color(0xBB64D2FF)
+        isFront -> Color(0x78FFFFFF)
+        else -> Color(0x45FFFFFF)
     }
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.Start,
     ) {
-        // Peeking top-edge app header (matching stacked switcher style: [Icon] [App Name] [Lock])
+        // Compact peeking top-edge header: [Icon] [App Name] [Optional Lock]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
@@ -617,7 +686,7 @@ private fun StackedRecentCard(
                 contentDescription = app.label,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(22.dp)
                     .clip(RoundedCornerShape(6.dp)),
             )
             Spacer(modifier = Modifier.width(7.dp))
@@ -631,6 +700,7 @@ private fun StackedRecentCard(
                 modifier = Modifier.weight(1f),
             )
             if (isLocked) {
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = "Terkunci",
@@ -640,7 +710,7 @@ private fun StackedRecentCard(
             }
         }
 
-        // Tall phone-proportion Liquid Glass card body
+        // Tall phone-proportion screen frame card body
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -648,130 +718,133 @@ private fun StackedRecentCard(
                 .clip(cardShape)
                 .background(Brush.verticalGradient(colors = cardGradient))
                 .border(if (isLocked) 1.6.dp else 1.1.dp, rimColor, cardShape)
-                .clickable(onClick = onOpen)
-                .padding(14.dp),
+                .clickable(onClick = onOpen),
         ) {
-            // Subtle top status strip mimicking an active app frame
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = app.categoryGroup,
-                    fontSize = 10.sp,
-                    color = WakanaPalette.Silver,
-                    maxLines = 1,
-                )
-                Text(
-                    text = ageText,
-                    fontSize = 10.sp,
-                    color = Color(0xFF7FD0FF),
-                )
-            }
-
-            // Center hero icon & prompt
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            if (previewBitmap != null) {
                 Image(
-                    bitmap = app.icon,
-                    contentDescription = app.label,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(76.dp),
+                    bitmap = previewBitmap,
+                    contentDescription = "Pratinjau layar ${app.label}",
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = app.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = WakanaPalette.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isLocked) "Terkunci · aman saat dibersihkan" else "Ketuk kartu untuk buka",
-                    fontSize = 10.5.sp,
-                    color = if (isLocked) Color(0xFF64D2FF) else WakanaPalette.Mist,
-                    textAlign = TextAlign.Center,
-                )
+            } else {
+                // Fallback when app hasn't been visited with Accessibility active or is FLAG_SECURE
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Image(
+                        bitmap = app.icon,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = app.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = WakanaPalette.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "$ageText · Buka sejenak dengan Aksesibilitas aktif untuk pratinjau layar",
+                        fontSize = 11.sp,
+                        color = WakanaPalette.Mist,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
 
-            // Bottom quick action pills: Lock/Unlock + Split 2 Apps
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    onClick = onToggleLock,
-                    shape = CircleShape,
-                    color = if (isLocked) Color(0x3A64D2FF) else Color(0x28FFFFFF),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isLocked) Color(0x8864D2FF) else Color(0x44FFFFFF),
-                    ),
+            // Bottom quick action pills (visible cleanly on active front card only)
+            if (isFront) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .testTag("recents_lock_${app.packageName}"),
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xCC060910)),
+                            ),
+                        )
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                            contentDescription = if (isLocked) "Buka kunci" else "Kunci aplikasi",
-                            tint = if (isLocked) Color(0xFF64D2FF) else WakanaPalette.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (isLocked) "Terkunci" else "Kunci",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = WakanaPalette.White,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                        Surface(
+                            onClick = onToggleLock,
+                            shape = CircleShape,
+                            color = if (isLocked) Color(0x5264D2FF) else Color(0x66121722),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isLocked) Color(0xAA64D2FF) else Color(0x66FFFFFF),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("recents_lock_${app.packageName}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                    contentDescription = if (isLocked) "Buka kunci" else "Kunci aplikasi",
+                                    tint = if (isLocked) Color(0xFF64D2FF) else WakanaPalette.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (isLocked) "Terkunci" else "Kunci",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WakanaPalette.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
 
-                Surface(
-                    onClick = onSplit,
-                    shape = CircleShape,
-                    color = Color(0x28FFFFFF),
-                    border = BorderStroke(1.dp, Color(0x44FFFFFF)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .testTag("recents_split_${app.packageName}"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Splitscreen,
-                            contentDescription = "Split 2 Aplikasi",
-                            tint = Color(0xFFFF9CE3),
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Split 2",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = WakanaPalette.White,
-                            maxLines = 1,
-                        )
+                        Surface(
+                            onClick = onSplit,
+                            shape = CircleShape,
+                            color = Color(0x66121722),
+                            border = BorderStroke(1.dp, Color(0x66FFFFFF)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("recents_split_${app.packageName}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Splitscreen,
+                                    contentDescription = "Split 2 Aplikasi",
+                                    tint = Color(0xFFFF9CE3),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Split 2",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WakanaPalette.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

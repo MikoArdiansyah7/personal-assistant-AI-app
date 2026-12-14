@@ -136,6 +136,7 @@ class IosLauncherActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        com.wakanakinme.aiservise.ai.configureAppCheck(this, intent)
         applyMaxDisplayRefreshRate()
         handleLaunchIntent(intent)
         setContent {
@@ -227,10 +228,9 @@ private fun IosLauncherScreen(
     var wNetwork by remember { mutableStateOf(prefs.launcherWidgetNetwork()) }
     var wCores by remember { mutableStateOf(prefs.launcherWidgetCores()) }
     var wControls by remember { mutableStateOf(prefs.launcherWidgetControls()) }
-    var wMedia by remember { mutableStateOf(prefs.launcherWidgetMedia()) }
     var wPhoto by remember { mutableStateOf(prefs.launcherWidgetPhoto()) }
     var wWeather by remember { mutableStateOf(prefs.launcherWidgetWeather()) }
-    var wOnlineMusic by remember { mutableStateOf(prefs.launcherWidgetOnlineMusic()) }
+    var wAssistant by remember { mutableStateOf(prefs.launcherWidgetAssistant()) }
     var widgetOrder by remember { mutableStateOf(prefs.launcherWidgetOrder()) }
     var widgetPageMap by remember { mutableStateOf(prefs.launcherWidgetPageMap()) }
     var photoAspect by remember { mutableIntStateOf(prefs.launcherPhotoAspect()) }
@@ -325,10 +325,9 @@ private fun IosLauncherScreen(
                 wNetwork = prefs.launcherWidgetNetwork()
                 wCores = prefs.launcherWidgetCores()
                 wControls = prefs.launcherWidgetControls()
-                wMedia = prefs.launcherWidgetMedia()
                 wPhoto = prefs.launcherWidgetPhoto()
                 wWeather = prefs.launcherWidgetWeather()
-                wOnlineMusic = prefs.launcherWidgetOnlineMusic()
+                wAssistant = prefs.launcherWidgetAssistant()
                 widgetOrder = prefs.launcherWidgetOrder()
                 widgetPageMap = prefs.launcherWidgetPageMap()
                 photoAspect = prefs.launcherPhotoAspect()
@@ -357,13 +356,13 @@ private fun IosLauncherScreen(
     }
 
     val enabledWidgetIds = remember(
-        wPhoto, wWeather, wOnlineMusic, wWaifu, wTelemetry, specLayout,
-        wAtAGlance, wClock, wNetwork, wCores, wControls, wMedia, widgetOrder,
+        wAssistant, wPhoto, wWeather, wWaifu, wTelemetry, specLayout,
+        wAtAGlance, wClock, wNetwork, wCores, wControls, widgetOrder,
     ) {
         val activeSet = buildSet {
+            if (wAssistant) add("assistant")
             if (wPhoto) add("photo")
             if (wWeather) add("weather")
-            if (wOnlineMusic) add("music_online")
             if (wWaifu) add("waifu")
             if (wTelemetry && (specLayout == 1 || specLayout == 2)) add("specs44")
             if (wTelemetry && (specLayout == 0 || specLayout == 2)) add("rings")
@@ -372,20 +371,15 @@ private fun IosLauncherScreen(
             if (wNetwork) add("network")
             if (wCores) add("cores")
             if (wControls) add("controls")
-            if (wMedia) add("media")
         }
         widgetOrder.filter { it in activeSet } + activeSet.filter { it !in widgetOrder }
     }
 
     val hideWidgetById: (String) -> Unit = { id ->
         when (id) {
+            "assistant" -> { wAssistant = false; prefs.setLauncherWidgetAssistant(false) }
             "photo" -> { wPhoto = false; prefs.setLauncherWidgetPhoto(false) }
             "weather" -> { wWeather = false; prefs.setLauncherWidgetWeather(false) }
-            "music_online" -> {
-                wOnlineMusic = false
-                prefs.setLauncherWidgetOnlineMusic(false)
-                OnlineMusicEngine.setPoweredOn(context, false)
-            }
             "waifu" -> { wWaifu = false; prefs.setLauncherWidgetWaifu(false) }
             "specs44" -> {
                 if (specLayout == 2) {
@@ -417,7 +411,6 @@ private fun IosLauncherScreen(
             "network" -> { wNetwork = false; prefs.setLauncherWidgetNetwork(false) }
             "cores" -> { wCores = false; prefs.setLauncherWidgetCores(false) }
             "controls" -> { wControls = false; prefs.setLauncherWidgetControls(false) }
-            "media" -> { wMedia = false; prefs.setLauncherWidgetMedia(false) }
         }
         Toast.makeText(context, "${widgetDisplayTitle(id)} disembunyikan", Toast.LENGTH_SHORT).show()
     }
@@ -1668,6 +1661,13 @@ private fun IosLauncherScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 WakanaSwitchRow(
+                    title = "Widget Istri AI Wakana Kinme (ON/OFF)",
+                    subtitle = "Saklar Mode Panggil Istri Tercinta (hemat daya penuh saat OFF) + panggil suara atau ketik perintah.",
+                    checked = wAssistant,
+                    onCheckedChange = { wAssistant = it; prefs.setLauncherWidgetAssistant(it) },
+                    switchTestTag = "launcher_sheet_w_assistant",
+                )
+                WakanaSwitchRow(
                     title = "Widget Jam & Kalender",
                     subtitle = null,
                     checked = wClock,
@@ -1679,17 +1679,6 @@ private fun IosLauncherScreen(
                     checked = wWeather,
                     onCheckedChange = { wWeather = it; prefs.setLauncherWidgetWeather(it) },
                     switchTestTag = "launcher_sheet_w_weather",
-                )
-                WakanaSwitchRow(
-                    title = "Widget Musik Internet (Open-Source API)",
-                    subtitle = "Streaming lagu lama, hits baru, DJ, Indo & Lo-fi langsung dari Audius/Radio Browser/iTunes (ada saklar ON/OFF).",
-                    checked = wOnlineMusic,
-                    onCheckedChange = {
-                        wOnlineMusic = it
-                        prefs.setLauncherWidgetOnlineMusic(it)
-                        if (!it) OnlineMusicEngine.setPoweredOn(context, false)
-                    },
-                    switchTestTag = "launcher_sheet_w_online_music",
                 )
                 WakanaSwitchRow(
                     title = "Widget Ring & Info Spesifikasi HP (4×4 / Panjang)",
@@ -1730,12 +1719,6 @@ private fun IosLauncherScreen(
                     subtitle = null,
                     checked = wControls,
                     onCheckedChange = { wControls = it; prefs.setLauncherWidgetControls(it) },
-                )
-                WakanaSwitchRow(
-                    title = "Widget Pemutar Musik",
-                    subtitle = null,
-                    checked = wMedia,
-                    onCheckedChange = { wMedia = it; prefs.setLauncherWidgetMedia(it) },
                 )
                 WakanaSwitchRow(
                     title = "Widget Foto Liquid Glass",

@@ -3,28 +3,44 @@ package com.wakanakinme.aiservise.access
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import androidx.annotation.RequiresApi
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.fps.ForegroundTracker
+import com.wakanakinme.aiservise.launcher.RecentAppsTracker
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.RecorderService
+import java.util.concurrent.Executors
 
 /**
  * Performs AssistiveTouch-style system actions, tells the firewall which app is in front,
- * and revives the overlay if killed by battery manager. Does not read screen content.
+ * captures lightweight recent-app frame previews (API 30+), and revives the overlay if killed.
  */
 @SuppressLint("AccessibilityPolicy")
 class WakanaAccessibilityService : AccessibilityService() {
     private var lastWatch = 0L
+    private val mainH = Handler(Looper.getMainLooper())
+    private val shotExecutor = Executors.newSingleThreadExecutor()
+    private var pendingShotRunnable: Runnable? = null
+    private var pendingFollowUpRunnable: Runnable? = null
+    @Volatile
+    private var homePackagesCache: Set<String> = emptySet()
+    private var homePackagesLoadedMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        currentLiveAppPkg = ""
+        refreshHomePackages(force = true)
         Dbg.d("a11y", "layanan aksesibilitas terhubung")
         lastWatch = 0L
         FirewallVpnService.setTrackingLost(false)
@@ -37,9 +53,14 @@ class WakanaAccessibilityService : AccessibilityService() {
         if (cs != null) {
             val p = cs.toString()
             val cls = e.className?.toString() ?: ""
-            if (!ignored(p)) {
+            if (isNonAppWindow(p, cls)) {
+                cancelPendingShots()
+                currentLiveAppPkg = ""
+            } else {
+                currentLiveAppPkg = p
                 ForegroundTracker.onWindowChanged(p)
-                com.wakanakinme.aiservise.launcher.RecentAppsTracker.record(this, p)
+                RecentAppsTracker.record(this, p)
+                schedulePreviewCapture(p)
             }
             if (isLeavingToSystem(p, cls)) {
                 ForegroundTracker.clearRaw()
@@ -50,9 +71,38 @@ class WakanaAccessibilityService : AccessibilityService() {
         watchdog()
     }
 
+    private fun cancelPendingShots() {
+        pendingShotRunnable?.let { mainH.removeCallbacks(it) }
+        pendingShotRunnable = null
+        pendingFollowUpRunnable?.let { mainH.removeCallbacks(it) }
+        pendingFollowUpRunnable = null
+    }
+
+    private fun schedulePreviewCapture(pkg: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (!Prefs.get(this).iosRecentsEnabled()) return
+        cancelPendingShots()
+        val firstShot = Runnable {
+            if (currentLiveAppPkg == pkg && instance === this && !isNonAppWindow(pkg, "")) {
+                capturePreviewFor(pkg)
+            }
+        }
+        val followUpShot = Runnable {
+            if (currentLiveAppPkg == pkg && instance === this && !isNonAppWindow(pkg, "")) {
+                capturePreviewFor(pkg)
+            }
+        }
+        pendingShotRunnable = firstShot
+        pendingFollowUpRunnable = followUpShot
+        mainH.postDelayed(firstShot, 950L)
+        mainH.postDelayed(followUpShot, 2800L)
+    }
+
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        cancelPendingShots()
+        currentLiveAppPkg = ""
         RecorderService.unbindKeepAliveFrom(this)
         instance = null
         FirewallVpnService.setTrackingLost(true)
@@ -60,10 +110,63 @@ class WakanaAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        cancelPendingShots()
+        currentLiveAppPkg = ""
+        shotExecutor.shutdown()
         RecorderService.unbindKeepAliveFrom(this)
         instance = null
         FirewallVpnService.setTrackingLost(true)
         super.onDestroy()
+    }
+
+    private fun refreshHomePackages(force: Boolean = false): Set<String> {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && homePackagesCache.isNotEmpty() && now - homePackagesLoadedMs < 60_000L) {
+            return homePackagesCache
+        }
+        val set = HashSet<String>()
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = packageManager.queryIntentActivities(homeIntent, 0)
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName
+                if (!pkg.isNullOrBlank()) set.add(pkg)
+            }
+        } catch (_: Throwable) {
+        }
+        homePackagesCache = set
+        homePackagesLoadedMs = now
+        return set
+    }
+
+    internal fun isHomePackage(p: String): Boolean {
+        if (p.isBlank()) return true
+        if (p in refreshHomePackages()) return true
+        val low = p.lowercase()
+        return low.contains("launcher3") ||
+            low.contains("nexuslauncher") ||
+            low.contains("xoslauncher") ||
+            low.contains("hilauncher") ||
+            low == "com.miui.home" ||
+            low == "com.sec.android.app.launcher" ||
+            low == "com.oppo.launcher" ||
+            low == "com.coloros.launcher" ||
+            low == "com.realme.launcher" ||
+            low == "com.bbk.launcher2" ||
+            low == "com.vivo.launcher" ||
+            low.contains("transsion.") && low.contains("launcher")
+    }
+
+    private fun isNonAppWindow(p: String, cls: String): Boolean {
+        if (p.isBlank()) return true
+        if (p == packageName) return true
+        if (p == "com.android.systemui" || p == "android") return true
+        if (p.contains("inputmethod") || p.contains("permissioncontroller")) return true
+        if (isHomePackage(p)) return true
+        if (cls.contains("RecentsActivity", ignoreCase = true) || cls.contains("Launcher", ignoreCase = true)) {
+            return true
+        }
+        return false
     }
 
     private fun isLeavingToSystem(p: String, cls: String): Boolean {
@@ -88,9 +191,6 @@ class WakanaAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun ignored(p: String): Boolean =
-        p == packageName || p == "com.android.systemui" || p == "android" || p.contains("inputmethod")
-
     private fun watchdog() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastWatch < 15000) return
@@ -110,6 +210,12 @@ class WakanaAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: WakanaAccessibilityService? = null
 
+        @Volatile
+        private var currentLiveAppPkg: String = ""
+
+        @Volatile
+        private var lastShotElapsedMs = 0L
+
         const val BACK = GLOBAL_ACTION_BACK
         const val HOME = GLOBAL_ACTION_HOME
         const val RECENTS = GLOBAL_ACTION_RECENTS
@@ -119,6 +225,86 @@ class WakanaAccessibilityService : AccessibilityService() {
         const val LOCK_SCREEN = GLOBAL_ACTION_LOCK_SCREEN
         const val SCREENSHOT = GLOBAL_ACTION_TAKE_SCREENSHOT
         const val SPLIT_SCREEN = GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
+
+        @JvmStatic
+        fun currentCaptureTargetPkg(): String {
+            val s = instance ?: return ""
+            val live = currentLiveAppPkg
+            if (live.isBlank() || s.isNonAppWindow(live, "")) return ""
+            val activeWin = try {
+                s.rootInActiveWindow?.packageName?.toString()
+            } catch (_: Throwable) {
+                null
+            }
+            if (activeWin != null && activeWin != live) return ""
+            return live
+        }
+
+        @JvmStatic
+        fun capturePreviewFor(pkg: String, onDone: (() -> Unit)? = null) {
+            val s = instance
+            if (s == null || pkg.isBlank() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                onDone?.invoke()
+                return
+            }
+            if (s.isNonAppWindow(pkg, "") || currentLiveAppPkg != pkg) {
+                onDone?.invoke()
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            val minGap = if (onDone != null) 350L else 1200L
+            if (now - lastShotElapsedMs < minGap) {
+                onDone?.invoke()
+                return
+            }
+            lastShotElapsedMs = now
+            takeScreenApi30(s, pkg, onDone)
+        }
+
+        @RequiresApi(30)
+        private fun takeScreenApi30(
+            service: WakanaAccessibilityService,
+            pkg: String,
+            onDone: (() -> Unit)?,
+        ) {
+            try {
+                service.takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    service.shotExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val hb = screenshot.hardwareBuffer
+                            try {
+                                if (currentLiveAppPkg == pkg && !service.isNonAppWindow(pkg, "")) {
+                                    val wrapped = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
+                                    if (wrapped != null) {
+                                        val soft = wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                                        wrapped.recycle()
+                                        if (soft != null) {
+                                            RecentAppsTracker.savePreviewBitmap(service, pkg, soft)
+                                            soft.recycle()
+                                        }
+                                    }
+                                }
+                            } catch (_: Throwable) {
+                            } finally {
+                                try {
+                                    hb.close()
+                                } catch (_: Throwable) {
+                                }
+                                onDone?.invoke()
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            onDone?.invoke()
+                        }
+                    },
+                )
+            } catch (_: Throwable) {
+                onDone?.invoke()
+            }
+        }
 
         @JvmStatic
         fun perform(action: Int): Boolean {
