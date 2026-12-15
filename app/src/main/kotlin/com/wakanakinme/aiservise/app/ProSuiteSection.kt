@@ -97,7 +97,39 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * 12 functional iPhone 17 / 18 Pro Max-inspired utilities adapted cleanly for Android 8-17.
+ * Dedicated Launcher, Recents, Icon Style, and Widget tab.
+ */
+@Composable
+fun LauncherTab(
+    onToast: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "launcher_tab_header") {
+            Column {
+                Text(
+                    text = "Launcher",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Atur Launcher Beranda iOS, Halaman Terbaru (Recents), tema, gaya ikon, wallpaper, dan widget untuk Beranda.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item(key = "pro_ios_launcher") { IosLauncherAndWidgetsCard(onToast) }
+    }
+}
+
+/**
+ * Functional iPhone 17 / 18 Pro Max-inspired utilities adapted cleanly for Android 8-17.
  */
 fun LazyListScope.proSuiteItems(
     onToast: (String) -> Unit,
@@ -111,14 +143,13 @@ fun LazyListScope.proSuiteItems(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "12 fitur fungsional opsional: launcher, widget, gaya ikon, sensor, overlay, audio, baterai, dan Dynamic Island.",
+                text = "Fitur utilitas tambahan: Action Button, timer fokus, StandBy OLED, filter malam, suara latar, baterai, senter, sensor, dan privasi papan klip.",
                 style = MaterialTheme.typography.bodySmall,
                 color = WakanaPalette.Mist,
             )
         }
     }
 
-    item(key = "pro_ios_launcher") { IosLauncherAndWidgetsCard(onToast) }
     item(key = "pro_action_button") { ActionButtonProCard() }
     item(key = "pro_live_timer") { LiveFocusTimerCard(onToast) }
     item(key = "pro_standby") { StandByModeCard() }

@@ -9,9 +9,16 @@ import android.graphics.Bitmap
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.AlarmClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -21,6 +28,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -73,6 +82,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -136,6 +146,7 @@ import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.overlay.NetMonitor
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
+import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -502,6 +513,7 @@ class LauncherWidgetRuntimeState(
     val torchOn: Boolean,
     val dailyQuote: WaifuDailyQuotes.WaifuQuote,
     val weatherCityIdx: Int,
+    val weatherJpCityIdx: Int,
     val weatherSnap: WeatherRepository.DualWeatherSnapshot?,
     val weatherLoading: Boolean,
     val onCleanRam: () -> Unit,
@@ -511,7 +523,7 @@ class LauncherWidgetRuntimeState(
     val onToggleRecord: () -> Unit,
     val onStandBy: () -> Unit,
     val onCycleIndonesiaCity: () -> Unit,
-    val onOpenWeatherCityPicker: () -> Unit,
+    val onOpenWeatherCityPicker: (Int) -> Unit,
     val onRefreshWeather: () -> Unit,
     val onOpenWakana: () -> Unit,
     val onPickWidgetPhoto: () -> Unit,
@@ -565,15 +577,26 @@ fun rememberLauncherWidgetRuntimeState(
     var recRunning by remember { mutableStateOf(RecorderService.running) }
     var torchOn by remember { mutableStateOf(ProFeaturesEngine.torchOn) }
     var quoteOffset by remember { mutableIntStateOf(prefs.waifuQuoteOffset()) }
-    var weatherCityIdx by remember { mutableIntStateOf(prefs.launcherWeatherCityIdx()) }
+    var weatherCityIdx by remember {
+        mutableIntStateOf(
+            prefs.launcherWeatherCityIdx().coerceIn(0, WeatherRepository.INDONESIA_CITIES.lastIndex),
+        )
+    }
+    var weatherJpCityIdx by remember {
+        mutableIntStateOf(
+            prefs.launcherWeatherJpCityIdx().coerceIn(0, WeatherRepository.JAPAN_CITIES.lastIndex),
+        )
+    }
     var weatherSnap by remember {
         mutableStateOf<WeatherRepository.DualWeatherSnapshot?>(
-            WeatherRepository.loadCachedSnapshot(context, weatherCityIdx),
+            WeatherRepository.loadCachedSnapshot(context, weatherCityIdx, weatherJpCityIdx),
         )
     }
     var weatherLoading by remember { mutableStateOf(false) }
     var weatherRefreshTick by remember { mutableIntStateOf(0) }
     var cityPickerOpen by remember { mutableStateOf(false) }
+    var cityPickerCountryTab by remember { mutableIntStateOf(0) } // 0 = Indonesia, 1 = Jepang
+    var cityPickerSearch by remember { mutableStateOf("") }
 
     val refreshRamNow: () -> Unit = remember(context) {
         {
@@ -596,7 +619,12 @@ fun rememberLauncherWidgetRuntimeState(
         if (!cleaningRam) {
             cleaningRam = true
             scope.launch {
+                val t0 = System.currentTimeMillis()
                 val r = withContext(Dispatchers.IO) { RamCleaner.clean(context) }
+                val elapsed = System.currentTimeMillis() - t0
+                if (elapsed < 560L) {
+                    delay(560L - elapsed)
+                }
                 cleaningRam = false
                 refreshRamNow()
                 val mb = r.freedBytes / 1048576L
@@ -649,13 +677,14 @@ fun rememberLauncherWidgetRuntimeState(
         }
     }
 
-    LaunchedEffect(isResumed, needWeather, weatherCityIdx, weatherRefreshTick) {
+    LaunchedEffect(isResumed, needWeather, weatherCityIdx, weatherJpCityIdx, weatherRefreshTick) {
         if (!isResumed || !needWeather) return@LaunchedEffect
         weatherLoading = true
         val snap = withContext(Dispatchers.IO) {
             WeatherRepository.loadDualWeather(
                 ctx = context,
                 cityIdx = weatherCityIdx,
+                jpCityIdx = weatherJpCityIdx,
                 forceRefresh = weatherRefreshTick > 0,
             )
         }
@@ -663,6 +692,24 @@ fun rememberLauncherWidgetRuntimeState(
             weatherSnap = snap
         }
         weatherLoading = false
+    }
+
+    // Automatic weather refresh every 5 minutes while launcher is active & weather widget is shown
+    LaunchedEffect(isResumed, needWeather, weatherCityIdx, weatherJpCityIdx) {
+        if (!isResumed || !needWeather) return@LaunchedEffect
+        while (isResumed && needWeather) {
+            val lastMs = weatherSnap?.fetchedAtMs ?: prefs.launcherWeatherCacheMs()
+            val ageMs = (System.currentTimeMillis() - lastMs).coerceAtLeast(0L)
+            val waitMs = if (ageMs >= WeatherRepository.CACHE_TTL_MS) {
+                WeatherRepository.CACHE_TTL_MS
+            } else {
+                (WeatherRepository.CACHE_TTL_MS - ageMs).coerceAtLeast(15_000L)
+            }
+            delay(waitMs)
+            if (isResumed && needWeather) {
+                weatherRefreshTick++
+            }
+        }
     }
 
     DisposableEffect(isResumed, needNetwork) {
@@ -771,74 +818,169 @@ fun rememberLauncherWidgetRuntimeState(
     }
 
     if (cityPickerOpen) {
+        val activeList = if (cityPickerCountryTab == 0) {
+            WeatherRepository.INDONESIA_CITIES
+        } else {
+            WeatherRepository.JAPAN_CITIES
+        }
+        val activeSelectedIdx = if (cityPickerCountryTab == 0) weatherCityIdx else weatherJpCityIdx
+        val query = cityPickerSearch.trim()
+        val indexedFiltered = remember(cityPickerCountryTab, query) {
+            activeList.mapIndexed { idx, city -> idx to city }.filter { (_, city) ->
+                query.isEmpty() ||
+                    city.name.contains(query, ignoreCase = true) ||
+                    city.region.contains(query, ignoreCase = true)
+            }
+        }
         AlertDialog(
             onDismissRequest = { cityPickerOpen = false },
             containerColor = Color(0xF210141C),
             title = {
                 Text(
-                    text = "Pilih Wilayah Indonesia",
+                    text = "Pilih Kota / Provinsi / Prefektur",
                     color = WakanaPalette.White,
                 )
             },
             text = {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    itemsIndexed(WeatherRepository.INDONESIA_CITIES) { idx, city ->
-                        val selected = idx == weatherCityIdx
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val indoTabSel = cityPickerCountryTab == 0
                         Surface(
-                            onClick = {
-                                weatherCityIdx = idx
-                                prefs.setLauncherWeatherCityIdx(idx)
-                                weatherRefreshTick++
-                                cityPickerOpen = false
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) Color(0x3864D2FF) else Color(0x1EFFFFFF),
+                            onClick = { cityPickerCountryTab = 0 },
+                            shape = CircleShape,
+                            color = if (indoTabSel) Color(0x3D64D2FF) else Color(0x1EFFFFFF),
                             border = BorderStroke(
                                 1.dp,
-                                if (selected) Color(0xAA64D2FF) else Color(0x33FFFFFF),
+                                if (indoTabSel) Color(0xAA64D2FF) else Color(0x33FFFFFF),
                             ),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("weather_city_option_$idx"),
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .testTag("weather_tab_indonesia"),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text(
+                                    text = "Indonesia (${WeatherRepository.INDONESIA_CITIES.size})",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (indoTabSel) Color(0xFF7FD0FF) else WakanaPalette.Silver,
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = { cityPickerCountryTab = 1 },
+                            shape = CircleShape,
+                            color = if (!indoTabSel) Color(0x3DFF9CE3) else Color(0x1EFFFFFF),
+                            border = BorderStroke(
+                                1.dp,
+                                if (!indoTabSel) Color(0xAAFF9CE3) else Color(0x33FFFFFF),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .testTag("weather_tab_japan"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text(
+                                    text = "Jepang (${WeatherRepository.JAPAN_CITIES.size})",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (!indoTabSel) Color(0xFFFFB8EB) else WakanaPalette.Silver,
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = cityPickerSearch,
+                        onValueChange = { cityPickerSearch = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                if (cityPickerCountryTab == 0) {
+                                    "Cari kota / provinsi Indonesia…"
+                                } else {
+                                    "Cari kota / prefektur Jepang…"
+                                },
+                            )
+                        },
+                        colors = wakanaFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("weather_city_search"),
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 310.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(
+                            indexedFiltered,
+                            key = { _, pair -> "${cityPickerCountryTab}_${pair.first}" },
+                        ) { _, (idx, city) ->
+                            val selected = idx == activeSelectedIdx
+                            val accentColor = if (cityPickerCountryTab == 0) Color(0xFF64D2FF) else Color(0xFFFF9CE3)
+                            Surface(
+                                onClick = {
+                                    if (cityPickerCountryTab == 0) {
+                                        weatherCityIdx = idx
+                                        prefs.setLauncherWeatherCityIdx(idx)
+                                    } else {
+                                        weatherJpCityIdx = idx
+                                        prefs.setLauncherWeatherJpCityIdx(idx)
+                                    }
+                                    weatherRefreshTick++
+                                    cityPickerOpen = false
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) accentColor.copy(alpha = 0.22f) else Color(0x1EFFFFFF),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) accentColor.copy(alpha = 0.72f) else Color(0x33FFFFFF),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("weather_city_option_${cityPickerCountryTab}_$idx"),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LocationOn,
-                                        contentDescription = null,
-                                        tint = if (selected) Color(0xFF64D2FF) else WakanaPalette.Silver,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = city.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = WakanaPalette.White,
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = null,
+                                            tint = if (selected) accentColor else WakanaPalette.Silver,
+                                            modifier = Modifier.size(16.dp),
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = city.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = WakanaPalette.White,
+                                            )
+                                            Text(
+                                                text = city.region,
+                                                fontSize = 11.sp,
+                                                color = WakanaPalette.Silver,
+                                            )
+                                        }
+                                    }
+                                    if (selected) {
                                         Text(
-                                            text = city.region,
+                                            text = "Aktif",
                                             fontSize = 11.sp,
-                                            color = WakanaPalette.Silver,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentColor,
                                         )
                                     }
-                                }
-                                if (selected) {
-                                    Text(
-                                        text = "Aktif",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF64D2FF),
-                                    )
                                 }
                             }
                         }
@@ -877,6 +1019,7 @@ fun rememberLauncherWidgetRuntimeState(
         torchOn = torchOn,
         dailyQuote = dailyQuote,
         weatherCityIdx = weatherCityIdx,
+        weatherJpCityIdx = weatherJpCityIdx,
         weatherSnap = weatherSnap,
         weatherLoading = weatherLoading,
         onCleanRam = runCleanRam,
@@ -894,11 +1037,22 @@ fun rememberLauncherWidgetRuntimeState(
             prefs.setLauncherWeatherCityIdx(next)
             weatherRefreshTick++
         },
-        onOpenWeatherCityPicker = { cityPickerOpen = true },
+        onOpenWeatherCityPicker = { tab ->
+            cityPickerCountryTab = tab.coerceIn(0, 1)
+            cityPickerSearch = ""
+            cityPickerOpen = true
+        },
         onRefreshWeather = { weatherRefreshTick++ },
         onOpenWakana = onOpenWakana,
         onPickWidgetPhoto = onPickWidgetPhoto,
     )
+}
+
+fun widgetRowSpan(widgetId: String, photoAspect: Int = 0): Int = when (widgetId) {
+    "clock_row", "network", "controls" -> 1
+    "photo" -> if (photoAspect == 2) 3 else 2
+    "cores" -> 2
+    else -> 2
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -922,6 +1076,7 @@ fun SingleLauncherWidgetItem(
     onMoveRightPage: () -> Unit,
     onHideWidget: () -> Unit,
     onLongPressWidget: (String) -> Unit,
+    externalDragHandled: Boolean = false,
 ) {
     val density = LocalDensity.current
     val verticalSwapPx = with(density) { 96.dp.toPx() }
@@ -944,7 +1099,9 @@ fun SingleLauncherWidgetItem(
                 scaleY = sc
             }
             .then(
-                if (editingWidgets) {
+                if (externalDragHandled) {
+                    Modifier
+                } else if (editingWidgets) {
                     Modifier.pointerInput(widgetId, currentPage, canMoveUp, canMoveDown) {
                         detectDragGestures(
                             onDragStart = { dragging = true },
@@ -1019,7 +1176,8 @@ fun SingleLauncherWidgetItem(
             "weather" -> WeatherDualGlassWidget(
                 themeMode = themeMode,
                 snapshot = runtime.weatherSnap,
-                cityNameFallback = WeatherRepository.INDONESIA_CITIES[runtime.weatherCityIdx].name,
+                cityNameFallback = WeatherRepository.INDONESIA_CITIES[runtime.weatherCityIdx.coerceIn(0, WeatherRepository.INDONESIA_CITIES.lastIndex)].name,
+                jpNameFallback = WeatherRepository.JAPAN_CITIES[runtime.weatherJpCityIdx.coerceIn(0, WeatherRepository.JAPAN_CITIES.lastIndex)].name,
                 loading = runtime.weatherLoading,
                 onOpenCityPicker = runtime.onOpenWeatherCityPicker,
                 onRefresh = runtime.onRefreshWeather,
@@ -1419,19 +1577,36 @@ private fun Specs4x4GlassWidget(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val cleanBtnScale by animateFloatAsState(
+                    targetValue = if (cleaningRam) 0.96f else 1f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    label = "specsCleanScale",
+                )
+                val cleanBtnColor by animateColorAsState(
+                    targetValue = if (cleaningRam) Color(0x4D64D2FF) else Color(0x2E5CE09A),
+                    animationSpec = tween(220),
+                    label = "specsCleanColor",
+                )
                 Surface(
                     onClick = onCleanRam,
                     shape = CircleShape,
-                    color = Color(0x2E5CE09A),
-                    border = BorderStroke(1.dp, Color(0x705CE09A)),
-                    modifier = Modifier.weight(1f).heightIn(min = 32.dp).testTag("launcher_specs44_ram_btn"),
+                    color = cleanBtnColor,
+                    border = BorderStroke(1.dp, if (cleaningRam) Color(0xAA7FD0FF) else Color(0x705CE09A)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 32.dp)
+                        .graphicsLayer {
+                            scaleX = cleanBtnScale
+                            scaleY = cleanBtnScale
+                        }
+                        .testTag("launcher_specs44_ram_btn"),
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
                         Text(
-                            text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
+                            text = if (cleaningRam) "Menyapu…" else "Bersih RAM",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF5CE09A),
+                            color = if (cleaningRam) Color(0xFF7FD0FF) else Color(0xFF5CE09A),
                         )
                     }
                 }
@@ -1673,28 +1848,63 @@ private fun WaifuCompanionGlassWidget(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val waifuRamInteraction = remember { MutableInteractionSource() }
+            val waifuRamPressed by waifuRamInteraction.collectIsPressedAsState()
+            val waifuRamScale by animateFloatAsState(
+                targetValue = when {
+                    waifuRamPressed -> 0.90f
+                    cleaningRam -> 0.96f
+                    else -> 1f
+                },
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                label = "waifuRamScale",
+            )
+            val waifuRamBg by animateColorAsState(
+                targetValue = if (cleaningRam) Color(0x5264D2FF) else Color(0x36FF9CE3),
+                animationSpec = tween(220),
+                label = "waifuRamBg",
+            )
+            val waifuCleanTransition = rememberInfiniteTransition(label = "waifuCleanSpin")
+            val waifuSpinDeg by waifuCleanTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(680, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "waifuSpinDeg",
+            )
             Surface(
                 onClick = onCleanRam,
+                interactionSource = waifuRamInteraction,
                 shape = CircleShape,
-                color = Color(0x36FF9CE3),
-                border = BorderStroke(1.dp, Color(0x70FF9CE3)),
-                modifier = Modifier.heightIn(min = 38.dp).testTag("launcher_waifu_ram_btn"),
+                color = waifuRamBg,
+                border = BorderStroke(1.dp, if (cleaningRam) Color(0xAA7FD0FF) else Color(0x70FF9CE3)),
+                modifier = Modifier
+                    .heightIn(min = 38.dp)
+                    .graphicsLayer {
+                        scaleX = waifuRamScale
+                        scaleY = waifuRamScale
+                    }
+                    .testTag("launcher_waifu_ram_btn"),
             ) {
                 Column(
-                    modifier = Modifier
-                        .clickable(onClick = onCleanRam)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CleaningServices,
                         contentDescription = "Bersihkan RAM",
-                        tint = Color(0xFFFFB8EB),
-                        modifier = Modifier.size(12.dp),
+                        tint = if (cleaningRam) Color(0xFF7FD0FF) else Color(0xFFFFB8EB),
+                        modifier = Modifier
+                            .size(12.dp)
+                            .graphicsLayer {
+                                if (cleaningRam) rotationZ = waifuSpinDeg
+                            },
                     )
                     Text(
-                        text = if (cleaningRam) "…" else "RAM $ramPct%",
+                        text = if (cleaningRam) "Sapu…" else "RAM $ramPct%",
                         fontSize = 8.5.sp,
                         color = WakanaPalette.White,
                     )
@@ -1995,12 +2205,44 @@ private fun RingsSystemGlassWidget(
                     style = MaterialTheme.typography.labelLarge,
                     color = WakanaPalette.White,
                 )
+                val ringRamInteraction = remember { MutableInteractionSource() }
+                val ringRamPressed by ringRamInteraction.collectIsPressedAsState()
+                val ringRamScale by animateFloatAsState(
+                    targetValue = when {
+                        ringRamPressed -> 0.92f
+                        cleaningRam -> 0.97f
+                        else -> 1f
+                    },
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    label = "ringRamScale",
+                )
+                val ringRamBg by animateColorAsState(
+                    targetValue = if (cleaningRam) Color(0x4D64B5FF) else Color(0x28FFFFFF),
+                    animationSpec = tween(220),
+                    label = "ringRamBg",
+                )
+                val ringCleanSpin = rememberInfiniteTransition(label = "ringCleanSpin")
+                val ringSpinDeg by ringCleanSpin.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(680, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "ringSpinDeg",
+                )
                 Surface(
                     onClick = onCleanRam,
+                    interactionSource = ringRamInteraction,
                     shape = CircleShape,
-                    color = if (cleaningRam) Color(0x3364B5FF) else Color(0x28FFFFFF),
-                    border = BorderStroke(1.dp, Color(0x55FFFFFF)),
-                    modifier = Modifier.testTag("launcher_ring_clean_ram_button"),
+                    color = ringRamBg,
+                    border = BorderStroke(1.dp, if (cleaningRam) Color(0xAA7FD0FF) else Color(0x55FFFFFF)),
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = ringRamScale
+                            scaleY = ringRamScale
+                        }
+                        .testTag("launcher_ring_clean_ram_button"),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -2009,12 +2251,16 @@ private fun RingsSystemGlassWidget(
                         Icon(
                             imageVector = Icons.Rounded.CleaningServices,
                             contentDescription = "Bersihkan RAM",
-                            tint = Color(0xFF5CE09A),
-                            modifier = Modifier.size(13.dp),
+                            tint = if (cleaningRam) Color(0xFF7FD0FF) else Color(0xFF5CE09A),
+                            modifier = Modifier
+                                .size(13.dp)
+                                .graphicsLayer {
+                                    if (cleaningRam) rotationZ = ringSpinDeg
+                                },
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (cleaningRam) "Membersihkan…" else "Bersih RAM",
+                            text = if (cleaningRam) "Menyapu…" else "Bersih RAM",
                             fontSize = 11.sp,
                             color = WakanaPalette.White,
                         )
@@ -2227,13 +2473,44 @@ private fun NetworkAndRamGlassWidget(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val netRamInteraction = remember { MutableInteractionSource() }
+            val netRamPressed by netRamInteraction.collectIsPressedAsState()
+            val netRamScale by animateFloatAsState(
+                targetValue = when {
+                    netRamPressed -> 0.91f
+                    cleaningRam -> 0.96f
+                    else -> 1f
+                },
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                label = "netRamScale",
+            )
+            val netRamBg by animateColorAsState(
+                targetValue = if (cleaningRam) Color(0x4D64D2FF) else Color(0x28FFFFFF),
+                animationSpec = tween(220),
+                label = "netRamBg",
+            )
+            val netSpinTrans = rememberInfiniteTransition(label = "netCleanSpin")
+            val netSpinDeg by netSpinTrans.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(680, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "netSpinDeg",
+            )
             Surface(
                 onClick = onCleanRam,
+                interactionSource = netRamInteraction,
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0x28FFFFFF),
-                border = BorderStroke(1.dp, Color(0x4DFFFFFF)),
+                color = netRamBg,
+                border = BorderStroke(1.dp, if (cleaningRam) Color(0xAA7FD0FF) else Color(0x4DFFFFFF)),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .graphicsLayer {
+                        scaleX = netRamScale
+                        scaleY = netRamScale
+                    }
                     .testTag("launcher_net_clean_ram_button"),
             ) {
                 Column(
@@ -2242,13 +2519,17 @@ private fun NetworkAndRamGlassWidget(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Memory,
+                        imageVector = if (cleaningRam) Icons.Rounded.CleaningServices else Icons.Rounded.Memory,
                         contentDescription = "Bersihkan RAM",
-                        tint = WakanaPalette.White,
-                        modifier = Modifier.size(15.dp),
+                        tint = if (cleaningRam) Color(0xFF7FD0FF) else WakanaPalette.White,
+                        modifier = Modifier
+                            .size(15.dp)
+                            .graphicsLayer {
+                                if (cleaningRam) rotationZ = netSpinDeg
+                            },
                     )
                     Text(
-                        text = if (cleaningRam) "…" else "RAM $ramPct%",
+                        text = if (cleaningRam) "Sapu…" else "RAM $ramPct%",
                         fontSize = 10.sp,
                         color = WakanaPalette.White,
                     )
@@ -2491,16 +2772,45 @@ private fun WidgetControlTile(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
+    val tileInteraction = remember { MutableInteractionSource() }
+    val tilePressed by tileInteraction.collectIsPressedAsState()
+    val tileScale by animateFloatAsState(
+        targetValue = if (tilePressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+        label = "widgetTileScale",
+    )
+    val tileBg by animateColorAsState(
+        targetValue = if (active) activeColor.copy(alpha = 0.24f) else Color(0x1EFFFFFF),
+        animationSpec = tween(220),
+        label = "widgetTileBg",
+    )
+    val tileBorder by animateColorAsState(
+        targetValue = if (active) activeColor.copy(alpha = 0.75f) else Color(0x28FFFFFF),
+        animationSpec = tween(220),
+        label = "widgetTileBorder",
+    )
+    val spinAnim = rememberInfiniteTransition(label = "tileActiveSpin")
+    val spinDeg by spinAnim.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(720, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "tileSpinDeg",
+    )
     Surface(
         onClick = onClick,
+        interactionSource = tileInteraction,
         shape = RoundedCornerShape(14.dp),
-        color = if (active) activeColor.copy(alpha = 0.24f) else Color(0x1EFFFFFF),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (active) activeColor.copy(alpha = 0.7f) else Color(0x28FFFFFF),
-        ),
+        color = tileBg,
+        border = BorderStroke(width = 1.dp, color = tileBorder),
         modifier = modifier
             .heightIn(min = 48.dp)
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+            }
             .testTag(testTag),
     ) {
         Column(
@@ -2512,7 +2822,13 @@ private fun WidgetControlTile(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (active) activeColor else WakanaPalette.White,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer {
+                        if (active && icon == Icons.Rounded.CleaningServices) {
+                            rotationZ = spinDeg
+                        }
+                    },
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -2531,11 +2847,23 @@ private fun WeatherDualGlassWidget(
     themeMode: Int,
     snapshot: WeatherRepository.DualWeatherSnapshot?,
     cityNameFallback: String,
+    jpNameFallback: String,
     loading: Boolean,
-    onOpenCityPicker: () -> Unit,
+    onOpenCityPicker: (Int) -> Unit,
     onRefresh: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val refreshPulse = rememberInfiniteTransition(label = "weatherRefreshSpin")
+    val spinDeg by refreshPulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(720, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "weatherSpinDeg",
+    )
+
     IosGlassWidgetCard(
         themeMode = themeMode,
         contentPadding = 10.dp,
@@ -2556,7 +2884,7 @@ private fun WeatherDualGlassWidget(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "CUACA · OPEN-METEO",
+                        text = "CUACA · AUTO 5 MNT",
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF7FD0FF),
@@ -2578,14 +2906,16 @@ private fun WeatherDualGlassWidget(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(Color(0x28FFFFFF))
-                            .clickable(onClick = onOpenCityPicker)
+                            .clickable { onOpenCityPicker(0) }
                             .testTag("launcher_weather_city_btn")
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = "Pilih Kota: ${snapshot?.indonesia?.cityName ?: cityNameFallback} ▾",
-                            fontSize = 9.5.sp,
+                            text = "${snapshot?.indonesia?.cityName ?: cityNameFallback} / ${snapshot?.atami?.cityName ?: jpNameFallback} ▾",
+                            fontSize = 9.sp,
                             color = WakanaPalette.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Box(
@@ -2601,7 +2931,11 @@ private fun WeatherDualGlassWidget(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Muat ulang cuaca",
                             tint = if (loading) Color(0xFF7FD0FF) else WakanaPalette.White,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier
+                                .size(14.dp)
+                                .graphicsLayer {
+                                    if (loading) rotationZ = spinDeg
+                                },
                         )
                     }
                 }
@@ -2618,16 +2952,16 @@ private fun WeatherDualGlassWidget(
                     loading = loading,
                     accent = Color(0xFF64D2FF),
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenCityPicker,
+                    onClick = { onOpenCityPicker(0) },
                 )
                 WeatherCityPanel(
                     tag = "JEPANG · JST",
                     city = snapshot?.atami,
-                    fallbackTitle = "Atami, Shizuoka",
+                    fallbackTitle = jpNameFallback,
                     loading = loading,
                     accent = Color(0xFFFF9CE3),
                     modifier = Modifier.weight(1f),
-                    onClick = onRefresh,
+                    onClick = { onOpenCityPicker(1) },
                 )
             }
         }
@@ -2645,8 +2979,14 @@ private fun WeatherCityPanel(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    val loadAlpha by animateFloatAsState(
+        targetValue = if (loading) 0.68f else 1f,
+        animationSpec = tween(240),
+        label = "weatherPanelAlpha",
+    )
     Column(
         modifier = modifier
+            .graphicsLayer { alpha = loadAlpha }
             .clip(shape)
             .background(Color(0x240B111C))
             .border(1.dp, accent.copy(alpha = 0.35f), shape)
@@ -2754,14 +3094,14 @@ private fun WakanaWifeAssistantGlassWidget(
                 WakanaVoiceService.setEnabled(context, true, listenNow = false)
                 enabledFlag = true
             } else {
-                WakanaVoiceService.triggerCommandListen(context)
+                WakanaVoiceService.openChatPopup(context)
             }
         },
         onLongClick = onLongClick,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2773,7 +3113,7 @@ private fun WakanaWifeAssistantGlassWidget(
                     contentDescription = "Avatar Wakana Kinme AI",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .border(
                             width = 1.4.dp,
@@ -2783,24 +3123,21 @@ private fun WakanaWifeAssistantGlassWidget(
                         .clickable(onClick = onOpenWakana),
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Wakana Kinme · Istri AI",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFFB8EB),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = "Wakana Kinme · Istri AI",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFFB8EB),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = when {
                             !isActive -> "Tertidur · 0% beban HP (hemat daya)"
                             aiSnap.phase == WakanaPhase.LISTENING_COMMAND -> "Mendengarkan Anata…"
-                            aiSnap.phase == WakanaPhase.THINKING -> "Memikirkan jawaban untuk Anata…"
-                            aiSnap.phase == WakanaPhase.SPEAKING -> "Sedang berbicara dengan Anata ♡"
+                            aiSnap.phase == WakanaPhase.THINKING -> "Memikirkan balasan untuk Anata…"
                             aiSnap.phase == WakanaPhase.ERROR -> "Ada kendala koneksi/izin"
-                            else -> "Aktif · Panggil \"Wakana\" kapan saja"
+                            else -> "Aktif (Mode Teks) · Ketuk untuk chat / bicara"
                         },
                         fontSize = 10.sp,
                         color = if (isActive) Color(0xFF5CE09A) else WakanaPalette.Silver,
@@ -2823,11 +3160,11 @@ private fun WakanaWifeAssistantGlassWidget(
                         if (isActive) Color(0xFF5CE09A) else Color(0x55FF9CE3),
                     ),
                     modifier = Modifier
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 36.dp)
                         .testTag("launcher_wakana_ai_toggle"),
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -2853,7 +3190,7 @@ private fun WakanaWifeAssistantGlassWidget(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0x24000000))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
 
@@ -2868,11 +3205,11 @@ private fun WakanaWifeAssistantGlassWidget(
                     border = BorderStroke(1.dp, Color(0x70FF9CE3)),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 34.dp)
                         .testTag("launcher_wakana_ai_mic"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -2884,7 +3221,7 @@ private fun WakanaWifeAssistantGlassWidget(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Panggil Suara",
+                            text = "Bicara",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WakanaPalette.White,
@@ -2893,12 +3230,16 @@ private fun WakanaWifeAssistantGlassWidget(
                 }
                 Surface(
                     onClick = {
-                        try {
-                            context.startActivity(
-                                Intent(context, WakanaPromptActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        } catch (_: Throwable) {
+                        if (isActive) {
+                            WakanaVoiceService.openChatPopup(context)
+                        } else {
+                            try {
+                                context.startActivity(
+                                    Intent(context, WakanaPromptActivity::class.java)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            } catch (_: Throwable) {
+                            }
                         }
                     },
                     shape = CircleShape,
@@ -2906,23 +3247,23 @@ private fun WakanaWifeAssistantGlassWidget(
                     border = BorderStroke(1.dp, Color(0x707FD0FF)),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 34.dp)
                         .testTag("launcher_wakana_ai_type"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Ketik perintah ke Wakana",
+                            contentDescription = "Buka chat Wakana",
                             tint = Color(0xFF7FD0FF),
                             modifier = Modifier.size(13.dp),
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Ketik ke Wakana",
+                            text = "Chat / Ketik",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = WakanaPalette.White,

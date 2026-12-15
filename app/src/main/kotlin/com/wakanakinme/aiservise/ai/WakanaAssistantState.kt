@@ -1,10 +1,11 @@
 package com.wakanakinme.aiservise.ai
 
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.concurrent.CopyOnWriteArrayList
 
 enum class WakanaPhase {
     SLEEPING,
@@ -15,6 +16,15 @@ enum class WakanaPhase {
     ERROR,
 }
 
+data class WakanaChatTurn(
+    val id: Long,
+    val isUser: Boolean,
+    val textId: String,
+    val jpLine: String = "",
+    val actionNote: String = "",
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 data class WakanaUiSnapshot(
     val enabled: Boolean = false,
     val phase: WakanaPhase = WakanaPhase.SLEEPING,
@@ -23,10 +33,15 @@ data class WakanaUiSnapshot(
     val lastUserText: String = "",
     val lastActionNote: String = "",
     val errorText: String = "",
+    val popupExpanded: Boolean = false,
+    val micLevel: Float = 0f,
+    val chatHistory: List<WakanaChatTurn> = emptyList(),
 )
 
 /** Shared observable runtime state for the Wakana Kinme AI assistant across UI, Launcher, and Overlay. */
 object WakanaAssistantState {
+    private const val MAX_STORED_TURNS = 40
+    private val nextTurnId = AtomicLong(1L)
     private val _snapshot = MutableStateFlow(WakanaUiSnapshot())
     val snapshot: StateFlow<WakanaUiSnapshot> = _snapshot.asStateFlow()
 
@@ -39,6 +54,33 @@ object WakanaAssistantState {
         notifyListeners()
     }
 
+    fun appendTurn(
+        isUser: Boolean,
+        textId: String,
+        jpLine: String = "",
+        actionNote: String = "",
+    ) {
+        val clean = textId.trim()
+        if (clean.isEmpty()) return
+        val turn = WakanaChatTurn(
+            id = nextTurnId.getAndIncrement(),
+            isUser = isUser,
+            textId = clean,
+            jpLine = jpLine.trim(),
+            actionNote = actionNote.trim(),
+        )
+        _snapshot.update { prev ->
+            val updated = (prev.chatHistory + turn).takeLast(MAX_STORED_TURNS)
+            prev.copy(chatHistory = updated)
+        }
+        notifyListeners()
+    }
+
+    fun clearHistory() {
+        _snapshot.update { it.copy(chatHistory = emptyList()) }
+        notifyListeners()
+    }
+
     fun resetSleeping() {
         _snapshot.value = WakanaUiSnapshot(
             enabled = false,
@@ -48,6 +90,9 @@ object WakanaAssistantState {
             lastUserText = "",
             lastActionNote = "",
             errorText = "",
+            popupExpanded = false,
+            micLevel = 0f,
+            chatHistory = emptyList(),
         )
         notifyListeners()
     }

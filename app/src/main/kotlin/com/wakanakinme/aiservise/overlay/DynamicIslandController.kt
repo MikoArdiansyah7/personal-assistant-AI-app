@@ -102,6 +102,8 @@ class DynamicIslandController(private val ctx: Context) :
     private var tMoved = false
 
     private var hiddenForShot = false
+    @Volatile
+    private var hiddenForCapture = false
 
     private val clearNotifTask = Runnable {
         island?.setTransientNotif(null)
@@ -248,6 +250,12 @@ class DynamicIslandController(private val ctx: Context) :
         main.postDelayed(restoreShotTask, ms)
     }
 
+    fun setCaptureHidden(h: Boolean) {
+        if (hiddenForCapture == h) return
+        hiddenForCapture = h
+        syncIslandVisibility()
+    }
+
     private fun isModeEnabled(oriMode: Int): Boolean = when (oriMode) {
         CutoutDetector.MODE_LAND_LEFT -> prefs.islandLeftEnabled()
         CutoutDetector.MODE_LAND_RIGHT -> prefs.islandRightEnabled()
@@ -257,12 +265,14 @@ class DynamicIslandController(private val ctx: Context) :
     private fun syncIslandVisibility() {
         val iv = island ?: return
         val modeEnabled = (previewModeOverride != null) || isModeEnabled(anchor.orientationMode)
-        val shouldHide = !modeEnabled || hiddenForShot || (RecorderService.running && !prefs.showOverlayOnRecord())
+        val shouldHide = !modeEnabled || hiddenForShot || hiddenForCapture || (RecorderService.running && !prefs.showOverlayOnRecord())
         if (shouldHide) {
-            if (iv.mode == DynamicIslandView.MODE_EXPANDED) onCollapse()
+            if (iv.mode == DynamicIslandView.MODE_EXPANDED && !hiddenForCapture) onCollapse()
             if (iv.visibility != View.GONE) iv.visibility = View.GONE
+            dismissScrim?.visibility = View.GONE
         } else {
             if (iv.visibility != View.VISIBLE) iv.visibility = View.VISIBLE
+            dismissScrim?.visibility = View.VISIBLE
         }
     }
 

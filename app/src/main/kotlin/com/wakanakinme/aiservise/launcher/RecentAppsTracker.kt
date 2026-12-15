@@ -189,6 +189,7 @@ object RecentAppsTracker {
         val seen = HashSet<String>()
         for (rec in records) {
             if (!seen.add(rec.packageName)) continue
+            if (!IosLauncherManager.isPackageActiveAndUnfrozen(pm, rec.packageName)) continue
             val launch = try {
                 pm.getLaunchIntentForPackage(rec.packageName)
             } catch (_: Throwable) {
@@ -225,13 +226,18 @@ object RecentAppsTracker {
         return out
     }
 
-    fun dismissAndForceStopIfPossible(ctx: Context, pkg: String) {
+    fun removePackage(ctx: Context, pkg: String) {
+        if (pkg.isBlank()) return
         synchronized(lock) {
             ensureLoaded(ctx)
             inMemory.removeAll { it.packageName == pkg }
             Prefs.get(ctx).setLauncherRecentPackages(inMemory.map { it.packageName to it.lastOpenedMs })
         }
         deletePreview(ctx, pkg)
+    }
+
+    fun dismissAndForceStopIfPossible(ctx: Context, pkg: String) {
+        removePackage(ctx, pkg)
         if (ShizukuManager.hasShellAccess(ctx)) {
             ShellCommandRunner.runShell("am force-stop \"$pkg\" 2>/dev/null", 2500L)
         }

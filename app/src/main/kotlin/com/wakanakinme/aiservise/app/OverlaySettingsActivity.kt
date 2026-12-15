@@ -79,6 +79,7 @@ import android.view.WindowManager
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.Perms
+import com.wakanakinme.aiservise.core.applyPeakRefreshRate
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.overlay.CutoutDetector
@@ -112,11 +113,17 @@ class OverlaySettingsActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        applyPeakRefreshRate()
         setContent {
             WakanaTheme {
                 OverlaySettingsScreen(onBack = { finish() })
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyPeakRefreshRate()
     }
 }
 

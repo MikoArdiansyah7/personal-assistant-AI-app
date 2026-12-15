@@ -137,7 +137,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: Int) {
-        _uiState.update { it.copy(selectedTab = tab.coerceIn(0, 2)) }
+        _uiState.update { it.copy(selectedTab = tab.coerceIn(0, 3)) }
         refresh()
     }
 

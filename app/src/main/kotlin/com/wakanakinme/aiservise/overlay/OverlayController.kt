@@ -56,6 +56,8 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
     private var screenH = 0
     private var shown = false
     private var hidden = false
+    @Volatile
+    private var hiddenForCapture = false
     private var cfgReceiver: BroadcastReceiver? = null
     private var batReceiver: BroadcastReceiver? = null
     private var battPct = -1
@@ -134,6 +136,17 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
         } else {
             addBubble()
         }
+    }
+
+    fun setCaptureHidden(h: Boolean) {
+        if (hiddenForCapture == h) return
+        hiddenForCapture = h
+        if (!shown) return
+        val vis = if (h) View.GONE else View.VISIBLE
+        if (bubble != null && !hidden && !hiddenForRec) {
+            bubble?.visibility = vis
+        }
+        menuRoot?.visibility = vis
     }
 
     fun isHidden(): Boolean = hidden
@@ -229,6 +242,7 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
         if (battPct >= 0) v.setBattery(battPct, battTemp, battCharging)
         placeFromPrefs()
         v.setOnTouchListener(touch)
+        v.visibility = if (hiddenForCapture) View.GONE else View.VISIBLE
         try {
             wm.addView(v, lp)
             v.setState(FpsRepository.get())

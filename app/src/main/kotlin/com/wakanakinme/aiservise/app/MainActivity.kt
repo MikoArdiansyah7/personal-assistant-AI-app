@@ -18,6 +18,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,6 +66,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
@@ -62,6 +74,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -83,6 +96,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -101,6 +115,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.Perms
+import com.wakanakinme.aiservise.core.applyPeakRefreshRate
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.launcher.IosLauncherManager
 import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
@@ -121,7 +136,7 @@ import com.wakanakinme.aiservise.ui.components.WakanaTextDialog
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
 
-/** Main Jetpack Compose dashboard with three adaptive Liquid Glass tabs: Beranda, Fitur, Profil. */
+/** Main Jetpack Compose dashboard with four adaptive Liquid Glass tabs: Beranda, Fitur, Launcher, Profil. */
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
@@ -131,6 +146,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        applyPeakRefreshRate()
         com.wakanakinme.aiservise.ai.configureAppCheck(this, intent)
         IosLauncherManager.syncHomeAlias(this)
         IosWidgetUpdater.refreshAll(this)
@@ -148,6 +164,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        applyPeakRefreshRate()
+    }
 }
 
 private data class NavTab(
@@ -160,6 +181,7 @@ private data class NavTab(
 private val NAV_TABS = listOf(
     NavTab(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     NavTab(R.string.nav_features, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_features"),
+    NavTab(R.string.nav_launcher, Icons.Filled.Widgets, Icons.Outlined.Widgets, "nav_launcher"),
     NavTab(R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
 )
 
@@ -363,14 +385,14 @@ private fun LiquidGlassBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         val pillShape = RoundedCornerShape(30.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 520.dp)
                 .clip(pillShape)
                 .background(Color(0xC80D1016))
                 .background(
@@ -385,24 +407,38 @@ private fun LiquidGlassBottomBar(
                     ),
                     shape = pillShape,
                 )
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NAV_TABS.forEachIndexed { index, tab ->
                 val selected = selectedTab == index
                 val label = stringResource(tab.titleRes)
-                Row(
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) Color(0xFFF3F5F8) else Color.Transparent,
+                    animationSpec = tween(200),
+                    label = "navPillBg_$index",
+                )
+                val pillScale by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0.95f,
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+                    label = "navPillScale_$index",
+                )
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = 52.dp)
+                        .graphicsLayer {
+                            scaleX = pillScale
+                            scaleY = pillScale
+                        }
                         .clip(RoundedCornerShape(24.dp))
-                        .background(if (selected) Color(0xFFF3F5F8) else Color.Transparent)
+                        .background(pillBg)
                         .clickable { onSelect(index) }
                         .testTag(tab.testTag)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -410,14 +446,16 @@ private fun LiquidGlassBottomBar(
                         tint = if (selected) WakanaPalette.Black else WakanaPalette.Silver,
                         modifier = Modifier.size(20.dp),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelLarge.copy(
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
                         color = if (selected) WakanaPalette.Black else WakanaPalette.Mist,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -436,27 +474,47 @@ private fun TabContent(
     onOpenRecorderSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (state.selectedTab) {
-        0 -> HomeTab(
-            state = state,
-            viewModel = viewModel,
-            onOverlayToggle = onOverlayToggle,
-            onIslandToggle = onIslandToggle,
-            onOpenOverlaySettings = onOpenOverlaySettings,
-            onOpenRecorderSettings = onOpenRecorderSettings,
-            modifier = modifier,
-        )
-        1 -> FeaturesTab(
-            state = state,
-            viewModel = viewModel,
-            onOpenRecorderSettings = onOpenRecorderSettings,
-            modifier = modifier,
-        )
-        else -> ProfileTab(
-            state = state,
-            viewModel = viewModel,
-            modifier = modifier,
-        )
+    AnimatedContent(
+        targetState = state.selectedTab,
+        transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            val slideSpec = spring<androidx.compose.ui.unit.IntOffset>(
+                dampingRatio = 0.88f,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+            (slideInHorizontally(animationSpec = slideSpec) { w -> dir * (w / 5) } + fadeIn(tween(180)))
+                .togetherWith(
+                    slideOutHorizontally(animationSpec = slideSpec) { w -> -dir * (w / 6) } + fadeOut(tween(140)),
+                )
+        },
+        label = "mainTabContent",
+    ) { tab ->
+        when (tab) {
+            0 -> HomeTab(
+                state = state,
+                viewModel = viewModel,
+                onOverlayToggle = onOverlayToggle,
+                onIslandToggle = onIslandToggle,
+                onOpenOverlaySettings = onOpenOverlaySettings,
+                onOpenRecorderSettings = onOpenRecorderSettings,
+                modifier = modifier,
+            )
+            1 -> FeaturesTab(
+                state = state,
+                viewModel = viewModel,
+                onOpenRecorderSettings = onOpenRecorderSettings,
+                modifier = modifier,
+            )
+            2 -> LauncherTab(
+                onToast = { viewModel.emitToast(it) },
+                modifier = modifier,
+            )
+            else -> ProfileTab(
+                state = state,
+                viewModel = viewModel,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -1105,7 +1163,7 @@ private fun FeaturesTab(
                         WakanaHairline()
                         WakanaSwitchRow(
                             title = "Mode Panggil Istri Tercinta (ON / OFF)",
-                            subtitle = if (aiActive) "Aktif · panggil \"Wakana\" (suara Indonesia + subtitle bawah)" else "Tertidur · 0% beban baterai, RAM & CPU",
+                            subtitle = if (aiActive) "Aktif (Mode Teks) · Pop-up chat transparan & mic langsung" else "Tertidur · 0% beban baterai, RAM & CPU",
                             checked = aiActive,
                             onCheckedChange = { on ->
                                 if (on) {

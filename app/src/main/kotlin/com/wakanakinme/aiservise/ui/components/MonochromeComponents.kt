@@ -1,11 +1,17 @@
 package com.wakanakinme.aiservise.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -152,6 +159,9 @@ fun WakanaCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+            )
             .clip(shape)
             .background(Color(0xBA0C0F15))
             .background(
@@ -225,10 +235,18 @@ fun WakanaButton(
     enabled: Boolean = true,
 ) {
     val shape = MaterialTheme.shapes.extraLarge
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "wakanaBtnScale",
+    )
     if (primary) {
         Button(
             onClick = onClick,
             enabled = enabled,
+            interactionSource = interactionSource,
             shape = shape,
             border = BorderStroke(1.dp, Color(0x66FFFFFF)),
             colors = ButtonDefaults.buttonColors(
@@ -240,7 +258,11 @@ fun WakanaButton(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier = modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
+                .heightIn(min = 48.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
         ) {
             Text(
                 text = text,
@@ -254,6 +276,7 @@ fun WakanaButton(
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
+            interactionSource = interactionSource,
             shape = shape,
             border = BorderStroke(
                 1.dp,
@@ -273,7 +296,11 @@ fun WakanaButton(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier = modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
+                .heightIn(min = 48.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
         ) {
             Text(
                 text = text,
@@ -608,7 +635,12 @@ fun RingGauge(
     val label = if (ok) min(999, fps.roundToInt()).toString() else "–"
     val cd = if (ok) "$label fps" else "FPS belum tersedia"
     val maxHz = max(60f, refreshHz)
-    val sweep = if (ok) (fps / maxHz).coerceIn(0f, 1f) * 270f else 0f
+    val targetSweep = if (ok) (fps / maxHz).coerceIn(0f, 1f) * 270f else 0f
+    val sweep by animateFloatAsState(
+        targetValue = targetSweep,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "ringGaugeSweep",
+    )
 
     Box(
         modifier = modifier

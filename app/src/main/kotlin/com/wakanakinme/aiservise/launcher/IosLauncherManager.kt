@@ -118,6 +118,80 @@ object IosLauncherManager {
         }
     }
 
+    /**
+     * Returns true only when [pkg] is installed, enabled, and NOT frozen/suspended/disabled/archived.
+     * Covers system/OEM Freezers (`pm suspend`, `pm disable-user`, `pm hide`, component disable, Android 15 archive).
+     */
+    @Suppress("DEPRECATION")
+    fun isPackageActiveAndUnfrozen(
+        pm: PackageManager,
+        pkg: String,
+        activityName: String? = null,
+        cachedActivityInfo: android.content.pm.ActivityInfo? = null,
+    ): Boolean {
+        if (pkg.isBlank()) return false
+        return try {
+            val appInfo = pm.getApplicationInfo(pkg, 0)
+            if (!appInfo.enabled) return false
+            if ((appInfo.flags and ApplicationInfo.FLAG_INSTALLED) == 0) return false
+            if ((appInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0) return false
+            if (Build.VERSION.SDK_INT >= 35 && appInfo.isArchived) return false
+            if (Build.VERSION.SDK_INT >= 29) {
+                val suspended = try {
+                    pm.isPackageSuspended(pkg)
+                } catch (_: Throwable) {
+                    false
+                }
+                if (suspended) return false
+            }
+            val appState = pm.getApplicationEnabledSetting(pkg)
+            if (appState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                appState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
+                appState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
+            ) {
+                return false
+            }
+            if (cachedActivityInfo != null) {
+                if (!cachedActivityInfo.enabled) return false
+                val actState = pm.getComponentEnabledSetting(ComponentName(pkg, cachedActivityInfo.name))
+                if (actState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                    actState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                ) {
+                    return false
+                }
+            }
+            if (!activityName.isNullOrBlank()) {
+                val actState = pm.getComponentEnabledSetting(ComponentName(pkg, activityName))
+                if (actState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                    actState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                ) {
+                    return false
+                }
+            }
+            // Also verify a launcher entry still resolves for the package
+            pm.getLaunchIntentForPackage(pkg) != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun pruneUninstalledPackage(ctx: Context, pkg: String) {
+        if (pkg.isBlank()) return
+        val prefs = Prefs.get(ctx)
+        if (prefs.launcherAppPageMap().containsKey(pkg) || prefs.launcherAppSlotMap().containsKey(pkg)) {
+            prefs.setLauncherAppPage(pkg, null)
+        }
+        val dock = prefs.launcherDockPackages()
+        if (pkg in dock) {
+            prefs.setLauncherDockPackages(dock.filterNot { it == pkg })
+        }
+        val locked = prefs.launcherLockedRecentPackages()
+        if (pkg in locked) {
+            prefs.setLauncherLockedRecentPackages(locked - pkg)
+        }
+        RecentAppsTracker.removePackage(ctx, pkg)
+    }
+
     @Suppress("DEPRECATION")
     fun loadLaunchableApps(ctx: Context, iconStyle: Int, tintIdx: Int): List<LauncherAppEntry> {
         val pm = ctx.packageManager
@@ -144,6 +218,7 @@ object IosLauncherManager {
             val ri = candidates.firstOrNull { it.activityInfo?.name == primaryCls } ?: candidates.first()
             val ai = ri.activityInfo ?: continue
             val act = ai.name ?: continue
+            if (!isPackageActiveAndUnfrozen(pm, pkg, act, ai)) continue
             val label = try {
                 ri.loadLabel(pm).toString().trim().ifEmpty { pkg }
             } catch (_: Throwable) {

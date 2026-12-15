@@ -2,26 +2,30 @@ package com.wakanakinme.aiservise.features
 
 import android.content.Context
 import android.content.Intent
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
 import com.wakanakinme.aiservise.ai.WakanaVoicePermissionActivity
 import com.wakanakinme.aiservise.ai.WakanaVoiceService
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.overlay.MenuHost
-import com.wakanakinme.aiservise.ui.overlay.Icons
-import com.wakanakinme.aiservise.ui.overlay.MenuKit
+import com.wakanakinme.aiservise.ui.overlay.Kit
+import com.wakanakinme.aiservise.ui.overlay.PillSwitch
+import com.wakanakinme.aiservise.ui.overlay.Ui
 
 /**
- * Overlay quick tile & FeaturesTab item for "Wakana Kinme — Mode Panggil Istri Tercinta".
- * Lives in Row 1 Col 3 (order = 13) of the FPS ball Aksi grid so users can toggle ON/OFF
- * directly from the FPS floating ball without adding extra weight when sleeping (OFF).
+ * Overlay quick row (placed in Layar / Brightness tab, menuOrder = 25) & FeaturesTab item for
+ * "Wakana Kinme — Mode Panggil Istri Tercinta" (pure text + translucent chat pop-up + direct mic).
+ * Keeps PAGE_ACTIONS (Accessibility navigation buttons) clean and uncluttered.
  */
 class WakanaAssistantFeature : Feature() {
     override fun id(): String = "wakana_ai"
     override fun title(): String = "Asisten Istri AI: Wakana Kinme"
     override fun description(): String =
-        "Panggil \"Wakana\" untuk perintah suara & obrolan istri tercinta (sapaan Anata), lengkap dengan suara Bahasa Indonesia + terjemahan di bawah layar. Bawaan mati (0% beban)."
+        "Mode teks & pop-up chat transparan memanggil \"Anata\", lengkap dengan mikrofon langsung & kontrol HP otomatis. Bawaan mati (0% beban)."
 
-    override fun menuPage(): Int = PAGE_ACTIONS
-    override fun menuOrder(): Int = 13
+    override fun menuPage(): Int = PAGE_SCREEN
+    override fun menuOrder(): Int = 25
 
     override fun status(c: Context): Status {
         val on = Prefs.get(c).wakanaAiAssistantEnabled()
@@ -29,29 +33,47 @@ class WakanaAssistantFeature : Feature() {
         return when {
             !hasMic -> {
                 val pi = Intent(c, WakanaVoicePermissionActivity::class.java)
-                Status.needIntent(c, "Izin mikrofon diperlukan untuk panggilan suara", "Izinkan", pi)
+                Status.needIntent(c, "Izin mikrofon diperlukan untuk bicara langsung", "Izinkan", pi)
             }
-            on && WakanaVoiceService.running -> Status.ok("Aktif · Panggil \"Wakana\"")
-            on -> Status.ok("Aktif (menyiapkan layanan suara)")
+            on && WakanaVoiceService.running -> Status.ok("Aktif (Mode Teks) · Pop-up siap")
+            on -> Status.ok("Aktif (menyiapkan layanan)")
             else -> Status.ok("Tertidur (0% beban RAM/CPU/jaringan)")
         }
     }
 
-    override fun menuTiles(host: MenuHost): List<MenuKit.Tile> {
-        val ctx = host.context()
-        val isOn = Prefs.get(ctx).wakanaAiAssistantEnabled() && WakanaVoiceService.running
-        lateinit var tile: MenuKit.Tile
-        tile = MenuKit.Tile(Icons.WAKANA_AI, if (isOn) "Wakana ON" else "Istri AI", 13, toggle = true) {
-            val nowOn = Prefs.get(ctx).wakanaAiAssistantEnabled() && WakanaVoiceService.running
-            val next = !nowOn
-            WakanaVoiceService.setEnabled(ctx, next, listenNow = next)
-            tile.setActive(next)
-            host.toast(
-                if (next) "Wakana bangun ~ panggil \"Wakana\" ya Anata" else "Wakana tertidur (0% beban)",
-            )
-            host.close()
+    override fun menuRows(host: MenuHost): View {
+        val c = host.context()
+        val isOn = Prefs.get(c).wakanaAiAssistantEnabled() && WakanaVoiceService.running
+        val row = Kit.hbox(c).apply {
+            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            gravity = Gravity.CENTER_VERTICAL
         }
-        tile.setActive(isOn)
-        return listOf(tile)
+        val label = Ui.text(c, "Istri AI Wakana", 11.5f, Ui.SILVER, Ui.MEDIUM)
+        row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val chatBtn = Kit.button(c, "Chat", false) {
+            host.close()
+            WakanaVoiceService.openChatPopup(c)
+        }.apply {
+            textSize = 10.5f
+            setPadding(Ui.dp(c, 10f), Ui.dp(c, 4f), Ui.dp(c, 10f), Ui.dp(c, 4f))
+            isSingleLine = true
+        }
+        row.addView(
+            chatBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(c, 8f)
+            },
+        )
+
+        row.addView(
+            PillSwitch(c, isOn) { checked ->
+                WakanaVoiceService.setEnabled(c, checked, listenNow = false)
+                host.toast(
+                    if (checked) "Wakana aktif (mode teks)" else "Wakana tertidur (0% beban)",
+                )
+            },
+        )
+        return row
     }
 }

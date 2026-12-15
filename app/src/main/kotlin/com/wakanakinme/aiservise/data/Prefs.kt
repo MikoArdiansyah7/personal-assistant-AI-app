@@ -449,8 +449,11 @@ class Prefs private constructor(context: Context) {
     fun wakanaAiAssistantEnabled(): Boolean = bool("wakana_ai_assistant_on", false)
     fun setWakanaAiAssistantEnabled(v: Boolean) = setBool("wakana_ai_assistant_on", v)
 
-    fun launcherWeatherCityIdx(): Int = integer("launcher_weather_city_idx", 0).coerceIn(0, 11)
-    fun setLauncherWeatherCityIdx(v: Int) = setInt("launcher_weather_city_idx", v.coerceIn(0, 11))
+    fun launcherWeatherCityIdx(): Int = integer("launcher_weather_city_idx", 0).coerceAtLeast(0)
+    fun setLauncherWeatherCityIdx(v: Int) = setInt("launcher_weather_city_idx", v.coerceAtLeast(0))
+
+    fun launcherWeatherJpCityIdx(): Int = integer("launcher_weather_jp_city_idx", 0).coerceAtLeast(0)
+    fun setLauncherWeatherJpCityIdx(v: Int) = setInt("launcher_weather_jp_city_idx", v.coerceAtLeast(0))
 
     fun launcherWeatherCacheJson(): String = str("launcher_weather_cache_json", "")
     fun setLauncherWeatherCacheJson(v: String) = setStr("launcher_weather_cache_json", v)
@@ -458,6 +461,8 @@ class Prefs private constructor(context: Context) {
     fun setLauncherWeatherCacheMs(v: Long) = setStr("launcher_weather_cache_ms", v.toString())
     fun launcherWeatherCacheCity(): Int = integer("launcher_weather_cache_city", -1)
     fun setLauncherWeatherCacheCity(v: Int) = setInt("launcher_weather_cache_city", v)
+    fun launcherWeatherCacheJpCity(): Int = integer("launcher_weather_cache_jp_city", -1)
+    fun setLauncherWeatherCacheJpCity(v: Int) = setInt("launcher_weather_cache_jp_city", v)
 
     /** Telemetry reload cadence in launcher when visible (default 2500ms for low CPU/GPU/battery). */
     fun launcherRefreshIntervalMs(): Int = integer("launcher_refresh_ms", 2500).coerceIn(2000, 5000)
@@ -512,6 +517,10 @@ class Prefs private constructor(context: Context) {
         setStr("launcher_dock_pkgs", pkgs.take(5).joinToString(","))
     }
 
+    data class LauncherCellPos(val page: Int, val row: Int, val col: Int)
+
+    data class WidgetSlotPos(val page: Int, val row: Int)
+
     fun launcherExtraPages(): Int = integer("launcher_extra_pages", 0).coerceIn(0, 12)
     fun setLauncherExtraPages(v: Int) = setInt("launcher_extra_pages", v.coerceIn(0, 12))
 
@@ -536,10 +545,71 @@ class Prefs private constructor(context: Context) {
         val map = launcherAppPageMap().toMutableMap()
         if (pageIdx == null || pageIdx < 0) {
             map.remove(pkg)
+            setLauncherAppSlot(pkg, null)
         } else {
-            map[pkg] = pageIdx.coerceIn(0, 20)
+            val p = pageIdx.coerceIn(0, 20)
+            map[pkg] = p
+            val existing = launcherAppSlotMap()[pkg]
+            if (existing != null && existing.page != p) {
+                setLauncherAppSlot(pkg, null)
+            }
         }
         setStr("launcher_app_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
+    }
+
+    fun launcherAppSlotMap(): Map<String, LauncherCellPos> {
+        val raw = str("launcher_app_slot_map", "")
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, LauncherCellPos>()
+        for (item in raw.split(",")) {
+            val parts = item.split("=")
+            if (parts.size != 2) continue
+            val pkg = parts[0].trim()
+            val coords = parts[1].trim().split(":")
+            if (pkg.isNotEmpty() && coords.size == 3) {
+                val page = coords[0].toIntOrNull()
+                val row = coords[1].toIntOrNull()
+                val col = coords[2].toIntOrNull()
+                if (page != null && row != null && col != null && page >= 0 && row in 0..7 && col in 0..4) {
+                    out[pkg] = LauncherCellPos(page.coerceIn(0, 20), row, col)
+                }
+            }
+        }
+        return out
+    }
+
+    fun setLauncherAppSlot(pkg: String, pos: LauncherCellPos?) {
+        val slots = launcherAppSlotMap().toMutableMap()
+        val pageMap = launcherAppPageMap().toMutableMap()
+        if (pos == null) {
+            slots.remove(pkg)
+        } else {
+            val clean = LauncherCellPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 7), pos.col.coerceIn(0, 4))
+            slots[pkg] = clean
+            pageMap[pkg] = clean.page
+            setStr("launcher_app_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
+        }
+        setStr(
+            "launcher_app_slot_map",
+            slots.entries.joinToString(",") { "${it.key}=${it.value.page}:${it.value.row}:${it.value.col}" },
+        )
+    }
+
+    fun saveAllLauncherAppSlots(slots: Map<String, LauncherCellPos>) {
+        setStr(
+            "launcher_app_slot_map",
+            slots.entries.joinToString(",") {
+                val p = it.value.page.coerceIn(0, 20)
+                val r = it.value.row.coerceIn(0, 7)
+                val c = it.value.col.coerceIn(0, 4)
+                "${it.key}=$p:$r:$c"
+            },
+        )
+        val pageMap = LinkedHashMap<String, Int>()
+        for ((k, v) in slots) {
+            pageMap[k] = v.page.coerceIn(0, 20)
+        }
+        setStr("launcher_app_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
     }
 
     fun launcherWidgetOrder(): List<String> {
@@ -587,10 +657,67 @@ class Prefs private constructor(context: Context) {
         val map = launcherWidgetPageMap().toMutableMap()
         if (pageIdx == null || pageIdx < 0) {
             map.remove(id)
+            setLauncherWidgetSlot(id, null)
         } else {
-            map[id] = pageIdx.coerceIn(0, 20)
+            val p = pageIdx.coerceIn(0, 20)
+            map[id] = p
+            val existing = launcherWidgetSlotMap()[id]
+            if (existing != null && existing.page != p) {
+                setLauncherWidgetSlot(id, null)
+            }
         }
         setStr("launcher_widget_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
+    }
+
+    fun launcherWidgetSlotMap(): Map<String, WidgetSlotPos> {
+        val raw = str("launcher_widget_slot_map", "")
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, WidgetSlotPos>()
+        for (item in raw.split(",")) {
+            val parts = item.split("=")
+            if (parts.size != 2) continue
+            val id = parts[0].trim()
+            val coords = parts[1].trim().split(":")
+            if (id.isNotEmpty() && coords.size == 2) {
+                val page = coords[0].toIntOrNull()
+                val row = coords[1].toIntOrNull()
+                if (page != null && row != null && page >= 0 && row in 0..7) {
+                    out[id] = WidgetSlotPos(page.coerceIn(0, 20), row)
+                }
+            }
+        }
+        return out
+    }
+
+    fun setLauncherWidgetSlot(id: String, pos: WidgetSlotPos?) {
+        val slots = launcherWidgetSlotMap().toMutableMap()
+        val pageMap = launcherWidgetPageMap().toMutableMap()
+        if (pos == null) {
+            slots.remove(id)
+        } else {
+            val clean = WidgetSlotPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 7))
+            slots[id] = clean
+            pageMap[id] = clean.page
+            setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
+        }
+        setStr(
+            "launcher_widget_slot_map",
+            slots.entries.joinToString(",") { "${it.key}=${it.value.page}:${it.value.row}" },
+        )
+    }
+
+    fun saveAllLauncherWidgetSlots(slots: Map<String, WidgetSlotPos>) {
+        setStr(
+            "launcher_widget_slot_map",
+            slots.entries.joinToString(",") {
+                "${it.key}=${it.value.page.coerceIn(0, 20)}:${it.value.row.coerceIn(0, 7)}"
+            },
+        )
+        val pageMap = LinkedHashMap<String, Int>()
+        for ((k, v) in slots) {
+            pageMap[k] = v.page.coerceIn(0, 20)
+        }
+        setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
     }
 
     // ---- app ----

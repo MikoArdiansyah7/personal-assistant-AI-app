@@ -8,9 +8,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import androidx.annotation.RequiresApi
+import com.wakanakinme.aiservise.ai.WakanaVoiceService
 import com.wakanakinme.aiservise.core.Dbg
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
@@ -20,6 +22,7 @@ import com.wakanakinme.aiservise.launcher.RecentAppsTracker
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.RecorderService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Performs AssistiveTouch-style system actions, tells the firewall which app is in front,
@@ -267,42 +270,82 @@ class WakanaAccessibilityService : AccessibilityService() {
             pkg: String,
             onDone: (() -> Unit)?,
         ) {
-            try {
-                service.takeScreenshot(
-                    Display.DEFAULT_DISPLAY,
-                    service.shotExecutor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(screenshot: ScreenshotResult) {
-                            val hb = screenshot.hardwareBuffer
-                            try {
-                                if (currentLiveAppPkg == pkg && !service.isNonAppWindow(pkg, "")) {
-                                    val wrapped = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
-                                    if (wrapped != null) {
-                                        val soft = wrapped.copy(Bitmap.Config.ARGB_8888, false)
-                                        wrapped.recycle()
-                                        if (soft != null) {
-                                            RecentAppsTracker.savePreviewBitmap(service, pkg, soft)
-                                            soft.recycle()
+            val restored = AtomicBoolean(false)
+            val restoreOverlays = {
+                if (restored.compareAndSet(false, true)) {
+                    service.mainH.post {
+                        OverlayService.setCaptureHidden(false)
+                        WakanaVoiceService.setCaptureHidden(false)
+                    }
+                }
+            }
+            val safetyRestore = Runnable {
+                restoreOverlays()
+                onDone?.invoke()
+            }
+
+            service.mainH.post {
+                if (currentLiveAppPkg != pkg || service.isNonAppWindow(pkg, "")) {
+                    onDone?.invoke()
+                    return@post
+                }
+                OverlayService.setCaptureHidden(true)
+                WakanaVoiceService.setCaptureHidden(true)
+                service.mainH.postDelayed(safetyRestore, 420L)
+
+                Choreographer.getInstance().postFrameCallback {
+                    Choreographer.getInstance().postFrameCallback {
+                        if (currentLiveAppPkg != pkg || service.isNonAppWindow(pkg, "")) {
+                            service.mainH.removeCallbacks(safetyRestore)
+                            restoreOverlays()
+                            onDone?.invoke()
+                            return@postFrameCallback
+                        }
+                        try {
+                            service.takeScreenshot(
+                                Display.DEFAULT_DISPLAY,
+                                service.shotExecutor,
+                                object : TakeScreenshotCallback {
+                                    override fun onSuccess(screenshot: ScreenshotResult) {
+                                        service.mainH.removeCallbacks(safetyRestore)
+                                        restoreOverlays()
+                                        val hb = screenshot.hardwareBuffer
+                                        try {
+                                            if (currentLiveAppPkg == pkg && !service.isNonAppWindow(pkg, "")) {
+                                                val wrapped = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
+                                                if (wrapped != null) {
+                                                    val soft = wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                                                    wrapped.recycle()
+                                                    if (soft != null) {
+                                                        RecentAppsTracker.savePreviewBitmap(service, pkg, soft)
+                                                        soft.recycle()
+                                                    }
+                                                }
+                                            }
+                                        } catch (_: Throwable) {
+                                        } finally {
+                                            try {
+                                                hb.close()
+                                            } catch (_: Throwable) {
+                                            }
+                                            onDone?.invoke()
                                         }
                                     }
-                                }
-                            } catch (_: Throwable) {
-                            } finally {
-                                try {
-                                    hb.close()
-                                } catch (_: Throwable) {
-                                }
-                                onDone?.invoke()
-                            }
-                        }
 
-                        override fun onFailure(errorCode: Int) {
+                                    override fun onFailure(errorCode: Int) {
+                                        service.mainH.removeCallbacks(safetyRestore)
+                                        restoreOverlays()
+                                        onDone?.invoke()
+                                    }
+                                },
+                            )
+                        } catch (_: Throwable) {
+                            service.mainH.removeCallbacks(safetyRestore)
+                            restoreOverlays()
                             onDone?.invoke()
                         }
-                    },
-                )
-            } catch (_: Throwable) {
-                onDone?.invoke()
+                    }
+                }
             }
         }
 

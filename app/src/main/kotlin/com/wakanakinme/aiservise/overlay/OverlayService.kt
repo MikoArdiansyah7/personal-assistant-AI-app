@@ -295,6 +295,13 @@ class OverlayService : Service() {
         }
 
         @JvmStatic
+        fun setCaptureHidden(hidden: Boolean) {
+            val inst = instance ?: return
+            inst.controller?.setCaptureHidden(hidden)
+            inst.islandController?.setCaptureHidden(hidden)
+        }
+
+        @JvmStatic
         fun isHidden(): Boolean = instance?.hidden == true
 
         @JvmStatic

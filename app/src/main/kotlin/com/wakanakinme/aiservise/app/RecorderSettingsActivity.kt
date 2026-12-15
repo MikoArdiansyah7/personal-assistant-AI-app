@@ -68,6 +68,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.Perms
+import com.wakanakinme.aiservise.core.applyPeakRefreshRate
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.EncoderProbe
@@ -106,6 +107,7 @@ class RecorderSettingsActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        applyPeakRefreshRate()
         readNativeScreenSize()
         setContent {
             WakanaTheme {
@@ -116,6 +118,11 @@ class RecorderSettingsActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyPeakRefreshRate()
     }
 
     @Suppress("DEPRECATION")

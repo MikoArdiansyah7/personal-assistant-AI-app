@@ -13,12 +13,33 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -87,14 +108,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wakanakinme.aiservise.access.WakanaAccessibilityService
+import com.wakanakinme.aiservise.core.applyPeakRefreshRate
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.RamCleaner
-import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -113,7 +136,7 @@ class IosRecentsActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
-        requestPeakRefreshRate()
+        applyPeakRefreshRate()
         setContent {
             WakanaTheme {
                 IosRecentsScreen(
@@ -124,6 +147,11 @@ class IosRecentsActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyPeakRefreshRate()
     }
 
     private fun launchSplitPair(first: LauncherAppEntry, second: LauncherAppEntry) {
@@ -169,22 +197,6 @@ class IosRecentsActivity : ComponentActivity() {
         finish()
     }
 
-    private fun requestPeakRefreshRate() {
-        try {
-            val disp = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
-            val bestMode = disp?.supportedModes?.maxByOrNull { it.refreshRate }
-            if (bestMode != null) {
-                val lp = window.attributes
-                lp.preferredDisplayModeId = bestMode.modeId
-                if (Build.VERSION.SDK_INT >= 30) {
-                    lp.preferredRefreshRate = bestMode.refreshRate
-                }
-                window.attributes = lp
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
     companion object {
         @JvmStatic
         fun launch(ctx: Context) {
@@ -215,7 +227,7 @@ class IosRecentsActivity : ComponentActivity() {
                         }
                     }
                 }
-                mainH.postDelayed({ startOnce() }, 130L)
+                mainH.postDelayed({ startOnce() }, 220L)
                 WakanaAccessibilityService.capturePreviewFor(liveApp) {
                     startOnce()
                 }
@@ -246,8 +258,17 @@ private fun IosRecentsScreen(
     var lockedPkgs by remember { mutableStateOf(prefs.launcherLockedRecentPackages()) }
     var loading by remember { mutableStateOf(true) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var clearingUnlockedAnim by remember { mutableStateOf(false) }
+    var cleaningFeedbackMsg by remember { mutableStateOf<String?>(null) }
     var splitPrimaryApp by remember { mutableStateOf<LauncherAppEntry?>(null) }
     var splitSearch by remember { mutableStateOf("") }
+
+    LaunchedEffect(cleaningFeedbackMsg) {
+        if (cleaningFeedbackMsg != null) {
+            delay(2200L)
+            cleaningFeedbackMsg = null
+        }
+    }
 
     BackHandler {
         if (splitPrimaryApp != null) {
@@ -302,31 +323,41 @@ private fun IosRecentsScreen(
                             color = WakanaPalette.Silver,
                         )
                     } else if (deckItems.isEmpty()) {
-                        IosGlassWidgetCard(
-                            themeMode = themeMode,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 28.dp),
+                        var emptyVisible by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { emptyVisible = true }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = emptyVisible,
+                            enter = fadeIn(tween(220)) + scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                            ),
                         ) {
-                            Column(
+                            IosGlassWidgetCard(
+                                themeMode = themeMode,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(horizontal = 28.dp),
                             ) {
-                                Text(
-                                    text = "Belum ada riwayat aplikasi terbaru",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = WakanaPalette.White,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Text(
-                                    text = "Buka aplikasi apa saja saat Aksesibilitas aktif agar muncul dalam tumpukan kartu geser ini.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = WakanaPalette.Silver,
-                                    textAlign = TextAlign.Center,
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Belum ada riwayat aplikasi terbaru",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = WakanaPalette.White,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = "Buka aplikasi apa saja saat Aksesibilitas aktif agar muncul dalam tumpukan kartu geser ini.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = WakanaPalette.Silver,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -336,6 +367,10 @@ private fun IosRecentsScreen(
                         val cardWidth = (cardHeight * phoneAspect).coerceIn(maxWidth * 0.62f, maxWidth * 0.74f)
                         val maxWidthPx = with(density) { maxWidth.toPx() }
                         val cardWidthPx = with(density) { cardWidth.toPx() }
+                        val cardHeightPx = with(density) { cardHeight.toPx() }
+                        val pageSpring = remember {
+                            spring<Float>(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+                        }
 
                         val pagerState = rememberPagerState(
                             initialPage = deckItems.lastIndex,
@@ -353,6 +388,7 @@ private fun IosRecentsScreen(
                             contentPadding = PaddingValues(0.dp),
                             pageSpacing = 0.dp,
                             beyondViewportPageCount = 5,
+                            userScrollEnabled = !clearingUnlockedAnim,
                             key = { idx -> deckItems[idx].first.packageName },
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
@@ -365,18 +401,18 @@ private fun IosRecentsScreen(
                             val rel = page - (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                             val baseCancel = -rel * maxWidthPx
                             val restRightShift = if (deckItems.size > 1) {
-                                ((maxWidthPx - cardWidthPx) * 0.34f).coerceAtLeast(0f)
+                                ((maxWidthPx - cardWidthPx) * 0.56f).coerceAtLeast(0f)
                             } else {
                                 0f
                             }
                             val deckDeltaX = when {
                                 rel > 0f -> rel * (maxWidthPx * 1.12f)
-                                rel >= -1f -> rel * (cardWidthPx * 0.23f)
-                                else -> (-cardWidthPx * 0.23f) + (rel + 1f) * (cardWidthPx * 0.085f)
+                                rel >= -1f -> rel * (cardWidthPx * 0.25f)
+                                else -> (-cardWidthPx * 0.25f) + (rel + 1f) * (cardWidthPx * 0.08f)
                             }
                             val scale = when {
                                 rel > 0f -> 1f + 0.02f * rel.coerceAtMost(1f)
-                                else -> (1f - 0.06f * (-rel).coerceAtMost(3.5f)).coerceAtLeast(0.78f)
+                                else -> (1f - 0.045f * (-rel).coerceAtMost(3.5f)).coerceAtLeast(0.82f)
                             }
                             val alpha = when {
                                 rel > 0f -> (1f - rel * 1.15f).coerceIn(0f, 1f)
@@ -385,7 +421,40 @@ private fun IosRecentsScreen(
                             }
                             val zOrder = if (rel > 0f) 100f + rel * 12f else 100f + rel
                             val isFront = abs(rel) < 0.35f
-                            var dragOffsetY by remember(app.packageName) { mutableFloatStateOf(0f) }
+                            val dragOffsetY = remember(app.packageName) { Animatable(0f) }
+
+                            // Smooth 240Hz sweep-out / locked-pulse animation when "Bersihkan" is tapped
+                            val sweepDelayMs = remember(page, deckItems.size) {
+                                ((deckItems.size - 1 - page).coerceAtLeast(0) * 32).coerceAtMost(140)
+                            }
+                            val sweepOffsetY by animateFloatAsState(
+                                targetValue = if (clearingUnlockedAnim && !isLocked) -cardHeightPx * 1.15f else 0f,
+                                animationSpec = tween(
+                                    durationMillis = 270,
+                                    delayMillis = sweepDelayMs,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                                label = "recentsSweepY_${app.packageName}",
+                            )
+                            val sweepAlpha by animateFloatAsState(
+                                targetValue = if (clearingUnlockedAnim && !isLocked) 0f else 1f,
+                                animationSpec = tween(
+                                    durationMillis = 230,
+                                    delayMillis = sweepDelayMs,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                                label = "recentsSweepAlpha_${app.packageName}",
+                            )
+                            val sweepScale by animateFloatAsState(
+                                targetValue = when {
+                                    clearingUnlockedAnim && !isLocked -> 0.85f
+                                    clearingUnlockedAnim && isLocked -> 1.035f
+                                    else -> 1f
+                                },
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                                label = "recentsSweepScale_${app.packageName}",
+                            )
+                            val dragRatio = (-dragOffsetY.value / (cardHeightPx * 0.7f)).coerceIn(0f, 1f)
 
                             Box(
                                 modifier = Modifier
@@ -393,9 +462,14 @@ private fun IosRecentsScreen(
                                     .zIndex(zOrder)
                                     .graphicsLayer {
                                         translationX = baseCancel + restRightShift + deckDeltaX
-                                        scaleX = scale
-                                        scaleY = scale
-                                        this.alpha = alpha
+                                        translationY = sweepOffsetY
+                                        val finalScale = scale * sweepScale * (1f - dragRatio * 0.08f)
+                                        scaleX = finalScale
+                                        scaleY = finalScale
+                                        this.alpha = (alpha * sweepAlpha * (1f - dragRatio * 0.65f)).coerceIn(0f, 1f)
+                                        if (clearingUnlockedAnim && !isLocked) {
+                                            rotationZ = -4f
+                                        }
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -409,13 +483,22 @@ private fun IosRecentsScreen(
                                     modifier = Modifier
                                         .width(cardWidth)
                                         .height(cardHeight)
-                                        .offset { IntOffset(0, dragOffsetY.roundToInt()) }
-                                        .pointerInput(app.packageName, isLocked) {
+                                        .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+                                        .pointerInput(app.packageName, isLocked, clearingUnlockedAnim) {
+                                            if (clearingUnlockedAnim) return@pointerInput
                                             detectVerticalDragGestures(
                                                 onDragEnd = {
-                                                    if (dragOffsetY < -140f) {
+                                                    if (dragOffsetY.value < -140f) {
                                                         if (isLocked) {
-                                                            dragOffsetY = 0f
+                                                            scope.launch {
+                                                                dragOffsetY.animateTo(
+                                                                    0f,
+                                                                    spring(
+                                                                        dampingRatio = 0.56f,
+                                                                        stiffness = Spring.StiffnessMedium,
+                                                                    ),
+                                                                )
+                                                            }
                                                             Toast.makeText(
                                                                 context,
                                                                 "${app.label} terkunci — buka kunci dulu untuk menutup",
@@ -423,6 +506,10 @@ private fun IosRecentsScreen(
                                                             ).show()
                                                         } else {
                                                             scope.launch {
+                                                                dragOffsetY.animateTo(
+                                                                    -cardHeightPx * 1.25f,
+                                                                    tween(200, easing = FastOutSlowInEasing),
+                                                                )
                                                                 withContext(Dispatchers.IO) {
                                                                     RecentAppsTracker.dismissAndForceStopIfPossible(
                                                                         context,
@@ -433,22 +520,45 @@ private fun IosRecentsScreen(
                                                             }
                                                         }
                                                     } else {
-                                                        dragOffsetY = 0f
+                                                        scope.launch {
+                                                            dragOffsetY.animateTo(
+                                                                0f,
+                                                                spring(
+                                                                    dampingRatio = 0.72f,
+                                                                    stiffness = Spring.StiffnessMediumLow,
+                                                                ),
+                                                            )
+                                                        }
                                                     }
                                                 },
-                                                onDragCancel = { dragOffsetY = 0f },
+                                                onDragCancel = {
+                                                    scope.launch {
+                                                        dragOffsetY.animateTo(
+                                                            0f,
+                                                            spring(
+                                                                dampingRatio = 0.72f,
+                                                                stiffness = Spring.StiffnessMediumLow,
+                                                            ),
+                                                        )
+                                                    }
+                                                },
                                                 onVerticalDrag = { _, dragAmount ->
-                                                    val next = dragOffsetY + dragAmount
-                                                    dragOffsetY = next.coerceAtMost(20f)
+                                                    scope.launch {
+                                                        val next = (dragOffsetY.value + dragAmount).coerceAtMost(24f)
+                                                        dragOffsetY.snapTo(next)
+                                                    }
                                                 },
                                             )
                                         },
                                     onOpen = {
+                                        if (clearingUnlockedAnim) return@StackedRecentCard
                                         if (isFront) {
                                             IosLauncherManager.launchApp(context, app)
                                             onClose()
                                         } else {
-                                            scope.launch { pagerState.animateScrollToPage(page) }
+                                            scope.launch {
+                                                pagerState.animateScrollToPage(page, animationSpec = pageSpring)
+                                            }
                                         }
                                     },
                                     onToggleLock = {
@@ -478,9 +588,73 @@ private fun IosRecentsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                // Animated Liquid Glass feedback pill when cleaning completes
+                AnimatedVisibility(
+                    visible = cleaningFeedbackMsg != null,
+                    enter = fadeIn(tween(180)) + slideInVertically(
+                        initialOffsetY = { it / 2 },
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+                    ),
+                    exit = fadeOut(tween(160)) + slideOutVertically(
+                        targetOffsetY = { it / 2 },
+                        animationSpec = tween(160),
+                    ),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xD90E1624),
+                        border = BorderStroke(1.dp, Color(0x995CE09A)),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = cleaningFeedbackMsg.orEmpty(),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFA7F7C8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
 
-                // Bottom bar: centered "Bersihkan" pill + bottom-right circular close button
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Bottom bar: centered "Bersihkan" pill with 240Hz sweep spin + bottom-right close button
+                val cleanInteraction = remember { MutableInteractionSource() }
+                val cleanPressed by cleanInteraction.collectIsPressedAsState()
+                val cleanScale by animateFloatAsState(
+                    targetValue = when {
+                        cleanPressed -> 0.91f
+                        clearingUnlockedAnim -> 0.96f
+                        else -> 1f
+                    },
+                    animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+                    label = "recentsCleanScale",
+                )
+                val cleanBg by animateColorAsState(
+                    targetValue = if (clearingUnlockedAnim) Color(0x5264D2FF) else Color(0x38FFFFFF),
+                    animationSpec = tween(220),
+                    label = "recentsCleanBg",
+                )
+                val cleanSpinTrans = rememberInfiniteTransition(label = "recentsCleanSpin")
+                val cleanSpinDeg by cleanSpinTrans.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(680, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "recentsCleanDeg",
+                )
+                val closeInteraction = remember { MutableInteractionSource() }
+                val closePressed by closeInteraction.collectIsPressedAsState()
+                val closeScale by animateFloatAsState(
+                    targetValue = if (closePressed) 0.89f else 1f,
+                    animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+                    label = "recentsCloseScale",
+                )
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -489,30 +663,44 @@ private fun IosRecentsScreen(
                 ) {
                     Surface(
                         onClick = {
+                            if (clearingUnlockedAnim) return@Surface
                             scope.launch {
-                                val (cleared, ramResult) = withContext(Dispatchers.IO) {
+                                clearingUnlockedAnim = true
+                                val deferred = async(Dispatchers.IO) {
                                     val c = RecentAppsTracker.clearUnlocked(context, lockedPkgs)
                                     val r = RamCleaner.clean(context)
                                     c to r
                                 }
-                                refreshTick++
+                                delay(360L)
+                                val (cleared, ramResult) = deferred.await()
+                                val nextRecents = withContext(Dispatchers.Default) {
+                                    RecentAppsTracker.listRecent(context, iconStyle, tintIdx)
+                                }
+                                recents = nextRecents
+                                clearingUnlockedAnim = false
+
                                 val mb = ramResult.freedBytes / 1048576L
-                                val lockedNote = if (lockedPkgs.isNotEmpty()) " (${lockedPkgs.size} terkunci dipertahankan)" else ""
+                                val lockedNote = if (lockedPkgs.isNotEmpty()) " (${lockedPkgs.size} terkunci aman)" else ""
                                 val msg = when {
                                     cleared > 0 && mb >= 10L -> "Dibersihkan $cleared aplikasi · $mb MB RAM bebas$lockedNote"
                                     cleared > 0 -> "Dibersihkan $cleared aplikasi$lockedNote"
                                     lockedPkgs.isNotEmpty() -> "Semua aplikasi tersisa dalam status terkunci"
                                     else -> "Pembersihan RAM selesai"
                                 }
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                cleaningFeedbackMsg = msg
                             }
                         },
+                        interactionSource = cleanInteraction,
                         shape = CircleShape,
-                        color = Color(0x38FFFFFF),
-                        border = BorderStroke(1.2.dp, Color(0x68FFFFFF)),
+                        color = cleanBg,
+                        border = BorderStroke(1.2.dp, if (clearingUnlockedAnim) Color(0xCC7FD0FF) else Color(0x68FFFFFF)),
                         modifier = Modifier
                             .align(Alignment.Center)
                             .heightIn(min = 48.dp)
+                            .graphicsLayer {
+                                scaleX = cleanScale
+                                scaleY = cleanScale
+                            }
                             .testTag("recents_clean_btn"),
                     ) {
                         Row(
@@ -523,12 +711,16 @@ private fun IosRecentsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.CleaningServices,
                                 contentDescription = "Bersihkan aplikasi terbaru",
-                                tint = Color(0xFF7FD0FF),
-                                modifier = Modifier.size(18.dp),
+                                tint = if (clearingUnlockedAnim) Color(0xFFAEE2FF) else Color(0xFF7FD0FF),
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer {
+                                        if (clearingUnlockedAnim) rotationZ = cleanSpinDeg
+                                    },
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Bersihkan",
+                                text = if (clearingUnlockedAnim) "Menyapu…" else "Bersihkan",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = WakanaPalette.White,
@@ -538,12 +730,17 @@ private fun IosRecentsScreen(
 
                     Surface(
                         onClick = onClose,
+                        interactionSource = closeInteraction,
                         shape = CircleShape,
                         color = Color(0x2EFFFFFF),
                         border = BorderStroke(1.dp, Color(0x55FFFFFF)),
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = closeScale
+                                scaleY = closeScale
+                            }
                             .testTag("recents_close_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -678,7 +875,7 @@ private fun StackedRecentCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 5.dp),
+                .padding(horizontal = 3.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Image(
@@ -689,10 +886,10 @@ private fun StackedRecentCard(
                     .size(22.dp)
                     .clip(RoundedCornerShape(6.dp)),
             )
-            Spacer(modifier = Modifier.width(7.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = app.label,
-                style = MaterialTheme.typography.labelLarge,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WakanaPalette.White,
                 maxLines = 1,
