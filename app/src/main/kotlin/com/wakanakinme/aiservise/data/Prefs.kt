@@ -517,9 +517,40 @@ class Prefs private constructor(context: Context) {
         setStr("launcher_dock_pkgs", pkgs.take(5).joinToString(","))
     }
 
+    fun launcherActiveDockGroup(): Int = integer("launcher_active_dock_group", 0).coerceIn(0, 3)
+    fun setLauncherActiveDockGroup(v: Int) = setInt("launcher_active_dock_group", v.coerceIn(0, 3))
+
+    fun launcherFavoriteApps(): List<String> =
+        str("launcher_favorite_pkgs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    fun setLauncherFavoriteApps(pkgs: List<String>) {
+        setStr("launcher_favorite_pkgs", pkgs.distinct().joinToString(","))
+    }
+
+    fun launcherToolAppsCustomized(): Boolean = bool("launcher_tool_pkgs_custom", false)
+    fun launcherToolApps(): List<String> =
+        str("launcher_tool_pkgs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    fun setLauncherToolApps(pkgs: List<String>) {
+        setBool("launcher_tool_pkgs_custom", true)
+        setStr("launcher_tool_pkgs", pkgs.distinct().joinToString(","))
+    }
+
+    fun launcherHealingAppsCustomized(): Boolean = bool("launcher_healing_pkgs_custom", false)
+    fun launcherHealingApps(): List<String> =
+        str("launcher_healing_pkgs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    fun setLauncherHealingApps(pkgs: List<String>) {
+        setBool("launcher_healing_pkgs_custom", true)
+        setStr("launcher_healing_pkgs", pkgs.distinct().joinToString(","))
+    }
+
     data class LauncherCellPos(val page: Int, val row: Int, val col: Int)
 
-    data class WidgetSlotPos(val page: Int, val row: Int)
+    data class WidgetSlotPos(val page: Int, val row: Int, val col: Int = 0)
+
+    fun launcherGridV2Migrated(): Boolean = bool("launcher_grid_v2_migrated", false)
+    fun setLauncherGridV2Migrated(v: Boolean) = setBool("launcher_grid_v2_migrated", v)
 
     fun launcherExtraPages(): Int = integer("launcher_extra_pages", 0).coerceIn(0, 12)
     fun setLauncherExtraPages(v: Int) = setInt("launcher_extra_pages", v.coerceIn(0, 12))
@@ -570,7 +601,7 @@ class Prefs private constructor(context: Context) {
                 val page = coords[0].toIntOrNull()
                 val row = coords[1].toIntOrNull()
                 val col = coords[2].toIntOrNull()
-                if (page != null && row != null && col != null && page >= 0 && row in 0..7 && col in 0..4) {
+                if (page != null && row != null && col != null && page >= 0 && row in 0..11 && col in 0..4) {
                     out[pkg] = LauncherCellPos(page.coerceIn(0, 20), row, col)
                 }
             }
@@ -584,7 +615,7 @@ class Prefs private constructor(context: Context) {
         if (pos == null) {
             slots.remove(pkg)
         } else {
-            val clean = LauncherCellPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 7), pos.col.coerceIn(0, 4))
+            val clean = LauncherCellPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 11), pos.col.coerceIn(0, 4))
             slots[pkg] = clean
             pageMap[pkg] = clean.page
             setStr("launcher_app_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
@@ -600,7 +631,7 @@ class Prefs private constructor(context: Context) {
             "launcher_app_slot_map",
             slots.entries.joinToString(",") {
                 val p = it.value.page.coerceIn(0, 20)
-                val r = it.value.row.coerceIn(0, 7)
+                val r = it.value.row.coerceIn(0, 11)
                 val c = it.value.col.coerceIn(0, 4)
                 "${it.key}=$p:$r:$c"
             },
@@ -678,11 +709,12 @@ class Prefs private constructor(context: Context) {
             if (parts.size != 2) continue
             val id = parts[0].trim()
             val coords = parts[1].trim().split(":")
-            if (id.isNotEmpty() && coords.size == 2) {
+            if (id.isNotEmpty() && (coords.size == 2 || coords.size == 3)) {
                 val page = coords[0].toIntOrNull()
                 val row = coords[1].toIntOrNull()
-                if (page != null && row != null && page >= 0 && row in 0..7) {
-                    out[id] = WidgetSlotPos(page.coerceIn(0, 20), row)
+                val col = if (coords.size == 3) coords[2].toIntOrNull() else 0
+                if (page != null && row != null && col != null && page >= 0 && row in 0..11 && col in 0..4) {
+                    out[id] = WidgetSlotPos(page.coerceIn(0, 20), row, col)
                 }
             }
         }
@@ -695,14 +727,14 @@ class Prefs private constructor(context: Context) {
         if (pos == null) {
             slots.remove(id)
         } else {
-            val clean = WidgetSlotPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 7))
+            val clean = WidgetSlotPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 11), pos.col.coerceIn(0, 4))
             slots[id] = clean
             pageMap[id] = clean.page
             setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
         }
         setStr(
             "launcher_widget_slot_map",
-            slots.entries.joinToString(",") { "${it.key}=${it.value.page}:${it.value.row}" },
+            slots.entries.joinToString(",") { "${it.key}=${it.value.page}:${it.value.row}:${it.value.col}" },
         )
     }
 
@@ -710,7 +742,7 @@ class Prefs private constructor(context: Context) {
         setStr(
             "launcher_widget_slot_map",
             slots.entries.joinToString(",") {
-                "${it.key}=${it.value.page.coerceIn(0, 20)}:${it.value.row.coerceIn(0, 7)}"
+                "${it.key}=${it.value.page.coerceIn(0, 20)}:${it.value.row.coerceIn(0, 11)}:${it.value.col.coerceIn(0, 4)}"
             },
         )
         val pageMap = LinkedHashMap<String, Int>()

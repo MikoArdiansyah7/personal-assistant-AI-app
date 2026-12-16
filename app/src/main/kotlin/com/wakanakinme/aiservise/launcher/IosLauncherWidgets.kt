@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1048,11 +1049,21 @@ fun rememberLauncherWidgetRuntimeState(
     )
 }
 
-fun widgetRowSpan(widgetId: String, photoAspect: Int = 0): Int = when (widgetId) {
-    "clock_row", "network", "controls" -> 1
-    "photo" -> if (photoAspect == 2) 3 else 2
-    "cores" -> 2
+fun widgetRowSpan(
+    widgetId: String,
+    photoAspect: Int = 0,
+    coresCompact: Boolean = false,
+): Int = when (widgetId) {
+    "clock_row", "network", "controls", "waifu", "glance", "assistant", "rings" -> 2
+    "cores" -> if (coresCompact) 2 else 3
+    "photo" -> if (photoAspect == 2) 4 else 3
+    "weather", "specs44" -> 3
     else -> 2
+}
+
+fun widgetColSpan(widgetId: String, photoAspect: Int = 0): Int = when (widgetId) {
+    "photo" -> if (photoAspect == 1) 5 else 2
+    else -> 5
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1089,7 +1100,7 @@ fun SingleLauncherWidgetItem(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .zIndex(if (dragging) 5f else 0f)
             .graphicsLayer {
                 translationX = dragX
@@ -1255,7 +1266,7 @@ fun SingleLauncherWidgetItem(
             "clock_row" -> {
                 val showBatteryInRow = showTelemetryInRow && (showClockInRow || specLayout == 0)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showClockInRow) {
@@ -1264,7 +1275,7 @@ fun SingleLauncherWidgetItem(
                             themeMode = themeMode,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(92.dp)
+                                .fillMaxHeight()
                                 .testTag("launcher_widget_clock"),
                             onClick = runtime.onOpenWakana,
                             onLongClick = longClickHandler,
@@ -1281,7 +1292,7 @@ fun SingleLauncherWidgetItem(
                             themeMode = themeMode,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(92.dp)
+                                .fillMaxHeight()
                                 .testTag("launcher_widget_telemetry"),
                             onClick = runtime.onOpenWakana,
                             onLongClick = longClickHandler,
@@ -1441,14 +1452,14 @@ private fun Specs4x4GlassWidget(
         themeMode = themeMode,
         contentPadding = 6.dp,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .testTag("launcher_widget_specs_4x4"),
         onClick = onOpenWakana,
         onLongClick = onLongClick,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1505,7 +1516,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 28.dp,
+                    ringSize = 26.dp,
                     compact = true,
                 )
                 LiquidRingGauge(
@@ -1516,7 +1527,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFF64B5FF),
                     onClick = onCleanRam,
                     modifier = Modifier.weight(1f),
-                    ringSize = 28.dp,
+                    ringSize = 26.dp,
                     compact = true,
                 )
                 LiquidRingGauge(
@@ -1527,7 +1538,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFFC59BFF),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 28.dp,
+                    ringSize = 26.dp,
                     compact = true,
                 )
                 LiquidRingGauge(
@@ -1538,7 +1549,7 @@ private fun Specs4x4GlassWidget(
                     ringColor = Color(0xFFFF6B8B),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 28.dp,
+                    ringSize = 26.dp,
                     compact = true,
                 )
             }
@@ -1594,14 +1605,14 @@ private fun Specs4x4GlassWidget(
                     border = BorderStroke(1.dp, if (cleaningRam) Color(0xAA7FD0FF) else Color(0x705CE09A)),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 32.dp)
+                        .heightIn(min = 28.dp)
                         .graphicsLayer {
                             scaleX = cleanBtnScale
                             scaleY = cleanBtnScale
                         }
                         .testTag("launcher_specs44_ram_btn"),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 3.dp)) {
                         Text(
                             text = if (cleaningRam) "Menyapu…" else "Bersih RAM",
                             fontSize = 10.sp,
@@ -1615,9 +1626,9 @@ private fun Specs4x4GlassWidget(
                     shape = CircleShape,
                     color = Color(0x28FFFFFF),
                     border = BorderStroke(1.dp, Color(0x55FFFFFF)),
-                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 3.dp)) {
                         Text(
                             text = "Detail Wakana",
                             fontSize = 10.sp,
@@ -1651,16 +1662,12 @@ private fun PhotoGlassWidget(
         }
     }
 
-    val frameModifier = when (aspectMode) {
-        1 -> Modifier.fillMaxWidth().height(126.dp) // 6x4 lebar
-        2 -> Modifier.width(120.dp).height(148.dp) // 4x6 vertikal
-        else -> Modifier.size(144.dp) // 4x4 persegi
-    }
     val sizeLabel = IosLauncherManager.PHOTO_ASPECT_LABELS.getOrElse(aspectMode) { "4×4" }
     val shape = RoundedCornerShape(20.dp)
 
     Box(
-        modifier = frameModifier
+        modifier = Modifier
+            .fillMaxSize()
             .clip(shape)
             .border(
                 width = 1.dp,
@@ -1773,13 +1780,13 @@ private fun WaifuCompanionGlassWidget(
         themeMode = 2,
         contentPadding = 7.dp,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .testTag("launcher_widget_waifu"),
         onClick = onCycleQuote,
         onLongClick = onLongClick,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1939,13 +1946,17 @@ private fun Android18GlanceGlassWidget(
 
     IosGlassWidgetCard(
         themeMode = 1,
+        contentPadding = 7.dp,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .testTag("launcher_widget_android18"),
         onClick = onOpenWakana,
         onLongClick = onLongClick,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2028,10 +2039,10 @@ private fun ExpressivePillChip(
         shape = CircleShape,
         color = if (active) accent.copy(alpha = 0.28f) else Color(0x22FFFFFF),
         border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.8f) else Color(0x33FFFFFF)),
-        modifier = modifier.heightIn(min = 40.dp),
+        modifier = modifier.heightIn(min = 34.dp),
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -2113,6 +2124,7 @@ private fun BatteryDetailsGlassWidget(
     IosGlassWidgetCard(
         modifier = modifier,
         themeMode = themeMode,
+        contentPadding = 7.dp,
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
@@ -2187,10 +2199,14 @@ private fun RingsSystemGlassWidget(
 ) {
     IosGlassWidgetCard(
         themeMode = themeMode,
-        modifier = Modifier.fillMaxWidth().testTag("launcher_widget_rings"),
+        contentPadding = 6.dp,
+        modifier = Modifier.fillMaxSize().testTag("launcher_widget_rings"),
         onLongClick = onLongClick,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2280,7 +2296,8 @@ private fun RingsSystemGlassWidget(
                     ringColor = if (battCharging) Color(0xFF5CE09A) else Color(0xFFFF9F4A),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 44.dp,
+                    ringSize = 30.dp,
+                    compact = true,
                 )
                 LiquidRingGauge(
                     title = "RAM",
@@ -2290,7 +2307,8 @@ private fun RingsSystemGlassWidget(
                     ringColor = Color(0xFF64B5FF),
                     onClick = onCleanRam,
                     modifier = Modifier.weight(1f),
-                    ringSize = 44.dp,
+                    ringSize = 30.dp,
+                    compact = true,
                 )
                 LiquidRingGauge(
                     title = "CPU",
@@ -2300,7 +2318,8 @@ private fun RingsSystemGlassWidget(
                     ringColor = Color(0xFFC59BFF),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 44.dp,
+                    ringSize = 30.dp,
+                    compact = true,
                 )
                 LiquidRingGauge(
                     title = "GPU",
@@ -2310,7 +2329,8 @@ private fun RingsSystemGlassWidget(
                     ringColor = Color(0xFFFF6B8B),
                     onClick = onOpenWakana,
                     modifier = Modifier.weight(1f),
-                    ringSize = 44.dp,
+                    ringSize = 30.dp,
+                    compact = true,
                 )
             }
         }
@@ -2414,11 +2434,12 @@ private fun NetworkAndRamGlassWidget(
 ) {
     IosGlassWidgetCard(
         themeMode = themeMode,
-        modifier = Modifier.fillMaxWidth().testTag("launcher_widget_network"),
+        contentPadding = 8.dp,
+        modifier = Modifier.fillMaxSize().testTag("launcher_widget_network"),
         onLongClick = onLongClick,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -2549,13 +2570,17 @@ private fun CpuGpuCoresGlassWidget(
 ) {
     IosGlassWidgetCard(
         themeMode = themeMode,
+        contentPadding = 8.dp,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .testTag("launcher_widget_cores"),
         onClick = if (!snapshot.shellAvailable) onOpenWakana else null,
         onLongClick = onLongClick,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2708,9 +2733,15 @@ private fun QuickControlsGlassWidget(
     onStandBy: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    IosGlassWidgetCard(themeMode = themeMode, modifier = Modifier.fillMaxWidth(), onLongClick = onLongClick) {
+    IosGlassWidgetCard(
+        themeMode = themeMode,
+        contentPadding = 8.dp,
+        modifier = Modifier.fillMaxSize(),
+        onLongClick = onLongClick,
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             WidgetControlTile(
@@ -2866,16 +2897,15 @@ private fun WeatherDualGlassWidget(
 
     IosGlassWidgetCard(
         themeMode = themeMode,
-        contentPadding = 10.dp,
+        contentPadding = 8.dp,
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 144.dp)
+            .fillMaxSize()
             .testTag("launcher_widget_weather"),
         onLongClick = onLongClick,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2942,7 +2972,9 @@ private fun WeatherDualGlassWidget(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 WeatherCityPanel(
@@ -2951,7 +2983,9 @@ private fun WeatherDualGlassWidget(
                     fallbackTitle = cityNameFallback,
                     loading = loading,
                     accent = Color(0xFF64D2FF),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     onClick = { onOpenCityPicker(0) },
                 )
                 WeatherCityPanel(
@@ -2960,7 +2994,9 @@ private fun WeatherDualGlassWidget(
                     fallbackTitle = jpNameFallback,
                     loading = loading,
                     accent = Color(0xFFFF9CE3),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     onClick = { onOpenCityPicker(1) },
                 )
             }
@@ -2991,8 +3027,8 @@ private fun WeatherCityPanel(
             .background(Color(0x240B111C))
             .border(1.dp, accent.copy(alpha = 0.35f), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3085,9 +3121,9 @@ private fun WakanaWifeAssistantGlassWidget(
 
     IosGlassWidgetCard(
         themeMode = 2,
-        contentPadding = 9.dp,
+        contentPadding = 6.dp,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .testTag("launcher_widget_wakana_assistant"),
         onClick = {
             if (!isActive) {
@@ -3100,8 +3136,8 @@ private fun WakanaWifeAssistantGlassWidget(
         onLongClick = onLongClick,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3113,7 +3149,7 @@ private fun WakanaWifeAssistantGlassWidget(
                     contentDescription = "Avatar Wakana Kinme AI",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .border(
                             width = 1.4.dp,
@@ -3181,16 +3217,16 @@ private fun WakanaWifeAssistantGlassWidget(
                 val preview = if (aiSnap.errorText.isNotBlank()) aiSnap.errorText else aiSnap.subtitleId
                 Text(
                     text = preview,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
                     color = if (aiSnap.errorText.isNotBlank()) Color(0xFFFFA5A5) else WakanaPalette.White,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color(0x24000000))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
 
@@ -3205,11 +3241,11 @@ private fun WakanaWifeAssistantGlassWidget(
                     border = BorderStroke(1.dp, Color(0x70FF9CE3)),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 34.dp)
+                        .heightIn(min = 28.dp)
                         .testTag("launcher_wakana_ai_mic"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -3247,11 +3283,11 @@ private fun WakanaWifeAssistantGlassWidget(
                     border = BorderStroke(1.dp, Color(0x707FD0FF)),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 34.dp)
+                        .heightIn(min = 28.dp)
                         .testTag("launcher_wakana_ai_type"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

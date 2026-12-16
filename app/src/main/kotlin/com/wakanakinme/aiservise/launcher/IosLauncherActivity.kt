@@ -15,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -28,6 +29,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -37,6 +39,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -61,9 +64,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -73,11 +79,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +115,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -140,12 +153,15 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val HOME_GRID_COLS = 5
-private const val HOME_GRID_ROWS = 6
+private const val HOME_GRID_ROWS = 12
+private const val APP_ROW_SPAN = 2
 
 private data class PlacedWidgetItem(
     val widgetId: String,
     val row: Int,
     val rowSpan: Int,
+    val col: Int = 0,
+    val colSpan: Int = 5,
 )
 
 private data class PlacedAppItem(
@@ -183,8 +199,10 @@ private sealed interface FloatingDragItem {
     data class WidgetDrag(
         val widgetId: String,
         val rowSpan: Int,
+        val colSpan: Int,
         override val originPage: Int,
         val originRow: Int,
+        val originCol: Int,
         override val fingerRootX: Float,
         override val fingerRootY: Float,
         override val itemTopLeftOffsetX: Float,
@@ -281,6 +299,21 @@ private fun IosLauncherScreen(
     var homeAliasEnabled by remember { mutableStateOf(prefs.iosLauncherHomeEnabled()) }
     var iosRecentsEnabled by remember { mutableStateOf(prefs.iosRecentsEnabled()) }
 
+    remember {
+        if (!prefs.launcherGridV2Migrated()) {
+            val migratedApps = prefs.launcherAppSlotMap().mapValues { (_, pos) ->
+                Prefs.LauncherCellPos(pos.page, (pos.row * 2).coerceIn(0, HOME_GRID_ROWS - APP_ROW_SPAN), pos.col)
+            }
+            if (migratedApps.isNotEmpty()) prefs.saveAllLauncherAppSlots(migratedApps)
+            val migratedWidgets = prefs.launcherWidgetSlotMap().mapValues { (_, pos) ->
+                Prefs.WidgetSlotPos(pos.page, (pos.row * 2).coerceIn(0, HOME_GRID_ROWS - 1), pos.col)
+            }
+            if (migratedWidgets.isNotEmpty()) prefs.saveAllLauncherWidgetSlots(migratedWidgets)
+            prefs.setLauncherGridV2Migrated(true)
+        }
+        true
+    }
+
     var wClock by remember { mutableStateOf(prefs.launcherWidgetClock()) }
     var wTelemetry by remember { mutableStateOf(prefs.launcherWidgetTelemetry()) }
     var wAtAGlance by remember { mutableStateOf(prefs.launcherWidgetAtAGlance()) }
@@ -300,6 +333,13 @@ private fun IosLauncherScreen(
 
     var allApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
     var dockApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var activeDockGroup by remember { mutableIntStateOf(prefs.launcherActiveDockGroup()) }
+    var favoriteApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var toolApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var healingApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var dockCollectionTick by remember { mutableIntStateOf(0) }
+    var dockGroupEditorTarget by remember { mutableStateOf<Int?>(null) }
+    var drawerCategoryFilter by remember { mutableIntStateOf(0) }
     var extraPages by remember { mutableIntStateOf(prefs.launcherExtraPages()) }
     var appPageMap by remember { mutableStateOf(prefs.launcherAppPageMap()) }
     var appSlotMap by remember { mutableStateOf(prefs.launcherAppSlotMap()) }
@@ -399,8 +439,10 @@ private fun IosLauncherScreen(
                 extraPages = prefs.launcherExtraPages()
                 appPageMap = prefs.launcherAppPageMap()
                 appSlotMap = prefs.launcherAppSlotMap()
+                activeDockGroup = prefs.launcherActiveDockGroup()
                 wallpaperVersion++
                 photoVersion++
+                dockCollectionTick++
                 appCatalogTick++
             }
         }
@@ -424,6 +466,7 @@ private fun IosLauncherScreen(
                         appSlotMap = prefs.launcherAppSlotMap()
                     }
                 }
+                dockCollectionTick++
                 appCatalogTick++
             }
         }
@@ -456,7 +499,20 @@ private fun IosLauncherScreen(
             IosLauncherManager.loadLaunchableApps(context, iconStyle, tintIdx)
         }
         allApps = loaded
-        dockApps = IosLauncherManager.resolveDockApps(context, loaded)
+    }
+
+    LaunchedEffect(allApps, dockCollectionTick) {
+        if (allApps.isEmpty()) {
+            dockApps = emptyList()
+            favoriteApps = emptyList()
+            toolApps = emptyList()
+            healingApps = emptyList()
+        } else {
+            dockApps = IosLauncherManager.resolveDockApps(context, allApps)
+            favoriteApps = IosLauncherManager.resolveFavoriteApps(context, allApps)
+            toolApps = IosLauncherManager.resolveToolApps(context, allApps)
+            healingApps = IosLauncherManager.resolveHealingApps(context, allApps)
+        }
     }
 
     val activeApps = allApps
@@ -676,9 +732,12 @@ private fun IosLauncherScreen(
                 var canvasWidthPx by remember { mutableFloatStateOf(1f) }
                 var canvasHeightPx by remember { mutableFloatStateOf(1f) }
 
+                val coresCompact = !widgetRuntime.cpuGpu.shellAvailable &&
+                    widgetRuntime.cpuGpu.cores.all { it.freqMhz <= 0 }
+
                 val pageLayouts = remember(
                     nonDockApps, extraPages, appPageMap, appSlotMap,
-                    widgetPageMap, widgetSlotMap, enabledWidgetIds, photoAspect,
+                    widgetPageMap, widgetSlotMap, enabledWidgetIds, photoAspect, coresCompact,
                 ) {
                     val maxPinnedAppPage = maxOf(
                         appPageMap.values.maxOrNull() ?: 0,
@@ -698,27 +757,31 @@ private fun IosLauncherScreen(
                             (widgetSlotMap[id]?.page ?: widgetPageMap[id] ?: 0).coerceIn(0, 20) == p
                         }
 
-                        // Place widgets first honoring user-chosen exact rows (top/middle/bottom)
+                        // Place widgets first honoring exact (row, col) and true compact footprint
                         val sortedWidgets = pageWidgets.sortedWith(
                             compareBy<String>(
                                 { if (widgetSlotMap[it]?.page == p) 0 else 1 },
                                 { widgetSlotMap[it]?.row ?: Int.MAX_VALUE },
+                                { widgetSlotMap[it]?.col ?: Int.MAX_VALUE },
                             ),
                         )
                         for (wId in sortedWidgets) {
-                            val span = widgetRowSpan(wId, photoAspect).coerceIn(1, 3)
-                            val maxRow = (HOME_GRID_ROWS - span).coerceAtLeast(0)
-                            val desired = widgetSlotMap[wId]?.takeIf { it.page == p }?.row?.coerceIn(0, maxRow)
-                            val chosenRow = findFreeWidgetRow(occupied, span, desired)
-                            if (chosenRow != null) {
+                            val span = widgetRowSpan(wId, photoAspect, coresCompact).coerceIn(1, 5)
+                            val colSpan = widgetColSpan(wId, photoAspect).coerceIn(1, HOME_GRID_COLS)
+                            val slot = widgetSlotMap[wId]?.takeIf { it.page == p }
+                            val chosen = findFreeWidgetSlot(occupied, span, colSpan, slot?.row, slot?.col)
+                            if (chosen != null) {
+                                val (chosenRow, chosenCol) = chosen
                                 for (r in chosenRow until (chosenRow + span).coerceAtMost(HOME_GRID_ROWS)) {
-                                    for (c in 0 until HOME_GRID_COLS) occupied[r][c] = true
+                                    for (c in chosenCol until (chosenCol + colSpan).coerceAtMost(HOME_GRID_COLS)) {
+                                        occupied[r][c] = true
+                                    }
                                 }
-                                placedWidgets.add(PlacedWidgetItem(wId, chosenRow, span))
+                                placedWidgets.add(PlacedWidgetItem(wId, chosenRow, span, chosenCol, colSpan))
                             }
                         }
 
-                        // Place apps honoring exact (row, col) slots (empty cells preserved freely)
+                        // Place apps honoring exact (row, col) slots with 2-subRow footprint
                         val placedApps = ArrayList<PlacedAppItem>()
                         val pageApps = nonDockApps.filter { app ->
                             val sp = appSlotMap[app.packageName]?.page
@@ -735,15 +798,22 @@ private fun IosLauncherScreen(
                             val slot = appSlotMap[app.packageName]?.takeIf { it.page == p }
                             val chosen = findFreeAppCell(occupied, slot?.row, slot?.col)
                             if (chosen != null) {
-                                occupied[chosen.first][chosen.second] = true
+                                for (dr in 0 until APP_ROW_SPAN) {
+                                    if (chosen.first + dr < HOME_GRID_ROWS) {
+                                        occupied[chosen.first + dr][chosen.second] = true
+                                    }
+                                }
                                 placedApps.add(PlacedAppItem(app, chosen.first, chosen.second))
                             }
                         }
 
                         var hintRow: Int? = null
                         if (p == 0 && placedApps.isEmpty() && placedWidgets.isNotEmpty()) {
-                            for (r in 0 until HOME_GRID_ROWS) {
-                                if ((0 until HOME_GRID_COLS).none { occupied[r][it] }) {
+                            for (r in 0..(HOME_GRID_ROWS - APP_ROW_SPAN)) {
+                                val bothFree = (r until r + APP_ROW_SPAN).all { rr ->
+                                    (0 until HOME_GRID_COLS).none { occupied[rr][it] }
+                                }
+                                if (bothFree) {
                                     hintRow = r
                                     break
                                 }
@@ -752,7 +822,7 @@ private fun IosLauncherScreen(
 
                         out.add(
                             HomePageGridLayout(
-                                widgets = placedWidgets.sortedBy { it.row },
+                                widgets = placedWidgets.sortedWith(compareBy({ it.row }, { it.col })),
                                 apps = placedApps,
                                 freeHintRow = hintRow,
                             ),
@@ -828,6 +898,7 @@ private fun IosLauncherScreen(
 
                 BackHandler {
                     when {
+                        dockGroupEditorTarget != null -> dockGroupEditorTarget = null
                         editingWidgets -> editingWidgets = false
                         searchOpen -> {
                             searchOpen = false
@@ -956,23 +1027,27 @@ private fun IosLauncherScreen(
                                             val cellWPx = canvasWidthPx / HOME_GRID_COLS
                                             val cellHPx = canvasHeightPx / HOME_GRID_ROWS
                                             val localCenterX = (drag.fingerRootX - canvasRootOffsetX - drag.itemTopLeftOffsetX) + cellWPx / 2f
-                                            val localCenterY = (drag.fingerRootY - canvasRootOffsetY - drag.itemTopLeftOffsetY) + cellHPx / 2f
+                                            val topLocalY = drag.fingerRootY - canvasRootOffsetY - drag.itemTopLeftOffsetY
 
                                             when (drag) {
                                                 is FloatingDragItem.AppDrag -> {
-                                                    val targetRow = (localCenterY / cellHPx).toInt().coerceIn(0, HOME_GRID_ROWS - 1)
+                                                    val maxAppRow = (HOME_GRID_ROWS - APP_ROW_SPAN).coerceAtLeast(0)
+                                                    val targetRow = (topLocalY / cellHPx).roundToInt().coerceIn(0, maxAppRow)
                                                     val targetCol = (localCenterX / cellWPx).toInt().coerceIn(0, HOME_GRID_COLS - 1)
                                                     val targetLayout = pageLayouts[dropPage]
-                                                    val hitWidget = targetLayout.widgets.any {
-                                                        targetRow in it.row until (it.row + it.rowSpan)
+                                                    val hitWidget = targetLayout.widgets.any { w ->
+                                                        rangesOverlap(targetRow, APP_ROW_SPAN, w.row, w.rowSpan) &&
+                                                            targetCol in w.col until (w.col + w.colSpan)
                                                     }
                                                     if (hitWidget) {
                                                         Toast.makeText(context, "Area ditempati widget — pilih slot kosong ya", Toast.LENGTH_SHORT).show()
                                                         return@finish
                                                     }
                                                     val nextSlots = appSlotMap.toMutableMap()
-                                                    val occupant = targetLayout.apps.firstOrNull {
-                                                        it.row == targetRow && it.col == targetCol && it.app.packageName != drag.app.packageName
+                                                    val occupant = targetLayout.apps.firstOrNull { other ->
+                                                        other.app.packageName != drag.app.packageName &&
+                                                            other.col == targetCol &&
+                                                            rangesOverlap(targetRow, APP_ROW_SPAN, other.row, APP_ROW_SPAN)
                                                     }
                                                     if (occupant != null) {
                                                         nextSlots[occupant.app.packageName] = Prefs.LauncherCellPos(
@@ -989,21 +1064,25 @@ private fun IosLauncherScreen(
 
                                                 is FloatingDragItem.WidgetDrag -> {
                                                     val maxStartRow = (HOME_GRID_ROWS - drag.rowSpan).coerceAtLeast(0)
-                                                    val topLocalY = drag.fingerRootY - canvasRootOffsetY - drag.itemTopLeftOffsetY
+                                                    val maxStartCol = (HOME_GRID_COLS - drag.colSpan).coerceAtLeast(0)
+                                                    val leftLocalX = drag.fingerRootX - canvasRootOffsetX - drag.itemTopLeftOffsetX
                                                     val targetRow = (topLocalY / cellHPx).roundToInt().coerceIn(0, maxStartRow)
+                                                    val targetCol = (leftLocalX / cellWPx).roundToInt().coerceIn(0, maxStartCol)
                                                     val targetLayout = pageLayouts[dropPage]
                                                     val nextWidgetSlots = widgetSlotMap.toMutableMap()
                                                     val blockingWidget = targetLayout.widgets.firstOrNull { other ->
                                                         other.widgetId != drag.widgetId &&
-                                                            rangesOverlap(targetRow, drag.rowSpan, other.row, other.rowSpan)
+                                                            rangesOverlap(targetRow, drag.rowSpan, other.row, other.rowSpan) &&
+                                                            rangesOverlap(targetCol, drag.colSpan, other.col, other.colSpan)
                                                     }
                                                     if (blockingWidget != null) {
                                                         nextWidgetSlots[blockingWidget.widgetId] = Prefs.WidgetSlotPos(
                                                             drag.originPage,
                                                             drag.originRow.coerceIn(0, (HOME_GRID_ROWS - blockingWidget.rowSpan).coerceAtLeast(0)),
+                                                            drag.originCol.coerceIn(0, (HOME_GRID_COLS - blockingWidget.colSpan).coerceAtLeast(0)),
                                                         )
                                                     }
-                                                    nextWidgetSlots[drag.widgetId] = Prefs.WidgetSlotPos(dropPage, targetRow)
+                                                    nextWidgetSlots[drag.widgetId] = Prefs.WidgetSlotPos(dropPage, targetRow, targetCol)
                                                     widgetSlotMap = nextWidgetSlots
                                                     prefs.saveAllLauncherWidgetSlots(nextWidgetSlots)
                                                     widgetPageMap = prefs.launcherWidgetPageMap()
@@ -1017,11 +1096,15 @@ private fun IosLauncherScreen(
                                             val cellWPx = canvasWidthPx / HOME_GRID_COLS
                                             val cellHPx = canvasHeightPx / HOME_GRID_ROWS
 
-                                            // 1. Background 5x6 interactive empty cells (long-press any slot to place an app or open Home menu!)
+                                            // 1. Background 5x12 interactive empty sub-cells
                                             for (r in 0 until HOME_GRID_ROWS) {
                                                 for (c in 0 until HOME_GRID_COLS) {
-                                                    val cellOccupied = widgetsOnPage.any { r in it.row until (it.row + it.rowSpan) } ||
-                                                        appsOnPage.any { it.row == r && it.col == c }
+                                                    val cellOccupied = widgetsOnPage.any {
+                                                        r in it.row until (it.row + it.rowSpan) &&
+                                                            c in it.col until (it.col + it.colSpan)
+                                                    } || appsOnPage.any {
+                                                        r in it.row until (it.row + APP_ROW_SPAN) && it.col == c
+                                                    }
                                                     if (!cellOccupied) {
                                                         val showSlotOutline = editingWidgets || floatingDrag != null
                                                         Box(
@@ -1032,11 +1115,11 @@ private fun IosLauncherScreen(
                                                                 .then(
                                                                     if (showSlotOutline) {
                                                                         Modifier
-                                                                            .clip(RoundedCornerShape(14.dp))
+                                                                            .clip(RoundedCornerShape(12.dp))
                                                                             .border(
                                                                                 1.dp,
                                                                                 Color(0x28FFFFFF),
-                                                                                RoundedCornerShape(14.dp),
+                                                                                RoundedCornerShape(12.dp),
                                                                             )
                                                                     } else {
                                                                         Modifier
@@ -1047,7 +1130,11 @@ private fun IosLauncherScreen(
                                                                     indication = null,
                                                                     onClick = {
                                                                         if (editingWidgets) {
-                                                                            addToSlotTarget = Prefs.LauncherCellPos(page, r, c)
+                                                                            addToSlotTarget = Prefs.LauncherCellPos(
+                                                                                page,
+                                                                                r.coerceIn(0, HOME_GRID_ROWS - APP_ROW_SPAN),
+                                                                                c,
+                                                                            )
                                                                             addToPageTarget = page
                                                                         }
                                                                     },
@@ -1064,13 +1151,13 @@ private fun IosLauncherScreen(
                                                 when (drag) {
                                                     is FloatingDragItem.AppDrag -> {
                                                         val cx = (drag.fingerRootX - canvasRootOffsetX - drag.itemTopLeftOffsetX) + cellWPx / 2f
-                                                        val cy = (drag.fingerRootY - canvasRootOffsetY - drag.itemTopLeftOffsetY) + cellHPx / 2f
-                                                        val tr = (cy / cellHPx).toInt().coerceIn(0, HOME_GRID_ROWS - 1)
+                                                        val ty = drag.fingerRootY - canvasRootOffsetY - drag.itemTopLeftOffsetY
+                                                        val tr = (ty / cellHPx).roundToInt().coerceIn(0, HOME_GRID_ROWS - APP_ROW_SPAN)
                                                         val tc = (cx / cellWPx).toInt().coerceIn(0, HOME_GRID_COLS - 1)
                                                         Box(
                                                             modifier = Modifier
                                                                 .offset(x = cellW * tc, y = cellH * tr)
-                                                                .size(cellW, cellH)
+                                                                .size(cellW, cellH * APP_ROW_SPAN)
                                                                 .padding(3.dp)
                                                                 .clip(RoundedCornerShape(16.dp))
                                                                 .background(Color(0x407FD0FF))
@@ -1079,13 +1166,16 @@ private fun IosLauncherScreen(
                                                     }
 
                                                     is FloatingDragItem.WidgetDrag -> {
-                                                        val maxStart = (HOME_GRID_ROWS - drag.rowSpan).coerceAtLeast(0)
+                                                        val maxStartRow = (HOME_GRID_ROWS - drag.rowSpan).coerceAtLeast(0)
+                                                        val maxStartCol = (HOME_GRID_COLS - drag.colSpan).coerceAtLeast(0)
                                                         val ty = drag.fingerRootY - canvasRootOffsetY - drag.itemTopLeftOffsetY
-                                                        val tr = (ty / cellHPx).roundToInt().coerceIn(0, maxStart)
+                                                        val lx = drag.fingerRootX - canvasRootOffsetX - drag.itemTopLeftOffsetX
+                                                        val tr = (ty / cellHPx).roundToInt().coerceIn(0, maxStartRow)
+                                                        val tc = (lx / cellWPx).roundToInt().coerceIn(0, maxStartCol)
                                                         Box(
                                                             modifier = Modifier
-                                                                .offset(x = 0.dp, y = cellH * tr)
-                                                                .size(maxWidth, cellH * drag.rowSpan)
+                                                                .offset(x = cellW * tc, y = cellH * tr)
+                                                                .size(cellW * drag.colSpan, cellH * drag.rowSpan)
                                                                 .padding(3.dp)
                                                                 .clip(RoundedCornerShape(22.dp))
                                                                 .background(Color(0x337FD0FF))
@@ -1095,8 +1185,8 @@ private fun IosLauncherScreen(
                                                 }
                                             }
 
-                                            // 3. Widgets placed at their exact rows (top/middle/bottom)
-                                            widgetsOnPage.forEachIndexed { idx, pw ->
+                                            // 3. Widgets placed at exact (row, col) with compact height & width footprints
+                                            widgetsOnPage.forEach { pw ->
                                                 val wId = pw.widgetId
                                                 val isThisDragging = (floatingDrag as? FloatingDragItem.WidgetDrag)?.widgetId == wId
                                                 var itemRootX by remember(wId, page) { mutableFloatStateOf(0f) }
@@ -1104,9 +1194,12 @@ private fun IosLauncherScreen(
 
                                                 Box(
                                                     modifier = Modifier
-                                                        .offset(x = 0.dp, y = cellH * pw.row)
-                                                        .size(width = maxWidth, height = cellH * pw.rowSpan)
-                                                        .padding(vertical = 2.dp)
+                                                        .offset(x = cellW * pw.col, y = cellH * pw.row)
+                                                        .size(width = cellW * pw.colSpan, height = cellH * pw.rowSpan)
+                                                        .padding(
+                                                            horizontal = if (pw.colSpan < HOME_GRID_COLS) 3.dp else 0.dp,
+                                                            vertical = 2.dp,
+                                                        )
                                                         .graphicsLayer { alpha = if (isThisDragging) 0.16f else 1f }
                                                         .onGloballyPositioned { coords ->
                                                             val p = coords.positionInRoot()
@@ -1115,7 +1208,7 @@ private fun IosLauncherScreen(
                                                         }
                                                         .then(
                                                             if (editingWidgets) {
-                                                                Modifier.pointerInput(wId, page, pw.row, pw.rowSpan) {
+                                                                Modifier.pointerInput(wId, page, pw.row, pw.col, pw.rowSpan, pw.colSpan) {
                                                                     var startX = 0f
                                                                     var startY = 0f
                                                                     var curX = 0f
@@ -1129,8 +1222,10 @@ private fun IosLauncherScreen(
                                                                             floatingDrag = FloatingDragItem.WidgetDrag(
                                                                                 widgetId = wId,
                                                                                 rowSpan = pw.rowSpan,
+                                                                                colSpan = pw.colSpan,
                                                                                 originPage = page,
                                                                                 originRow = pw.row,
+                                                                                originCol = pw.col,
                                                                                 fingerRootX = startX,
                                                                                 fingerRootY = startY,
                                                                                 itemTopLeftOffsetX = localStart.x,
@@ -1154,7 +1249,7 @@ private fun IosLauncherScreen(
                                                                     )
                                                                 }
                                                             } else {
-                                                                Modifier.pointerInput(wId, page, pw.row, pw.rowSpan) {
+                                                                Modifier.pointerInput(wId, page, pw.row, pw.col, pw.rowSpan, pw.colSpan) {
                                                                     var startX = 0f
                                                                     var startY = 0f
                                                                     var curX = 0f
@@ -1168,8 +1263,10 @@ private fun IosLauncherScreen(
                                                                             floatingDrag = FloatingDragItem.WidgetDrag(
                                                                                 widgetId = wId,
                                                                                 rowSpan = pw.rowSpan,
+                                                                                colSpan = pw.colSpan,
                                                                                 originPage = page,
                                                                                 originRow = pw.row,
+                                                                                originCol = pw.col,
                                                                                 fingerRootX = startX,
                                                                                 fingerRootY = startY,
                                                                                 itemTopLeftOffsetX = localStart.x,
@@ -1211,12 +1308,12 @@ private fun IosLauncherScreen(
                                                         currentPage = page,
                                                         onMoveUp = {
                                                             val nextRow = (pw.row - 1).coerceAtLeast(0)
-                                                            prefs.setLauncherWidgetSlot(wId, Prefs.WidgetSlotPos(page, nextRow))
+                                                            prefs.setLauncherWidgetSlot(wId, Prefs.WidgetSlotPos(page, nextRow, pw.col))
                                                             widgetSlotMap = prefs.launcherWidgetSlotMap()
                                                         },
                                                         onMoveDown = {
                                                             val nextRow = (pw.row + 1).coerceAtMost((HOME_GRID_ROWS - pw.rowSpan).coerceAtLeast(0))
-                                                            prefs.setLauncherWidgetSlot(wId, Prefs.WidgetSlotPos(page, nextRow))
+                                                            prefs.setLauncherWidgetSlot(wId, Prefs.WidgetSlotPos(page, nextRow, pw.col))
                                                             widgetSlotMap = prefs.launcherWidgetSlotMap()
                                                         },
                                                         onMoveLeftPage = { moveWidgetToPage(wId, (page - 1).coerceAtLeast(0)) },
@@ -1228,13 +1325,13 @@ private fun IosLauncherScreen(
                                                 }
                                             }
 
-                                            // 4. Optional clean quick hint on an empty row on Page 0 only when no apps placed yet
+                                            // 4. Optional clean quick hint on an empty band on Page 0 only when no apps placed yet
                                             val hintRow = pageLayout.freeHintRow
                                             if (hintRow != null && !editingWidgets && appsOnPage.isEmpty()) {
                                                 Box(
                                                     modifier = Modifier
                                                         .offset(x = 0.dp, y = cellH * hintRow)
-                                                        .size(width = maxWidth, height = cellH)
+                                                        .size(width = maxWidth, height = cellH * APP_ROW_SPAN)
                                                         .padding(vertical = 2.dp),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
@@ -1315,7 +1412,7 @@ private fun IosLauncherScreen(
                                                 Box(
                                                     modifier = Modifier
                                                         .offset(x = cellW * pa.col, y = cellH * pa.row)
-                                                        .size(width = cellW, height = cellH)
+                                                        .size(width = cellW, height = cellH * APP_ROW_SPAN)
                                                         .graphicsLayer { alpha = if (isThisDragging) 0.14f else 1f }
                                                         .onGloballyPositioned { coords ->
                                                             val p = coords.positionInRoot()
@@ -1378,6 +1475,12 @@ private fun IosLauncherScreen(
                                 } else {
                                     AllAppsDrawerPage(
                                         allApps = activeApps,
+                                        favoritePkgs = favoriteApps.map { it.packageName }.toSet(),
+                                        toolPkgs = toolApps.map { it.packageName }.toSet(),
+                                        healingPkgs = healingApps.map { it.packageName }.toSet(),
+                                        selectedCategory = drawerCategoryFilter,
+                                        onSelectCategory = { drawerCategoryFilter = it },
+                                        onManageCategory = { cat -> dockGroupEditorTarget = cat },
                                         query = drawerSearchQuery,
                                         onQueryChange = { drawerSearchQuery = it },
                                         onLaunch = { IosLauncherManager.launchApp(context, it) },
@@ -1391,7 +1494,6 @@ private fun IosLauncherScreen(
                             if (floatItem != null) {
                                 val cellW = with(density) { (canvasWidthPx / HOME_GRID_COLS).toDp() }
                                 val cellH = with(density) { (canvasHeightPx / HOME_GRID_ROWS).toDp() }
-                                val pageW = with(density) { canvasWidthPx.toDp() }
                                 val posX = (floatItem.fingerRootX - canvasRootOffsetX - floatItem.itemTopLeftOffsetX).roundToInt()
                                 val posY = (floatItem.fingerRootY - canvasRootOffsetY - floatItem.itemTopLeftOffsetY).roundToInt()
 
@@ -1401,7 +1503,7 @@ private fun IosLauncherScreen(
                                             modifier = Modifier
                                                 .zIndex(120f)
                                                 .offset { IntOffset(posX, posY) }
-                                                .size(cellW, cellH)
+                                                .size(cellW, cellH * APP_ROW_SPAN)
                                                 .graphicsLayer {
                                                     scaleX = 1.14f
                                                     scaleY = 1.14f
@@ -1428,7 +1530,7 @@ private fun IosLauncherScreen(
                                             modifier = Modifier
                                                 .zIndex(120f)
                                                 .offset { IntOffset(posX, posY) }
-                                                .size(pageW, cellH * floatItem.rowSpan)
+                                                .size(cellW * floatItem.colSpan, cellH * floatItem.rowSpan)
                                                 .graphicsLayer {
                                                     scaleX = 0.96f
                                                     scaleY = 0.96f
@@ -1745,7 +1847,7 @@ private fun IosLauncherScreen(
                 }
             }
 
-            // Floating Frosted Liquid Glass Dock (5 slots)
+            // Floating Frosted Liquid Glass Multi-Dock (Utama, Favorit, Apk Tool, Apk Healing)
             val dockFillColors = when (themeMode) {
                 1 -> listOf(Color(0x3820354F), Color(0x220E1624))
                 2 -> listOf(Color(0x3B442144), Color(0x24130D1B))
@@ -1756,6 +1858,12 @@ private fun IosLauncherScreen(
                 2 -> listOf(Color(0x6DFF9CE3), Color(0x188CEBFF))
                 else -> listOf(Color(0x66FFFFFF), Color(0x18FFFFFF))
             }
+            val currentDockApps = when (activeDockGroup) {
+                1 -> favoriteApps
+                2 -> toolApps
+                3 -> healingApps
+                else -> dockApps
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1763,10 +1871,10 @@ private fun IosLauncherScreen(
                     .padding(bottom = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val dockShape = RoundedCornerShape(28.dp)
-                Row(
+                val dockShape = RoundedCornerShape(26.dp)
+                Column(
                     modifier = Modifier
-                        .widthIn(max = 460.dp)
+                        .widthIn(max = 480.dp)
                         .fillMaxWidth()
                         .clip(dockShape)
                         .background(Brush.verticalGradient(colors = dockFillColors))
@@ -1775,19 +1883,192 @@ private fun IosLauncherScreen(
                             brush = Brush.verticalGradient(colors = dockRimColors),
                             shape = dockShape,
                         )
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    dockApps.forEach { app ->
-                        IosAppIconTile(
-                            app = app,
-                            showLabel = false,
-                            compact5Col = true,
-                            onClick = { IosLauncherManager.launchApp(context, app) },
-                            onLongClick = { activeAppMenu = app },
-                            modifier = Modifier.weight(1f),
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            data class DockTabMeta(
+                                val idx: Int,
+                                val label: String,
+                                val icon: ImageVector,
+                                val accent: Color,
+                            )
+                            val dockTabs = listOf(
+                                DockTabMeta(0, "Utama", Icons.Rounded.Apps, WakanaPalette.White),
+                                DockTabMeta(1, "Favorit", Icons.Rounded.Favorite, Color(0xFFFF7DB8)),
+                                DockTabMeta(2, "Apk Tool", Icons.Rounded.Build, Color(0xFF7FD0FF)),
+                                DockTabMeta(3, "Apk Healing", Icons.Rounded.Spa, Color(0xFF5CE09A)),
+                            )
+                            dockTabs.forEach { tab ->
+                                val selected = activeDockGroup == tab.idx
+                                val chipBg by animateColorAsState(
+                                    targetValue = if (selected) tab.accent.copy(alpha = 0.24f) else Color(0x18FFFFFF),
+                                    animationSpec = tween(200),
+                                    label = "dockTabBg_${tab.idx}",
+                                )
+                                val chipBorder by animateColorAsState(
+                                    targetValue = if (selected) tab.accent.copy(alpha = 0.85f) else Color(0x28FFFFFF),
+                                    animationSpec = tween(200),
+                                    label = "dockTabBorder_${tab.idx}",
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(chipBg)
+                                        .border(1.dp, chipBorder, CircleShape)
+                                        .clickable {
+                                            activeDockGroup = tab.idx
+                                            prefs.setLauncherActiveDockGroup(tab.idx)
+                                        }
+                                        .testTag("launcher_dock_tab_${tab.idx}")
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) tab.accent else WakanaPalette.Mist,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) WakanaPalette.White else WakanaPalette.Silver,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        if (activeDockGroup in 1..3) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0x28FFFFFF))
+                                    .border(1.dp, Color(0x4DFFFFFF), CircleShape)
+                                    .clickable { dockGroupEditorTarget = activeDockGroup }
+                                    .testTag("launcher_dock_manage_button")
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "Atur isi dok",
+                                    tint = Color(0xFF7FD0FF),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "Atur",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WakanaPalette.White,
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedContent(
+                        targetState = activeDockGroup to currentDockApps,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.97f,
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+                            )) togetherWith fadeOut(tween(120))
+                        },
+                        label = "dockStripTransition",
+                    ) { (group, items) ->
+                        if (items.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0x16FFFFFF))
+                                    .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        if (group in 1..3) {
+                                            dockGroupEditorTarget = group
+                                        } else {
+                                            pendingScrollPage = computedAppPageCount
+                                        }
+                                    }
+                                    .testTag("launcher_dock_empty_add"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = Color(0xFF7FD0FF),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = when (group) {
+                                            1 -> "Pilih Apk Favorit Anda"
+                                            2 -> "Pilih Apk Tool Anda"
+                                            3 -> "Pilih Apk Healing Anda"
+                                            else -> "Pilih Apk Dock Utama"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = WakanaPalette.White,
+                                    )
+                                }
+                            }
+                        } else if (items.size <= 5) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                items.forEach { app ->
+                                    IosAppIconTile(
+                                        app = app,
+                                        showLabel = false,
+                                        compact5Col = true,
+                                        onClick = { IosLauncherManager.launchApp(context, app) },
+                                        onLongClick = { activeAppMenu = app },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                items(items, key = { "dock_${group}_${it.packageName}" }) { app ->
+                                    IosAppIconTile(
+                                        app = app,
+                                        showLabel = false,
+                                        compact5Col = true,
+                                        onClick = { IosLauncherManager.launchApp(context, app) },
+                                        onLongClick = { activeAppMenu = app },
+                                        modifier = Modifier.width(56.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1797,6 +2078,9 @@ private fun IosLauncherScreen(
     // Long-press app action dialog
     activeAppMenu?.let { app ->
         val inDock = dockApps.any { it.packageName == app.packageName }
+        val inFavorite = favoriteApps.any { it.packageName == app.packageName }
+        val inTool = toolApps.any { it.packageName == app.packageName }
+        val inHealing = healingApps.any { it.packageName == app.packageName }
         val pinnedPage = appPageMap[app.packageName]
         AlertDialog(
             onDismissRequest = { activeAppMenu = null },
@@ -1814,6 +2098,116 @@ private fun IosLauncherScreen(
                             IosLauncherManager.launchApp(context, app)
                         },
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        @Composable
+                        fun DockCollectionToggleChip(
+                            label: String,
+                            active: Boolean,
+                            accent: Color,
+                            modifier: Modifier = Modifier,
+                            onClick: () -> Unit,
+                        ) {
+                            Box(
+                                modifier = modifier
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) accent.copy(alpha = 0.24f) else Color(0x1EFFFFFF))
+                                    .border(
+                                        1.dp,
+                                        if (active) accent.copy(alpha = 0.85f) else Color(0x33FFFFFF),
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable(onClick = onClick)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (active) "✓ $label" else "+ $label",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) accent else WakanaPalette.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        DockCollectionToggleChip(
+                            label = "Favorit",
+                            active = inFavorite,
+                            accent = Color(0xFFFF7DB8),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            val current = prefs.launcherFavoriteApps().toMutableList()
+                            if (inFavorite) {
+                                current.removeAll { it == app.packageName }
+                            } else if (app.packageName !in current) {
+                                current.add(app.packageName)
+                            }
+                            prefs.setLauncherFavoriteApps(current)
+                            dockCollectionTick++
+                            Toast.makeText(
+                                context,
+                                if (inFavorite) "${app.label} dihapus dari Favorit" else "${app.label} masuk Dok Favorit",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+
+                        DockCollectionToggleChip(
+                            label = "Tool",
+                            active = inTool,
+                            accent = Color(0xFF7FD0FF),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            val base = if (prefs.launcherToolAppsCustomized()) {
+                                prefs.launcherToolApps()
+                            } else {
+                                toolApps.map { it.packageName }
+                            }
+                            val current = base.toMutableList()
+                            if (inTool) {
+                                current.removeAll { it == app.packageName }
+                            } else if (app.packageName !in current) {
+                                current.add(app.packageName)
+                            }
+                            prefs.setLauncherToolApps(current)
+                            dockCollectionTick++
+                            Toast.makeText(
+                                context,
+                                if (inTool) "${app.label} dihapus dari Apk Tool" else "${app.label} masuk Dok Apk Tool",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+
+                        DockCollectionToggleChip(
+                            label = "Healing",
+                            active = inHealing,
+                            accent = Color(0xFF5CE09A),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            val base = if (prefs.launcherHealingAppsCustomized()) {
+                                prefs.launcherHealingApps()
+                            } else {
+                                healingApps.map { it.packageName }
+                            }
+                            val current = base.toMutableList()
+                            if (inHealing) {
+                                current.removeAll { it == app.packageName }
+                            } else if (app.packageName !in current) {
+                                current.add(app.packageName)
+                            }
+                            prefs.setLauncherHealingApps(current)
+                            dockCollectionTick++
+                            Toast.makeText(
+                                context,
+                                if (inHealing) "${app.label} dihapus dari Apk Healing" else "${app.label} masuk Dok Apk Healing",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
                     if (!inDock) {
                         if (pinnedPage == null) {
                             WakanaButton(
@@ -1842,7 +2236,7 @@ private fun IosLauncherScreen(
                         }
                     }
                     WakanaButton(
-                        text = if (inDock) "Keluarkan dari Dock" else "Sematkan ke Dock",
+                        text = if (inDock) "Keluarkan dari Dock Utama" else "Sematkan ke Dock Utama",
                         primary = false,
                         onClick = {
                             val current = dockApps.map { it.packageName }.toMutableList()
@@ -1853,7 +2247,7 @@ private fun IosLauncherScreen(
                                 current.add(app.packageName)
                             }
                             prefs.setLauncherDockPackages(current)
-                            dockApps = IosLauncherManager.resolveDockApps(context, activeApps)
+                            dockCollectionTick++
                             activeAppMenu = null
                         },
                     )
@@ -1899,6 +2293,34 @@ private fun IosLauncherScreen(
                 TextButton(onClick = { activeAppMenu = null }) {
                     Text("Batal", color = WakanaPalette.Mist)
                 }
+            },
+        )
+    }
+
+    // Multi-select editor dialog for Dok Favorit, Apk Tool, and Apk Healing
+    dockGroupEditorTarget?.let { group ->
+        val initialSelected = remember(group, favoriteApps, toolApps, healingApps) {
+            when (group) {
+                1 -> favoriteApps.map { it.packageName }
+                2 -> toolApps.map { it.packageName }
+                else -> healingApps.map { it.packageName }
+            }
+        }
+        DockCollectionPickerDialog(
+            group = group,
+            allApps = activeApps,
+            initialSelected = initialSelected,
+            onDismiss = { dockGroupEditorTarget = null },
+            onSave = { selectedPkgs ->
+                when (group) {
+                    1 -> prefs.setLauncherFavoriteApps(selectedPkgs)
+                    2 -> prefs.setLauncherToolApps(selectedPkgs)
+                    else -> prefs.setLauncherHealingApps(selectedPkgs)
+                }
+                activeDockGroup = group
+                prefs.setLauncherActiveDockGroup(group)
+                dockCollectionTick++
+                dockGroupEditorTarget = null
             },
         )
     }
@@ -2639,14 +3061,28 @@ private fun IosAppIconTile(
 @Composable
 private fun AllAppsDrawerPage(
     allApps: List<LauncherAppEntry>,
+    favoritePkgs: Set<String>,
+    toolPkgs: Set<String>,
+    healingPkgs: Set<String>,
+    selectedCategory: Int,
+    onSelectCategory: (Int) -> Unit,
+    onManageCategory: (Int) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
     onLaunch: (LauncherAppEntry) -> Unit,
     onLongPress: (LauncherAppEntry) -> Unit,
 ) {
-    val filtered = remember(allApps, query) {
+    val filtered = remember(allApps, query, selectedCategory, favoritePkgs, toolPkgs, healingPkgs) {
         val q = query.trim()
-        if (q.isEmpty()) allApps else allApps.filter { it.label.contains(q, ignoreCase = true) }
+        allApps.filter { app ->
+            val catOk = when (selectedCategory) {
+                1 -> app.packageName in favoritePkgs
+                2 -> app.packageName in toolPkgs
+                3 -> app.packageName in healingPkgs
+                else -> true
+            }
+            catOk && (q.isEmpty() || app.label.contains(q, ignoreCase = true))
+        }
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -2657,12 +3093,12 @@ private fun AllAppsDrawerPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Semua Apk (${allApps.size})",
+                text = "Semua Apk (${filtered.size})",
                 style = MaterialTheme.typography.titleMedium,
                 color = WakanaPalette.White,
             )
             Text(
-                text = "Aktif saja · Tahan untuk taruh Beranda",
+                text = "Aktif saja · Tahan untuk atur dok",
                 fontSize = 10.sp,
                 color = WakanaPalette.Silver,
             )
@@ -2677,6 +3113,65 @@ private fun AllAppsDrawerPage(
                 .fillMaxWidth()
                 .testTag("launcher_all_apps_search"),
         )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val cats = listOf(
+                Triple(0, "Semua", WakanaPalette.White),
+                Triple(1, "Favorit (${favoritePkgs.size})", Color(0xFFFF7DB8)),
+                Triple(2, "Apk Tool (${toolPkgs.size})", Color(0xFF7FD0FF)),
+                Triple(3, "Apk Healing (${healingPkgs.size})", Color(0xFF5CE09A)),
+            )
+            cats.forEach { (idx, label, accent) ->
+                val sel = selectedCategory == idx
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(CircleShape)
+                        .background(if (sel) accent.copy(alpha = 0.24f) else Color(0x1CFFFFFF))
+                        .border(
+                            1.dp,
+                            if (sel) accent.copy(alpha = 0.85f) else Color(0x30FFFFFF),
+                            CircleShape,
+                        )
+                        .clickable { onSelectCategory(idx) }
+                        .testTag("launcher_drawer_cat_$idx")
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        color = if (sel) WakanaPalette.White else WakanaPalette.Silver,
+                    )
+                }
+            }
+            if (selectedCategory in 1..3) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x287FD0FF))
+                        .border(1.dp, Color(0x887FD0FF), CircleShape)
+                        .clickable { onManageCategory(selectedCategory) }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Atur",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF7FD0FF),
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
         LazyVerticalGrid(
             columns = GridCells.Fixed(5),
@@ -2703,6 +3198,124 @@ private fun AllAppsDrawerPage(
             }
         }
     }
+}
+
+@Composable
+private fun DockCollectionPickerDialog(
+    group: Int,
+    allApps: List<LauncherAppEntry>,
+    initialSelected: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (List<String>) -> Unit,
+) {
+    val title = when (group) {
+        1 -> "Atur Dok Apk Favorit"
+        2 -> "Atur Dok Apk Tool"
+        else -> "Atur Dok Apk Healing"
+    }
+    val accent = when (group) {
+        1 -> Color(0xFFFF7DB8)
+        2 -> Color(0xFF7FD0FF)
+        else -> Color(0xFF5CE09A)
+    }
+    var search by remember { mutableStateOf("") }
+    var selectedOrder by remember(group, initialSelected) { mutableStateOf(initialSelected) }
+    val filtered = remember(allApps, search) {
+        val q = search.trim()
+        if (q.isEmpty()) allApps else allApps.filter {
+            it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xF210141C),
+        title = {
+            Column {
+                Text(text = title, color = WakanaPalette.White)
+                Text(
+                    text = "${selectedOrder.size} aplikasi dipilih (aktif saja)",
+                    fontSize = 11.sp,
+                    color = accent,
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    placeholder = { Text("Cari aplikasi…") },
+                    colors = wakanaFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(filtered, key = { "pick_${group}_${it.packageName}" }) { app ->
+                        val checked = app.packageName in selectedOrder
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (checked) accent.copy(alpha = 0.16f) else Color(0x14FFFFFF))
+                                .clickable {
+                                    selectedOrder = if (checked) {
+                                        selectedOrder.filterNot { it == app.packageName }
+                                    } else {
+                                        selectedOrder + app.packageName
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(
+                                bitmap = app.icon,
+                                contentDescription = app.label,
+                                modifier = Modifier.size(34.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = WakanaPalette.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = app.categoryGroup,
+                                    fontSize = 10.sp,
+                                    color = WakanaPalette.Silver,
+                                    maxLines = 1,
+                                )
+                            }
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = accent,
+                                    uncheckedColor = WakanaPalette.Silver,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(selectedOrder) }) {
+                Text("Simpan", color = accent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = WakanaPalette.Mist)
+            }
+        },
+    )
 }
 
 @Composable
@@ -2789,16 +3402,20 @@ private fun rangesOverlap(aStart: Int, aSpan: Int, bStart: Int, bSpan: Int): Boo
     return aStart < bEnd && bStart < aEnd
 }
 
-private fun findFreeWidgetRow(
+private fun findFreeWidgetSlot(
     occupied: Array<BooleanArray>,
-    span: Int,
+    rowSpan: Int,
+    colSpan: Int,
     desiredRow: Int?,
-): Int? {
-    val maxStart = (HOME_GRID_ROWS - span).coerceAtLeast(0)
-    fun rowFree(startRow: Int): Boolean {
-        if (startRow < 0 || startRow + span > HOME_GRID_ROWS) return false
-        for (r in startRow until startRow + span) {
-            for (c in 0 until HOME_GRID_COLS) {
+    desiredCol: Int?,
+): Pair<Int, Int>? {
+    val maxStartRow = (HOME_GRID_ROWS - rowSpan).coerceAtLeast(0)
+    val maxStartCol = (HOME_GRID_COLS - colSpan).coerceAtLeast(0)
+    fun areaFree(startRow: Int, startCol: Int): Boolean {
+        if (startRow < 0 || startRow + rowSpan > HOME_GRID_ROWS) return false
+        if (startCol < 0 || startCol + colSpan > HOME_GRID_COLS) return false
+        for (r in startRow until startRow + rowSpan) {
+            for (c in startCol until startCol + colSpan) {
                 if (occupied[r][c]) return false
             }
         }
@@ -2806,15 +3423,29 @@ private fun findFreeWidgetRow(
     }
 
     if (desiredRow != null) {
-        val d = desiredRow.coerceIn(0, maxStart)
-        if (rowFree(d)) return d
-        for (offset in 1..maxStart) {
-            if (d + offset <= maxStart && rowFree(d + offset)) return d + offset
-            if (d - offset >= 0 && rowFree(d - offset)) return d - offset
+        val dr = desiredRow.coerceIn(0, maxStartRow)
+        val dc = (desiredCol ?: 0).coerceIn(0, maxStartCol)
+        if (areaFree(dr, dc)) return dr to dc
+        for (c in 0..maxStartCol) {
+            if (areaFree(dr, c)) return dr to c
+        }
+        for (offset in 1..maxStartRow) {
+            if (dr + offset <= maxStartRow) {
+                for (c in 0..maxStartCol) {
+                    if (areaFree(dr + offset, c)) return (dr + offset) to c
+                }
+            }
+            if (dr - offset >= 0) {
+                for (c in 0..maxStartCol) {
+                    if (areaFree(dr - offset, c)) return (dr - offset) to c
+                }
+            }
         }
     } else {
-        for (r in 0..maxStart) {
-            if (rowFree(r)) return r
+        for (r in 0..maxStartRow) {
+            for (c in 0..maxStartCol) {
+                if (areaFree(r, c)) return r to c
+            }
         }
     }
     return null
@@ -2825,22 +3456,34 @@ private fun findFreeAppCell(
     desiredRow: Int?,
     desiredCol: Int?,
 ): Pair<Int, Int>? {
+    val maxStartRow = (HOME_GRID_ROWS - APP_ROW_SPAN).coerceAtLeast(0)
+    fun cellFree(r: Int, c: Int): Boolean {
+        if (r < 0 || r + APP_ROW_SPAN > HOME_GRID_ROWS || c !in 0 until HOME_GRID_COLS) return false
+        for (dr in 0 until APP_ROW_SPAN) {
+            if (occupied[r + dr][c]) return false
+        }
+        return true
+    }
+
     if (desiredRow != null && desiredCol != null) {
-        val rr = desiredRow.coerceIn(0, HOME_GRID_ROWS - 1)
+        val rr = desiredRow.coerceIn(0, maxStartRow)
         val cc = desiredCol.coerceIn(0, HOME_GRID_COLS - 1)
-        if (!occupied[rr][cc]) return rr to cc
+        if (cellFree(rr, cc)) return rr to cc
+        val rowSpanCount = maxStartRow + 1
+        val startIdx = rr * HOME_GRID_COLS + cc
+        val total = rowSpanCount * HOME_GRID_COLS
+        for (step in 1 until total) {
+            val idx = (startIdx + step) % total
+            val r = idx / HOME_GRID_COLS
+            val c = idx % HOME_GRID_COLS
+            if (cellFree(r, c)) return r to c
+        }
+        return null
     }
-    val startIdx = if (desiredRow != null && desiredCol != null) {
-        desiredRow.coerceIn(0, HOME_GRID_ROWS - 1) * HOME_GRID_COLS + desiredCol.coerceIn(0, HOME_GRID_COLS - 1)
-    } else {
-        0
-    }
-    val total = HOME_GRID_ROWS * HOME_GRID_COLS
-    for (step in 0 until total) {
-        val idx = (startIdx + step) % total
-        val r = idx / HOME_GRID_COLS
-        val c = idx % HOME_GRID_COLS
-        if (!occupied[r][c]) return r to c
+    for (r in 0..maxStartRow) {
+        for (c in 0 until HOME_GRID_COLS) {
+            if (cellFree(r, c)) return r to c
+        }
     }
     return null
 }

@@ -189,6 +189,18 @@ object IosLauncherManager {
         if (pkg in locked) {
             prefs.setLauncherLockedRecentPackages(locked - pkg)
         }
+        val fav = prefs.launcherFavoriteApps()
+        if (pkg in fav) {
+            prefs.setLauncherFavoriteApps(fav.filterNot { it == pkg })
+        }
+        if (prefs.launcherToolAppsCustomized()) {
+            val tools = prefs.launcherToolApps()
+            if (pkg in tools) prefs.setLauncherToolApps(tools.filterNot { it == pkg })
+        }
+        if (prefs.launcherHealingAppsCustomized()) {
+            val healing = prefs.launcherHealingApps()
+            if (pkg in healing) prefs.setLauncherHealingApps(healing.filterNot { it == pkg })
+        }
         RecentAppsTracker.removePackage(ctx, pkg)
     }
 
@@ -279,6 +291,65 @@ object IosLauncherManager {
         }
         return picked
     }
+
+    fun resolveFavoriteApps(ctx: Context, allApps: List<LauncherAppEntry>): List<LauncherAppEntry> {
+        val prefs = Prefs.get(ctx)
+        val byPkg = allApps.associateBy { it.packageName }
+        return prefs.launcherFavoriteApps().mapNotNull { byPkg[it] }
+    }
+
+    fun resolveToolApps(ctx: Context, allApps: List<LauncherAppEntry>): List<LauncherAppEntry> {
+        val prefs = Prefs.get(ctx)
+        val byPkg = allApps.associateBy { it.packageName }
+        if (prefs.launcherToolAppsCustomized()) {
+            return prefs.launcherToolApps().mapNotNull { byPkg[it] }
+        }
+        return allApps.filter { app ->
+            val pkg = app.packageName.lowercase(Locale.ROOT)
+            val lbl = app.label.lowercase(Locale.ROOT)
+            pkg == ctx.packageName.lowercase(Locale.ROOT) ||
+                TOOL_KEYWORDS.any { pkg.contains(it) || lbl.contains(it) } ||
+                app.categoryGroup == "Produktivitas"
+        }.sortedWith(
+            compareBy<LauncherAppEntry>(
+                { if (it.packageName == ctx.packageName) 0 else 1 },
+                { it.label.lowercase(Locale.getDefault()) },
+            ),
+        ).take(12)
+    }
+
+    fun resolveHealingApps(ctx: Context, allApps: List<LauncherAppEntry>): List<LauncherAppEntry> {
+        val prefs = Prefs.get(ctx)
+        val byPkg = allApps.associateBy { it.packageName }
+        if (prefs.launcherHealingAppsCustomized()) {
+            return prefs.launcherHealingApps().mapNotNull { byPkg[it] }
+        }
+        return allApps.filter { app ->
+            val pkg = app.packageName.lowercase(Locale.ROOT)
+            val lbl = app.label.lowercase(Locale.ROOT)
+            app.categoryGroup == "Game" ||
+                app.categoryGroup == "Hiburan & Media" ||
+                app.categoryGroup == "Sosial & Hiburan" ||
+                HEALING_KEYWORDS.any { pkg.contains(it) || lbl.contains(it) }
+        }.sortedBy { it.label.lowercase(Locale.getDefault()) }.take(12)
+    }
+
+    private val TOOL_KEYWORDS = listOf(
+        "shizuku", "termux", "zarchiver", "mt.plus", "bin.mt", "apktool",
+        "luckypatcher", "npmanager", "manager", "file", "files", "terminal",
+        "shell", "adb", "devcheck", "aida", "cpuz", "speedtest", "cleaner",
+        "booster", "settings", "setelan", "calculator", "kalkulator",
+        "compass", "editor", "note", "catatan", "vpn", "browser", "chrome",
+    )
+
+    private val HEALING_KEYWORDS = listOf(
+        "youtube", "revanced", "spotify", "joox", "resso", "music", "musik",
+        "tiktok", "bilibili", "netflix", "viu", "iqiyi", "wetv", "crunchyroll",
+        "anime", "manga", "tachiyomi", "mihon", "kotatsu", "webtoon", "wattpad",
+        "game", "pubg", "mobilelegends", "mlbb", "genshin", "honkai", "starrail",
+        "zenless", "bluearchive", "nikke", "wuthering", "roblox", "minecraft",
+        "discord", "instagram", "reddit", "pinterest",
+    )
 
     fun launchApp(ctx: Context, entry: LauncherAppEntry): Boolean {
         return try {
