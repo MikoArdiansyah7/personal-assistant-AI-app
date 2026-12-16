@@ -2098,6 +2098,16 @@ private fun IosLauncherScreen(
                             IosLauncherManager.launchApp(context, app)
                         },
                     )
+                    WakanaButton(
+                        text = "Buka Jendela Mengambang (Freeform)",
+                        primary = false,
+                        onClick = {
+                            activeAppMenu = null
+                            val res = com.wakanakinme.aiservise.pro.FreeformWindowLauncher.launchInFreeform(context, app)
+                            Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.testTag("launcher_app_open_freeform_button"),
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

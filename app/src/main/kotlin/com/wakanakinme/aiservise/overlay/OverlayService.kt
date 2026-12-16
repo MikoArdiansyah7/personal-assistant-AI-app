@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import com.wakanakinme.aiservise.R
+import com.wakanakinme.aiservise.ai.GameScreenTranslator
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
@@ -23,10 +24,11 @@ import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 
-/** Foreground service that keeps the floating ball and/or Dynamic Island alive. */
+/** Foreground service that keeps the floating ball, Dynamic Island, and Game Translator alive. */
 class OverlayService : Service() {
     private var controller: OverlayController? = null
     private var islandController: DynamicIslandController? = null
+    private var gameTranslateOverlay: GameTranslateOverlay? = null
     private var tintOverlay: ScreenTintOverlay? = null
     private var fpsHeld = false
     private var hidden = false
@@ -58,6 +60,8 @@ class OverlayService : Service() {
         if (ACTION_STOP == action) {
             prefs.setOverlayEnabled(false)
             prefs.setIslandEnabled(false)
+            prefs.setGameTranslateOverlayEnabled(false)
+            GameScreenTranslator.hidePanel()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -69,7 +73,7 @@ class OverlayService : Service() {
         syncModules()
         val hasProSvc = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
             prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
-        if (controller == null && islandController == null && !hasProSvc) {
+        if (controller == null && islandController == null && gameTranslateOverlay == null && !hasProSvc) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -84,6 +88,7 @@ class OverlayService : Service() {
         val prefs = Prefs.get(this)
         val wantBubble = prefs.overlayEnabled()
         val wantIsland = prefs.islandEnabled()
+        val wantGameTranslate = prefs.gameTranslateOverlayEnabled() || GameScreenTranslator.current().panelVisible
 
         if (wantBubble && controller == null) {
             controller = OverlayController(this).also {
@@ -101,6 +106,15 @@ class OverlayService : Service() {
         } else if (!wantIsland && islandController != null) {
             islandController?.destroy()
             islandController = null
+        }
+
+        if (wantGameTranslate) {
+            val gto = gameTranslateOverlay ?: GameTranslateOverlay(this).also { gameTranslateOverlay = it }
+            gto.show()
+            gto.syncPrefs()
+        } else if (gameTranslateOverlay != null) {
+            gameTranslateOverlay?.destroy()
+            gameTranslateOverlay = null
         }
 
         val wantTint = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 || prefs.keepAwakeEnabled()
@@ -133,6 +147,8 @@ class OverlayService : Service() {
         controller = null
         islandController?.destroy()
         islandController = null
+        gameTranslateOverlay?.destroy()
+        gameTranslateOverlay = null
         tintOverlay?.destroy()
         tintOverlay = null
         Prefs.get(this).let {
@@ -192,9 +208,11 @@ class OverlayService : Service() {
         val prefs = Prefs.get(this)
         val hasBubble = prefs.overlayEnabled()
         val hasIsland = prefs.islandEnabled()
+        val hasGameTrans = prefs.gameTranslateOverlayEnabled()
         val statusMsg = when {
             hasBubble && hasIsland -> if (hidden) "Dynamic Island aktif (bola tersembunyi)" else "Bola melayang & Dynamic Island aktif"
             hasIsland -> "Dynamic Island aktif"
+            hasGameTrans && !hasBubble -> "Gelembung Terjemah Game 文A aktif"
             hidden -> "Bola disembunyikan sementara"
             else -> "Bola melayang aktif"
         }
@@ -258,7 +276,8 @@ class OverlayService : Service() {
             val prefs = Prefs.get(c)
             val needPro = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
                 prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
-            if (prefs.overlayEnabled() || prefs.islandEnabled() || needPro) {
+            val needGameTrans = prefs.gameTranslateOverlayEnabled() || GameScreenTranslator.current().panelVisible
+            if (prefs.overlayEnabled() || prefs.islandEnabled() || needGameTrans || needPro) {
                 if (Perms.canDrawOverlays(c) || needPro) {
                     val inst = instance
                     if (inst != null) {
@@ -274,11 +293,24 @@ class OverlayService : Service() {
         }
 
         @JvmStatic
+        fun ensureGameTranslateShown(c: Context) {
+            if (!Perms.canDrawOverlays(c)) return
+            val inst = instance
+            if (inst != null) {
+                inst.syncModules()
+                inst.updateNotification()
+            } else {
+                start(c)
+            }
+        }
+
+        @JvmStatic
         fun applyNow() {
             val inst = instance ?: return
             inst.syncModules()
             inst.controller?.applyPrefs()
             inst.islandController?.applyPrefs()
+            inst.gameTranslateOverlay?.syncPrefs()
             inst.updateNotification()
         }
 
@@ -299,6 +331,7 @@ class OverlayService : Service() {
             val inst = instance ?: return
             inst.controller?.setCaptureHidden(hidden)
             inst.islandController?.setCaptureHidden(hidden)
+            inst.gameTranslateOverlay?.setCaptureHidden(hidden)
         }
 
         @JvmStatic

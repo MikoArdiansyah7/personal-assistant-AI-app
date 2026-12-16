@@ -128,6 +128,9 @@ class Prefs private constructor(context: Context) {
     fun setRecCodec(v: Int) = setInt("rec_codec", v)
     fun recFps(): Int = integer("rec_fps", 30)
     fun setRecFps(v: Int) = setInt("rec_fps", v)
+    /** True = lock CFR via extra EGL/GLES pass; false (default) = lightweight direct encoder surface. */
+    fun recCfrGlEnabled(): Boolean = bool("rec_cfr_gl_enabled", false)
+    fun setRecCfrGlEnabled(v: Boolean) = setBool("rec_cfr_gl_enabled", v)
     fun recAudioOn(): Boolean = bool("rec_audio_on", true)
     fun setRecAudioOn(v: Boolean) = setBool("rec_audio_on", v)
     fun recAudioKbps(): Int = integer("rec_audio_kbps", 128)
@@ -448,6 +451,8 @@ class Prefs private constructor(context: Context) {
     // ---- wakana kinme ai voice assistant (off by default for zero load) ----
     fun wakanaAiAssistantEnabled(): Boolean = bool("wakana_ai_assistant_on", false)
     fun setWakanaAiAssistantEnabled(v: Boolean) = setBool("wakana_ai_assistant_on", v)
+    fun wakanaAutoVoiceContinue(): Boolean = bool("wakana_auto_voice_continue", true)
+    fun setWakanaAutoVoiceContinue(v: Boolean) = setBool("wakana_auto_voice_continue", v)
 
     fun launcherWeatherCityIdx(): Int = integer("launcher_weather_city_idx", 0).coerceAtLeast(0)
     fun setLauncherWeatherCityIdx(v: Int) = setInt("launcher_weather_city_idx", v.coerceAtLeast(0))
@@ -750,6 +755,53 @@ class Prefs private constructor(context: Context) {
             pageMap[k] = v.page.coerceIn(0, 20)
         }
         setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
+    }
+
+    // ---- freeform floating window launcher ----
+    /** 0 = Kecil, 1 = Sedang, 2 = Besar, 3 = Kustom dp */
+    fun freeformPreset(): Int = integer("freeform_preset", 1).coerceIn(0, 3)
+    fun setFreeformPreset(v: Int) = setInt("freeform_preset", v.coerceIn(0, 3))
+
+    fun freeformWidthDp(): Int = integer("freeform_width_dp", 360).coerceIn(200, 1200)
+    fun setFreeformWidthDp(v: Int) = setInt("freeform_width_dp", v.coerceIn(200, 1200))
+
+    fun freeformHeightDp(): Int = integer("freeform_height_dp", 540).coerceIn(220, 1600)
+    fun setFreeformHeightDp(v: Int) = setInt("freeform_height_dp", v.coerceIn(220, 1600))
+
+    /** 0 = Tengah, 1 = Kiri Atas, 2 = Kanan Atas, 3 = Kiri Bawah, 4 = Kanan Bawah */
+    fun freeformAnchor(): Int = integer("freeform_anchor", 0).coerceIn(0, 4)
+    fun setFreeformAnchor(v: Int) = setInt("freeform_anchor", v.coerceIn(0, 4))
+
+    fun freeformMultipleTask(): Boolean = bool("freeform_multiple_task", true)
+    fun setFreeformMultipleTask(v: Boolean) = setBool("freeform_multiple_task", v)
+
+    fun freeformDeckPackages(): List<String> {
+        val raw = str("freeform_deck_packages", "")
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
+    }
+
+    fun setFreeformDeckPackages(pkgs: List<String>) {
+        setStr(
+            "freeform_deck_packages",
+            pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5).joinToString(","),
+        )
+    }
+
+    // ---- game screen translator (JP/EN/CN/KR -> ID, off by default for zero load) ----
+    fun gameTranslateOverlayEnabled(): Boolean = bool("game_translate_overlay", false)
+    fun setGameTranslateOverlayEnabled(v: Boolean) = setBool("game_translate_overlay", v)
+
+    fun gameTranslateShowOriginal(): Boolean = bool("game_translate_show_orig", false)
+    fun setGameTranslateShowOriginal(v: Boolean) = setBool("game_translate_show_orig", v)
+
+    fun gameTranslateBubbleXf(): Float = flt("game_tr_xf", 0.96f).coerceIn(0f, 1f)
+    fun gameTranslateBubbleYf(): Float = flt("game_tr_yf", 0.36f).coerceIn(0f, 1f)
+    fun setGameTranslateBubblePos(xf: Float, yf: Float) {
+        sp.edit()
+            .putFloat("game_tr_xf", xf.coerceIn(0f, 1f))
+            .putFloat("game_tr_yf", yf.coerceIn(0f, 1f))
+            .apply()
     }
 
     // ---- app ----

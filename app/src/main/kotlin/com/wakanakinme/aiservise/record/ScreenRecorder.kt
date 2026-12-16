@@ -243,8 +243,8 @@ internal class ScreenRecorder(
                 }
             }
 
-            val cfrTag = if (cfrPacer != null) " (CFR terkunci)" else ""
-            summaryText = "$outW×$outH · $outFps fps$cfrTag · ${RecorderMath.codecName(outCodec)} · " +
+            val modeTag = if (cfrPacer != null) " (CFR GL)" else " (Langsung)"
+            summaryText = "$outW×$outH · $outFps fps$modeTag · ${RecorderMath.codecName(outCodec)} · " +
                 "${cfg.videoKbps / 1000} Mbps" +
                 if (audio) " · ${audioLabel()}" else " · tanpa audio"
             Dbg.d(
@@ -385,22 +385,29 @@ internal class ScreenRecorder(
                     outCodec = codec
                     val rawSurface = inSurface
                     if (rawSurface != null) {
-                        val pacer = CfrSurfacePacer(
-                            encoderSurface = rawSurface,
-                            width = sz.w,
-                            height = sz.h,
-                            targetFps = fps,
-                            onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
-                        )
-                        if (pacer.start() && pacer.inputSurface != null) {
-                            cfrPacer = pacer
-                            captureSurface = pacer.inputSurface
-                            encoderLine += " [CFR terkunci $fps fps]"
-                            Dbg.d(TAG, "CFR aktif: terkunci tepat $fps fps (${sz.w}x${sz.h})")
+                        if (cfg.cfrGlEnabled) {
+                            val pacer = CfrSurfacePacer(
+                                encoderSurface = rawSurface,
+                                width = sz.w,
+                                height = sz.h,
+                                targetFps = fps,
+                                onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
+                            )
+                            if (pacer.start() && pacer.inputSurface != null) {
+                                cfrPacer = pacer
+                                captureSurface = pacer.inputSurface
+                                encoderLine += " [CFR GL $fps fps]"
+                                Dbg.d(TAG, "CFR GL aktif: $fps fps (${sz.w}x${sz.h})")
+                            } else {
+                                cfrPacer = null
+                                captureSurface = rawSurface
+                                Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
+                            }
                         } else {
                             cfrPacer = null
                             captureSurface = rawSurface
-                            Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
+                            encoderLine += " [Langsung tanpa GL]"
+                            Dbg.d(TAG, "Mode langsung zero-copy aktif: $fps fps (${sz.w}x${sz.h})")
                         }
                     }
                     if (codec != cfg.codec) {
@@ -435,11 +442,19 @@ internal class ScreenRecorder(
             f.setInteger(MediaFormat.KEY_BIT_RATE, bps)
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            if (level >= 1 && info.vbr) {
-                f.setInteger(
-                    MediaFormat.KEY_BITRATE_MODE,
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                )
+            if (level >= 1) {
+                if (!cfg.cfrGlEnabled && Build.VERSION.SDK_INT >= 29) {
+                    f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
+                }
+                if (!cfg.cfrGlEnabled) {
+                    f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+                }
+                if (info.vbr) {
+                    f.setInteger(
+                        MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                    )
+                }
             }
             enc = MediaCodec.createByCodecName(info.name)
             enc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -447,7 +462,8 @@ internal class ScreenRecorder(
             enc.start()
             vEnc = enc
             inSurface = s
-            encoderLine = "${info.name}${if (info.hardware) " (hardware)" else " (software)"}, $sz, $fps fps CFR, ${RecorderMath.codecName(codec)}, ${bps / 1000} kbps, tingkat $level"
+            val modeLabel = if (cfg.cfrGlEnabled) "CFR GL" else "langsung"
+            encoderLine = "${info.name}${if (info.hardware) " (hardware)" else " (software)"}, $sz, $fps fps ($modeLabel), ${RecorderMath.codecName(codec)}, ${bps / 1000} kbps, tingkat $level"
             Dbg.d(TAG, "encoder $encoderLine")
             null
         } catch (t: Throwable) {
@@ -583,7 +599,7 @@ internal class ScreenRecorder(
         val s = sink ?: return@Runnable
         try {
             while (true) {
-                val i = enc.dequeueOutputBuffer(bi, 10000)
+                val i = enc.dequeueOutputBuffer(bi, 25000)
                 if (i == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     r.tick()
                     if (SystemClock.elapsedRealtime() > videoEosDeadline) break
@@ -655,7 +671,7 @@ internal class ScreenRecorder(
                 flushPendingAudio()
                 rot?.tick()
                 try {
-                    Thread.sleep(4)
+                    Thread.sleep(10)
                 } catch (_: InterruptedException) {
                 }
             }
@@ -666,7 +682,7 @@ internal class ScreenRecorder(
                 drainAudio(bi)
                 flushPendingAudio()
                 try {
-                    Thread.sleep(5)
+                    Thread.sleep(8)
                 } catch (_: InterruptedException) {
                 }
             }
@@ -764,16 +780,17 @@ internal class ScreenRecorder(
         override fun run() {
             if (stopping.get()) return
             val now = SystemClock.elapsedRealtime()
-            if (now - lastFrameMs > 3500 && now - lastRecreateMs > 3500 && !resuming.get()) {
+            val idleStallMs = if (firstSegment) 12000L else 5000L
+            if (now - lastFrameMs > idleStallMs && now - lastRecreateMs > idleStallMs && !resuming.get()) {
                 lastRecreateMs = now
                 recreateDisplay()
             }
-            if (!stopping.get()) monH?.postDelayed(this, 1500)
+            if (!stopping.get()) monH?.postDelayed(this, 2500)
         }
     }
 
     private fun recreateDisplay() {
-        if (recreateCount < 10) projLog("tidak ada gambar baru lebih dari 3,5 detik; aplikasi di depan: ${fgApp()}")
+        if (recreateCount < 10) projLog("tidak ada gambar baru terlalu lama; aplikasi di depan: ${fgApp()}")
         val p = projection
         if (p == null || Build.VERSION.SDK_INT >= 34) return
         if (!resuming.compareAndSet(false, true)) return

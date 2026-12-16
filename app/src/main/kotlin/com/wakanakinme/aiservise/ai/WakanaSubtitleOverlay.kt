@@ -46,6 +46,7 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
     private var popupCard: LinearLayout? = null
 
     private lateinit var phaseBadge: TextView
+    private lateinit var autoChip: TextView
     private lateinit var historyScroll: ScrollView
     private lateinit var historyList: LinearLayout
     private lateinit var micBar: View
@@ -59,6 +60,7 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
     private var lastSnapshot = WakanaUiSnapshot()
     private var lastRenderedHistoryCount = -1
     private var lastRenderedPhase = WakanaPhase.SLEEPING
+    private var lastRenderedWakeHearing = false
 
     private var orbX = -1
     private var orbY = -1
@@ -107,15 +109,16 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
 
     private fun updateOrbVisual(snap: WakanaUiSnapshot) {
         val orb = orbView ?: return
-        val strokeColor = when (snap.phase) {
-            WakanaPhase.LISTENING_COMMAND -> 0xEE5CE09A.toInt()
-            WakanaPhase.THINKING -> 0xEE7FD0FF.toInt()
-            WakanaPhase.ERROR -> 0xEEFF7A7A.toInt()
+        val hearingNow = snap.phase == WakanaPhase.LISTENING_COMMAND || snap.wakeHearing
+        val strokeColor = when {
+            hearingNow -> 0xEE5CE09A.toInt()
+            snap.phase == WakanaPhase.THINKING -> 0xEE7FD0FF.toInt()
+            snap.phase == WakanaPhase.ERROR -> 0xEEFF7A7A.toInt()
             else -> 0xCCFF9CE3.toInt()
         }
-        val bgColor = when (snap.phase) {
-            WakanaPhase.LISTENING_COMMAND -> 0xB8183A2A.toInt()
-            WakanaPhase.THINKING -> 0xB8132B3E.toInt()
+        val bgColor = when {
+            hearingNow -> 0xB8183A2A.toInt()
+            snap.phase == WakanaPhase.THINKING -> 0xB8132B3E.toInt()
             else -> 0xA8261229.toInt()
         }
         orb.background = GradientDrawable().apply {
@@ -123,25 +126,39 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
             setColor(bgColor)
             setStroke(Ui.dp(ctx, 1.8f), strokeColor)
         }
-        orb.text = when (snap.phase) {
-            WakanaPhase.LISTENING_COMMAND -> "◉"
-            WakanaPhase.THINKING -> "…"
+        orb.text = when {
+            hearingNow -> "◉"
+            snap.phase == WakanaPhase.THINKING -> "…"
             else -> "♡"
         }
         orb.setTextColor(strokeColor)
     }
 
     private fun updatePopupContent(snap: WakanaUiSnapshot) {
-        val (phaseLabel, phaseColor) = when (snap.phase) {
-            WakanaPhase.SLEEPING -> "TIDUR" to 0xFF9EA7B3.toInt()
-            WakanaPhase.PASSIVE_WAKE -> "SIAGA · TEKS" to 0xFFFFB8EB.toInt()
-            WakanaPhase.LISTENING_COMMAND -> "MENDENGAR ANATA…" to 0xFF5CE09A.toInt()
-            WakanaPhase.THINKING -> "MENGETIK…" to 0xFF7FD0FF.toInt()
-            WakanaPhase.SPEAKING -> "AKTIF ♡" to 0xFFFFB8EB.toInt()
-            WakanaPhase.ERROR -> "PERLU CEK" to 0xFFFF8F8F.toInt()
+        val (phaseLabel, phaseColor) = when {
+            snap.phase == WakanaPhase.SLEEPING -> "TIDUR" to 0xFF9EA7B3.toInt()
+            snap.phase == WakanaPhase.LISTENING_COMMAND -> "MENDENGAR ANATA…" to 0xFF5CE09A.toInt()
+            snap.wakeHearing -> "WAKANA DENGAR…" to 0xFF5CE09A.toInt()
+            snap.phase == WakanaPhase.THINKING -> "MENGETIK…" to 0xFF7FD0FF.toInt()
+            snap.phase == WakanaPhase.SPEAKING -> "AKTIF ♡" to 0xFFFFB8EB.toInt()
+            snap.phase == WakanaPhase.ERROR -> "PERLU CEK" to 0xFFFF8F8F.toInt()
+            !snap.autoVoiceContinue -> "MANUAL · TEKS" to 0xFFB5BECC.toInt()
+            snap.passiveVadMode -> "SIAGA · VAD" to 0xFFFFB8EB.toInt()
+            else -> "PANGGIL WAKANA" to 0xFFFFB8EB.toInt()
         }
         phaseBadge.text = phaseLabel
         phaseBadge.setTextColor(phaseColor)
+
+        val autoOn = snap.autoVoiceContinue
+        autoChip.text = if (autoOn) "Auto" else "Manual"
+        val autoTxt = if (autoOn) 0xFF8CFFBE.toInt() else 0xFFB8C0CC.toInt()
+        val autoBg = if (autoOn) 0x455CE09A else 0x33FFFFFF
+        autoChip.setTextColor(autoTxt)
+        autoChip.background = GradientDrawable().apply {
+            setColor(autoBg)
+            cornerRadius = Ui.dp(ctx, 16f).toFloat()
+            setStroke(Ui.dp(ctx, 1f), autoTxt and 0x88FFFFFF.toInt())
+        }
 
         val listening = snap.phase == WakanaPhase.LISTENING_COMMAND
         micBtn.text = if (listening) "Kirim Suara" else "Bicara"
@@ -154,18 +171,22 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
             setStroke(Ui.dp(ctx, 1f), micTxt and 0x99FFFFFF.toInt())
         }
 
-        if (listening) {
+        if (listening || snap.wakeHearing) {
             micBar.visibility = View.VISIBLE
-            val frac = snap.micLevel.coerceIn(0.08f, 1f)
+            val frac = snap.micLevel.coerceIn(0.10f, 1f)
             micBar.scaleX = frac
         } else {
             micBar.visibility = View.GONE
         }
 
         val histSize = snap.chatHistory.size
-        if (histSize != lastRenderedHistoryCount || snap.phase != lastRenderedPhase) {
+        if (histSize != lastRenderedHistoryCount ||
+            snap.phase != lastRenderedPhase ||
+            snap.wakeHearing != lastRenderedWakeHearing
+        ) {
             lastRenderedHistoryCount = histSize
             lastRenderedPhase = snap.phase
+            lastRenderedWakeHearing = snap.wakeHearing
             rebuildHistoryViews(snap)
         }
     }
@@ -189,12 +210,20 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
 
         if (snap.phase == WakanaPhase.LISTENING_COMMAND) {
             val statusBubble = TextView(ctx).apply {
-                text = "Wakana sedang mendengarkan suara Anata… (ketuk Kirim Suara jika selesai)"
+                text = "Wakana sedang mendengarkan suara Anata… (bicara saja atau ketuk Kirim Suara)"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(0xFF8CFFBE.toInt())
                 setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 4f), Ui.dp(ctx, 8f), Ui.dp(ctx, 4f))
             }
             historyList.addView(statusBubble)
+        } else if (snap.wakeHearing) {
+            val wakeBubble = TextView(ctx).apply {
+                text = "Mendengar panggilan \"Wakana\"… teruskan ucapannya ya, Anata ♡"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(0xFF8CFFBE.toInt())
+                setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 4f), Ui.dp(ctx, 8f), Ui.dp(ctx, 4f))
+            }
+            historyList.addView(wakeBubble)
         } else if (snap.phase == WakanaPhase.THINKING) {
             val thinkingBubble = TextView(ctx).apply {
                 text = "Wakana sedang mengetik balasan untuk Anata…"
@@ -257,11 +286,18 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
         bubble.addView(body)
 
         if (!turn.isUser && turn.actionNote.isNotBlank()) {
+            val needA11yHint = turn.actionNote.contains("Aksesibilitas", ignoreCase = true) && !Perms.accessibilityEnabled(ctx)
             val act = TextView(ctx).apply {
-                text = "Aksi: ${turn.actionNote}"
+                text = if (needA11yHint) "Aksi: ${turn.actionNote} (Ketuk untuk aktifkan)" else "Aksi: ${turn.actionNote}"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                setTextColor(0xFF7FD0FF.toInt())
+                setTextColor(if (needA11yHint) 0xFFFFB86B.toInt() else 0xFF7FD0FF.toInt())
                 setPadding(0, Ui.dp(ctx, 3f), 0, 0)
+                if (needA11yHint) {
+                    setOnClickListener {
+                        WakanaVoiceService.closeChatPopup(ctx)
+                        Perms.launch(ctx, Perms.accessibilitySettings())
+                    }
+                }
             }
             bubble.addView(act)
         }
@@ -373,6 +409,9 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
         }
         header.addView(phaseBadge, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
+        autoChip = smallChip("Auto", 0x455CE09A, 0xFF8CFFBE.toInt()) {
+            WakanaVoiceService.toggleAutoVoiceContinue(ctx)
+        }
         val sleepBtn = smallChip("OFF", 0x45FF7A7A, 0xFFFF9C9C.toInt()) {
             setInputFocusable(false)
             WakanaVoiceService.setEnabled(ctx, false)
@@ -382,9 +421,15 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
             WakanaVoiceService.closeChatPopup(ctx)
         }
         header.addView(
+            autoChip,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(ctx, 5f)
+            },
+        )
+        header.addView(
             sleepBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(ctx, 6f)
+                marginEnd = Ui.dp(ctx, 5f)
             },
         )
         header.addView(minBtn)
@@ -564,6 +609,7 @@ class WakanaSubtitleOverlay(private val ctx: Context) {
     }
 
     private fun enableKeyboardFocus() {
+        WakanaVoiceService.pauseFollowUpForTyping(ctx)
         setInputFocusable(true)
         inputField.requestFocus()
         inputField.post {

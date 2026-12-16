@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -77,7 +79,9 @@ import com.wakanakinme.aiservise.launcher.IosLauncherManager
 import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
 import com.wakanakinme.aiservise.launcher.LauncherAppEntry
 import com.wakanakinme.aiservise.overlay.OverlayService
+import com.wakanakinme.aiservise.pro.FreeformWindowLauncher
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
+import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import com.wakanakinme.aiservise.ui.components.WakanaButton
 import com.wakanakinme.aiservise.ui.components.WakanaCard
 import com.wakanakinme.aiservise.ui.components.WakanaHairline
@@ -150,6 +154,7 @@ fun LazyListScope.proSuiteItems(
         }
     }
 
+    item(key = "pro_freeform_window") { FreeformFloatingWindowCard(onToast) }
     item(key = "pro_action_button") { ActionButtonProCard() }
     item(key = "pro_live_timer") { LiveFocusTimerCard(onToast) }
     item(key = "pro_standby") { StandByModeCard() }
@@ -1429,3 +1434,539 @@ private fun ClipboardPrivacyCard(onToast: (String) -> Unit) {
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val prefs = remember { Prefs.get(context) }
+
+    var preset by remember { mutableIntStateOf(prefs.freeformPreset()) }
+    var customWText by remember { mutableStateOf(prefs.freeformWidthDp().toString()) }
+    var customHText by remember { mutableStateOf(prefs.freeformHeightDp().toString()) }
+    var anchor by remember { mutableIntStateOf(prefs.freeformAnchor()) }
+    var multiTask by remember { mutableStateOf(prefs.freeformMultipleTask()) }
+    var freeformReady by remember { mutableStateOf(FreeformWindowLauncher.isSystemFreeformEnabled(context)) }
+    var hasShell by remember { mutableStateOf(ShizukuManager.hasShellAccess(context)) }
+    var deckPkgs by remember { mutableStateOf(prefs.freeformDeckPackages()) }
+    var activeApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var showMultiPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        activeApps = withContext(Dispatchers.Default) {
+            IosLauncherManager.loadLaunchableApps(context, prefs.launcherIconStyle(), prefs.launcherTintIndex())
+                .filterNot { it.packageName == context.packageName }
+        }
+    }
+
+    val deckEntries = remember(deckPkgs, activeApps) {
+        val byPkg = activeApps.associateBy { it.packageName }
+        deckPkgs.mapNotNull { byPkg[it] }.take(FreeformWindowLauncher.MAX_MULTI_APPS)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                freeformReady = FreeformWindowLauncher.isSystemFreeformEnabled(context)
+                hasShell = ShizukuManager.hasShellAccess(context)
+                deckPkgs = prefs.freeformDeckPackages()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    val boundsSpec = remember(preset, customWText, customHText, anchor) {
+        FreeformWindowLauncher.computeBounds(context)
+    }
+
+    WakanaCard {
+        WakanaSectionTitle("Jendela Mengambang (Freeform · Hingga 5 Apk)")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Buka hingga 5 aplikasi sekaligus sebagai jendela mengambang (pop-up Freeform murni, bukan split layar) dengan ukuran & posisi kustom memakai ActivityOptions.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Ukuran jendela",
+            style = MaterialTheme.typography.labelMedium,
+            color = WakanaPalette.Silver,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        WakanaSegmented(
+            options = FreeformWindowLauncher.PRESET_LABELS,
+            selectedIndex = preset,
+            onSelected = { idx ->
+                preset = idx
+                prefs.setFreeformPreset(idx)
+            },
+            testTagPrefix = "freeform_preset",
+        )
+
+        if (preset == 3) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = customWText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(4)
+                        customWText = digits
+                        digits.toIntOrNull()?.let { prefs.setFreeformWidthDp(it) }
+                    },
+                    label = { Text("Lebar (dp)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = wakanaFieldColors(),
+                    modifier = Modifier.weight(1f).testTag("freeform_custom_width_input"),
+                )
+                OutlinedTextField(
+                    value = customHText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(4)
+                        customHText = digits
+                        digits.toIntOrNull()?.let { prefs.setFreeformHeightDp(it) }
+                    },
+                    label = { Text("Tinggi (dp)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = wakanaFieldColors(),
+                    modifier = Modifier.weight(1f).testTag("freeform_custom_height_input"),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "Posisi awal (1 aplikasi)",
+            style = MaterialTheme.typography.labelMedium,
+            color = WakanaPalette.Silver,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FreeformWindowLauncher.ANCHOR_LABELS.forEachIndexed { idx, label ->
+                val selected = anchor == idx
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFFF3F5F8) else Color(0x18FFFFFF))
+                        .border(1.dp, if (selected) WakanaPalette.White else WakanaPalette.Line, RoundedCornerShape(14.dp))
+                        .clickable {
+                            anchor = idx
+                            prefs.setFreeformAnchor(idx)
+                        }
+                        .testTag("freeform_anchor_$idx")
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) WakanaPalette.Black else WakanaPalette.White,
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Pratinjau batas: ${boundsSpec.widthDp}×${boundsSpec.heightDp} dp (${boundsSpec.rect.width()}×${boundsSpec.rect.height()} px) · (${boundsSpec.rect.left}, ${boundsSpec.rect.top})",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Silver,
+        )
+
+        WakanaSwitchRow(
+            title = "Mode Multi-Task Mengambang Terpisah",
+            subtitle = "Pakai FLAG_ACTIVITY_NEW_TASK + MULTIPLE_TASK agar tiap aplikasi membuka jendela pop-up baru tanpa masuk ke Split Layar.",
+            checked = multiTask,
+            onCheckedChange = { on ->
+                multiTask = on
+                prefs.setFreeformMultipleTask(on)
+            },
+            switchTestTag = "freeform_multitask_switch",
+        )
+
+        WakanaHairline()
+        Text(
+            text = "Buka Banyak Aplikasi Sekaligus (Maks. 5 Jendela di 1 Layar)",
+            style = MaterialTheme.typography.labelMedium,
+            color = WakanaPalette.White,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        if (deckEntries.isEmpty()) {
+            Text(
+                text = "Belum ada daftar multi-jendela. Ketuk tombol di bawah untuk memilih hingga 5 aplikasi sekaligus.",
+                style = MaterialTheme.typography.bodySmall,
+                color = WakanaPalette.Mist,
+            )
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                deckEntries.forEachIndexed { idx, app ->
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x22FFFFFF))
+                            .border(1.dp, WakanaPalette.Line, RoundedCornerShape(14.dp))
+                            .clickable {
+                                val next = deckPkgs.filterNot { it == app.packageName }
+                                deckPkgs = next
+                                prefs.setFreeformDeckPackages(next)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Image(
+                            bitmap = app.icon,
+                            contentDescription = app.label,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = "${idx + 1}. ${app.label} ×",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WakanaPalette.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WakanaButton(
+                text = "Pilih Aplikasi (${deckEntries.size}/5)",
+                primary = false,
+                onClick = { showMultiPicker = true },
+                modifier = Modifier.weight(1f).testTag("freeform_multi_pick_button"),
+            )
+            WakanaButton(
+                text = if (deckEntries.isEmpty()) "Buka Semua" else "Buka ${deckEntries.size} Sekaligus",
+                primary = deckEntries.isNotEmpty(),
+                onClick = {
+                    if (deckEntries.isEmpty()) {
+                        showMultiPicker = true
+                    } else {
+                        FreeformWindowLauncher.launchDeckInFreeform(context, deckEntries) { okCount, total ->
+                            onToast("Membuka $okCount dari $total jendela mengambang (Freeform)")
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).testTag("freeform_multi_launch_button"),
+            )
+        }
+
+        if (!freeformReady) {
+            WakanaHairline()
+            Text(
+                text = "Info sistem: Flag Freeform Android belum menyala. Aktifkan 'Jendela bentuk bebas' di Opsi Pengembang atau via Shizuku/Root agar ukuran pop-up tidak dipaksa layar penuh.",
+                style = MaterialTheme.typography.bodySmall,
+                color = WakanaPalette.Warn,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (hasShell) {
+                    WakanaButton(
+                        text = "Aktifkan via Shizuku/Root",
+                        primary = false,
+                        onClick = {
+                            FreeformWindowLauncher.enableFreeformViaShellAsync(context) { ok, msg ->
+                                freeformReady = ok || FreeformWindowLauncher.isSystemFreeformEnabled(context)
+                                onToast(msg)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("freeform_enable_shell_button"),
+                    )
+                }
+                WakanaButton(
+                    text = "Opsi Pengembang",
+                    primary = false,
+                    onClick = {
+                        if (!FreeformWindowLauncher.openDeveloperOptions(context)) {
+                            onToast("Buka Setelan > Sistem > Opsi Pengembang secara manual")
+                        }
+                    },
+                    modifier = Modifier.weight(1f).testTag("freeform_dev_options_button"),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        WakanaButton(
+            text = "Pilih & Buka 1 Aplikasi Mengambang",
+            primary = deckEntries.isEmpty(),
+            onClick = { showAppPicker = true },
+            modifier = Modifier.testTag("freeform_pick_launch_button"),
+        )
+    }
+
+    if (showAppPicker) {
+        FreeformAppPickerDialog(
+            onSelectApp = { app ->
+                showAppPicker = false
+                val res = FreeformWindowLauncher.launchInFreeform(context, app)
+                onToast(res.message)
+            },
+            onDismiss = { showAppPicker = false },
+        )
+    }
+
+    if (showMultiPicker) {
+        FreeformMultiAppPickerDialog(
+            allApps = activeApps,
+            initialSelected = deckPkgs,
+            onSave = { picked ->
+                deckPkgs = picked
+                prefs.setFreeformDeckPackages(picked)
+                showMultiPicker = false
+            },
+            onDismiss = { showMultiPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun FreeformMultiAppPickerDialog(
+    allApps: List<LauncherAppEntry>,
+    initialSelected: List<String>,
+    onSave: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var selected by remember(initialSelected) { mutableStateOf(initialSelected) }
+    var query by remember { mutableStateOf("") }
+
+    val filtered = remember(allApps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) allApps else allApps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xF50E121A),
+        title = {
+            Text(
+                text = "Pilih Hingga ${FreeformWindowLauncher.MAX_MULTI_APPS} Aplikasi (${selected.size}/${FreeformWindowLauncher.MAX_MULTI_APPS})",
+                color = WakanaPalette.White,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Cari aplikasi aktif…") },
+                    colors = wakanaFieldColors(),
+                    modifier = Modifier.fillMaxWidth().testTag("freeform_multi_picker_search"),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 330.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(filtered, key = { "${it.packageName}/${it.activityName}" }) { app ->
+                        val orderIdx = selected.indexOf(app.packageName)
+                        val isPicked = orderIdx >= 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isPicked) Color(0x305CE09A) else Color(0x16FFFFFF))
+                                .border(
+                                    1.dp,
+                                    if (isPicked) Color(0xFF5CE09A) else Color.Transparent,
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable {
+                                    if (isPicked) {
+                                        selected = selected.filterNot { it == app.packageName }
+                                    } else if (selected.size >= FreeformWindowLauncher.MAX_MULTI_APPS) {
+                                        Toast.makeText(
+                                            context,
+                                            "Maksimal ${FreeformWindowLauncher.MAX_MULTI_APPS} aplikasi mengambang sekaligus",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    } else {
+                                        selected = selected + app.packageName
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(
+                                bitmap = app.icon,
+                                contentDescription = app.label,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(38.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = WakanaPalette.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isPicked) {
+                                Text(
+                                    text = "#${orderIdx + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF5CE09A),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (selected.isNotEmpty()) {
+                TextButton(onClick = { selected = emptyList() }) {
+                    Text("Kosongkan", color = WakanaPalette.Mist)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(selected) }) {
+                Text("Simpan (${selected.size})", color = WakanaPalette.White)
+            }
+        },
+    )
+}
+
+@Composable
+private fun FreeformAppPickerDialog(
+    onSelectApp: (LauncherAppEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    val iconStyle = remember { prefs.launcherIconStyle() }
+    val tintIdx = remember { prefs.launcherTintIndex() }
+    var apps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        apps = withContext(Dispatchers.Default) {
+            IosLauncherManager.loadLaunchableApps(context, iconStyle, tintIdx)
+                .filterNot { it.packageName == context.packageName }
+        }
+        loading = false
+    }
+
+    val filtered = remember(apps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xF50E121A),
+        title = {
+            Text(
+                text = "Buka dalam Mode Freeform",
+                color = WakanaPalette.White,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Cari aplikasi…") },
+                    colors = wakanaFieldColors(),
+                    modifier = Modifier.fillMaxWidth().testTag("freeform_picker_search"),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (loading) {
+                    Text(
+                        text = "Memuat daftar aplikasi aktif…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                } else if (filtered.isEmpty()) {
+                    Text(
+                        text = "Tidak ada aplikasi cocok.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(filtered, key = { "${it.packageName}/${it.activityName}" }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x16FFFFFF))
+                                    .clickable { onSelectApp(app) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    bitmap = app.icon,
+                                    contentDescription = app.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(40.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = WakanaPalette.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup", color = WakanaPalette.White)
+            }
+        },
+    )
+}
+

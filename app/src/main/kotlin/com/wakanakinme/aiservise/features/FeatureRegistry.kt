@@ -20,6 +20,7 @@ object FeatureRegistry {
         register(RecorderFeature())
         register(SystemInfoFeature())
         register(WakanaAssistantFeature())
+        register(GameTranslateFeature())
         register(com.wakanakinme.aiservise.pro.StandByFeature())
         register(com.wakanakinme.aiservise.pro.NightShiftFeature())
         register(com.wakanakinme.aiservise.pro.AmbientSoundFeature())

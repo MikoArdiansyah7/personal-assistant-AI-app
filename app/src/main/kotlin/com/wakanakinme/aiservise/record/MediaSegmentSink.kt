@@ -127,7 +127,7 @@ internal class MediaSegmentSink(
                 return
             }
 
-            pending.add(BufferedSample(video, data.copyOf(size), size, relPtsUs, flags))
+            pending.add(BufferedSample(video, data, size, relPtsUs, flags))
             if (video) pendingVideoCount++ else pendingHasAudio = true
 
             if (pendingVideoCount > 0 && pendingHasAudio) {

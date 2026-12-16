@@ -1262,6 +1262,110 @@ private fun FeaturesTab(
                             )
                         }
                     }
+
+                    "game_translate" -> {
+                        val gtContext = LocalContext.current
+                        val gtPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(gtContext) }
+                        val gtState by com.wakanakinme.aiservise.ai.GameScreenTranslator.state.collectAsStateWithLifecycle()
+                        var bubbleOn by remember { mutableStateOf(gtPrefs.gameTranslateOverlayEnabled()) }
+                        var showOrigOn by remember(gtState.showOriginal) {
+                            mutableStateOf(gtPrefs.gameTranslateShowOriginal())
+                        }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Gelembung terjemah mengambang (文A)",
+                            subtitle = if (bubbleOn) {
+                                "Aktif · Ketuk 文A di game untuk terjemahkan layar 1 ketukan"
+                            } else {
+                                "Mati · Nyalakan saat bermain game Jepang / asing (0% beban saat mati)"
+                            },
+                            checked = bubbleOn,
+                            onCheckedChange = { on ->
+                                if (on && !com.wakanakinme.aiservise.core.Perms.canDrawOverlays(gtContext)) {
+                                    viewModel.emitToast("Berikan izin tampil di atas aplikasi lain dulu.")
+                                    com.wakanakinme.aiservise.core.Perms.launch(
+                                        gtContext,
+                                        com.wakanakinme.aiservise.core.Perms.overlaySettings(gtContext),
+                                    )
+                                } else {
+                                    bubbleOn = on
+                                    gtPrefs.setGameTranslateOverlayEnabled(on)
+                                    com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(gtContext)
+                                    viewModel.refresh()
+                                }
+                            },
+                            switchTestTag = "feature_game_translate_bubble_switch",
+                        )
+
+                        WakanaSwitchRow(
+                            title = "Tampilkan teks asli (JP / EN / CN / KR)",
+                            subtitle = "Menampilkan teks sumber di atas terjemahan Bahasa Indonesia untuk belajar atau cek nama.",
+                            checked = showOrigOn,
+                            onCheckedChange = { on ->
+                                showOrigOn = on
+                                com.wakanakinme.aiservise.ai.GameScreenTranslator.setShowOriginal(gtContext, on)
+                            },
+                            switchTestTag = "feature_game_translate_orig_switch",
+                        )
+
+                        if (gtState.translationId.isNotBlank() || gtState.errorText.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x28102030))
+                                    .border(1.dp, Color(0x667FD0FF), RoundedCornerShape(14.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                val headLabel = if (gtState.errorText.isNotBlank()) {
+                                    "PERLU CEK"
+                                } else {
+                                    "${gtState.sourceLang.ifBlank { "GAME" }} → ID"
+                                }
+                                Text(
+                                    text = headLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (gtState.errorText.isNotBlank()) Color(0xFFFF9A9A) else Color(0xFF7FD0FF),
+                                )
+                                if (showOrigOn && gtState.originalText.isNotBlank() && gtState.errorText.isBlank()) {
+                                    Text(
+                                        text = gtState.originalText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFFFD3F3),
+                                    )
+                                }
+                                Text(
+                                    text = gtState.errorText.ifBlank { gtState.translationId },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (gtState.errorText.isNotBlank()) Color(0xFFFFB2B2) else WakanaPalette.White,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val busyNow = gtState.phase == com.wakanakinme.aiservise.ai.GameTranslatePhase.CAPTURING ||
+                            gtState.phase == com.wakanakinme.aiservise.ai.GameTranslatePhase.TRANSLATING
+                        WakanaButton(
+                            text = if (busyNow) "Menerjemahkan layar…" else "Terjemah layar sekarang",
+                            primary = true,
+                            onClick = {
+                                if (busyNow) return@WakanaButton
+                                if (!com.wakanakinme.aiservise.core.Perms.accessibilityEnabled(gtContext)) {
+                                    viewModel.emitToast("Aktifkan Aksesibilitas Wakana terlebih dahulu.")
+                                    com.wakanakinme.aiservise.core.Perms.launch(
+                                        gtContext,
+                                        com.wakanakinme.aiservise.core.Perms.accessibilitySettings(),
+                                    )
+                                } else {
+                                    com.wakanakinme.aiservise.ai.GameScreenTranslator.translateScreenNow(gtContext)
+                                }
+                            },
+                            modifier = Modifier.testTag("feature_game_translate_now_btn"),
+                        )
+                    }
                 }
             }
         }

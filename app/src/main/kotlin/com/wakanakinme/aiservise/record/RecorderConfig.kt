@@ -12,6 +12,7 @@ class RecorderConfig private constructor(p: Prefs) {
     @JvmField val codec: Int = p.recCodec()
     @JvmField val videoKbps: Int = RecorderMath.snapTo(RecorderMath.VIDEO_KBPS, p.recVideoKbps())
     @JvmField val fps: Int = RecorderMath.snapTo(RecorderMath.FPS_OPTIONS, p.recFps())
+    @JvmField val cfrGlEnabled: Boolean = p.recCfrGlEnabled()
     @JvmField val audioOn: Boolean = p.recAudioOn()
     @JvmField val sampleRate: Int = RecorderMath.snapSampleRate(p.recSampleRate())
     @JvmField val channels: Int = if (p.recChannels() == 1) 1 else 2

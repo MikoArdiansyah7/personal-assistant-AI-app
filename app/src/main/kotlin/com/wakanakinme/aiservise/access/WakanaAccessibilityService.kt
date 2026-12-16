@@ -60,10 +60,13 @@ class WakanaAccessibilityService : AccessibilityService() {
                 cancelPendingShots()
                 currentLiveAppPkg = ""
             } else {
+                val pkgChanged = currentLiveAppPkg != p
                 currentLiveAppPkg = p
                 ForegroundTracker.onWindowChanged(p)
                 RecentAppsTracker.record(this, p)
-                schedulePreviewCapture(p)
+                if (pkgChanged) {
+                    schedulePreviewCapture(p)
+                }
             }
             if (isLeavingToSystem(p, cls)) {
                 ForegroundTracker.clearRaw()
@@ -105,6 +108,7 @@ class WakanaAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         cancelPendingShots()
+        WakanaUiAutomation.cancelPending()
         currentLiveAppPkg = ""
         RecorderService.unbindKeepAliveFrom(this)
         instance = null
@@ -114,6 +118,7 @@ class WakanaAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         cancelPendingShots()
+        WakanaUiAutomation.cancelPending()
         currentLiveAppPkg = ""
         shotExecutor.shutdown()
         RecorderService.unbindKeepAliveFrom(this)
@@ -199,7 +204,11 @@ class WakanaAccessibilityService : AccessibilityService() {
         if (now - lastWatch < 15000) return
         lastWatch = now
         try {
-            if (Prefs.get(this).overlayEnabled() && !OverlayService.running && Perms.canDrawOverlays(this)) {
+            val p = Prefs.get(this)
+            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled()) &&
+                !OverlayService.running &&
+                Perms.canDrawOverlays(this)
+            ) {
                 Dbg.d("a11y", "overlay mati, dihidupkan lagi")
                 OverlayService.start(this)
             }
@@ -244,7 +253,11 @@ class WakanaAccessibilityService : AccessibilityService() {
         }
 
         @JvmStatic
-        fun capturePreviewFor(pkg: String, onDone: (() -> Unit)? = null) {
+        fun capturePreviewFor(
+            pkg: String,
+            hideOverlays: Boolean = false,
+            onDone: (() -> Unit)? = null,
+        ) {
             val s = instance
             if (s == null || pkg.isBlank() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                 onDone?.invoke()
@@ -261,18 +274,19 @@ class WakanaAccessibilityService : AccessibilityService() {
                 return
             }
             lastShotElapsedMs = now
-            takeScreenApi30(s, pkg, onDone)
+            takeScreenApi30(s, pkg, hideOverlays, onDone)
         }
 
         @RequiresApi(30)
         private fun takeScreenApi30(
             service: WakanaAccessibilityService,
             pkg: String,
+            hideOverlays: Boolean,
             onDone: (() -> Unit)?,
         ) {
             val restored = AtomicBoolean(false)
             val restoreOverlays = {
-                if (restored.compareAndSet(false, true)) {
+                if (hideOverlays && restored.compareAndSet(false, true)) {
                     service.mainH.post {
                         OverlayService.setCaptureHidden(false)
                         WakanaVoiceService.setCaptureHidden(false)
@@ -289,9 +303,11 @@ class WakanaAccessibilityService : AccessibilityService() {
                     onDone?.invoke()
                     return@post
                 }
-                OverlayService.setCaptureHidden(true)
-                WakanaVoiceService.setCaptureHidden(true)
-                service.mainH.postDelayed(safetyRestore, 420L)
+                if (hideOverlays) {
+                    OverlayService.setCaptureHidden(true)
+                    WakanaVoiceService.setCaptureHidden(true)
+                    service.mainH.postDelayed(safetyRestore, 420L)
+                }
 
                 Choreographer.getInstance().postFrameCallback {
                     Choreographer.getInstance().postFrameCallback {
@@ -343,6 +359,113 @@ class WakanaAccessibilityService : AccessibilityService() {
                             service.mainH.removeCallbacks(safetyRestore)
                             restoreOverlays()
                             onDone?.invoke()
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * Captures an on-demand clean software ARGB_8888 Bitmap of the current screen (API 30+),
+         * briefly hiding Wakana overlays for 2 Choreographer frames so game text is unobstructed.
+         */
+        @JvmStatic
+        fun captureScreenForTranslation(onResult: (Bitmap?, String?) -> Unit) {
+            val s = instance
+            if (s == null) {
+                onResult(null, "Aktifkan Aksesibilitas Wakana dulu agar bisa membaca layar game.")
+                return
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                onResult(null, "Terjemah layar membutuhkan Android 11 atau lebih baru.")
+                return
+            }
+            captureRawApi30(s, onResult)
+        }
+
+        @RequiresApi(30)
+        private fun captureRawApi30(
+            service: WakanaAccessibilityService,
+            onResult: (Bitmap?, String?) -> Unit,
+        ) {
+            val restored = AtomicBoolean(false)
+            val completed = AtomicBoolean(false)
+            val restoreOverlays = {
+                if (restored.compareAndSet(false, true)) {
+                    service.mainH.post {
+                        OverlayService.setCaptureHidden(false)
+                        WakanaVoiceService.setCaptureHidden(false)
+                    }
+                }
+            }
+            val deliver = { bmp: Bitmap?, err: String? ->
+                if (completed.compareAndSet(false, true)) {
+                    service.mainH.post { onResult(bmp, err) }
+                } else {
+                    bmp?.recycle()
+                }
+            }
+            val safetyRestore = Runnable {
+                restoreOverlays()
+                deliver(null, "Waktu tunggu tangkapan layar habis. Coba lagi sebentar.")
+            }
+
+            service.mainH.post {
+                OverlayService.setCaptureHidden(true)
+                WakanaVoiceService.setCaptureHidden(true)
+                service.mainH.postDelayed(safetyRestore, 1400L)
+
+                Choreographer.getInstance().postFrameCallback {
+                    Choreographer.getInstance().postFrameCallback {
+                        try {
+                            service.takeScreenshot(
+                                Display.DEFAULT_DISPLAY,
+                                service.shotExecutor,
+                                object : TakeScreenshotCallback {
+                                    override fun onSuccess(screenshot: ScreenshotResult) {
+                                        service.mainH.removeCallbacks(safetyRestore)
+                                        restoreOverlays()
+                                        val hb = screenshot.hardwareBuffer
+                                        var soft: Bitmap? = null
+                                        var err: String? = null
+                                        try {
+                                            val wrapped = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
+                                            if (wrapped != null) {
+                                                soft = wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                                                wrapped.recycle()
+                                            }
+                                            if (soft == null) {
+                                                err = "Gagal menyalin gambar layar."
+                                            }
+                                        } catch (t: Throwable) {
+                                            soft?.recycle()
+                                            soft = null
+                                            err = t.localizedMessage ?: "Gagal memproses tangkapan layar."
+                                        } finally {
+                                            try {
+                                                hb.close()
+                                            } catch (_: Throwable) {
+                                            }
+                                        }
+                                        deliver(soft, err)
+                                    }
+
+                                    override fun onFailure(errorCode: Int) {
+                                        service.mainH.removeCallbacks(safetyRestore)
+                                        restoreOverlays()
+                                        val msg = if (errorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
+                                            "Terlalu cepat, tunggu 1 detik lalu coba lagi."
+                                        } else {
+                                            "Gagal menangkap layar (kode $errorCode)."
+                                        }
+                                        deliver(null, msg)
+                                    }
+                                },
+                            )
+                        } catch (t: Throwable) {
+                            service.mainH.removeCallbacks(safetyRestore)
+                            restoreOverlays()
+                            deliver(null, t.localizedMessage ?: "Gagal memanggil screenshot sistem.")
                         }
                     }
                 }

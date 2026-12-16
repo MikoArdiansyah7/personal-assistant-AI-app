@@ -8,9 +8,12 @@ import android.media.AudioManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.Settings
 import com.wakanakinme.aiservise.access.WakanaAccessibilityService
+import com.wakanakinme.aiservise.access.WakanaUiAutomation
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.RamCleaner
@@ -23,7 +26,7 @@ import java.util.Locale
 
 /**
  * Executes real Android OS actions, app launches, messaging intents, web searches, alarms,
- * and Wakana hardware/overlay controls returned by [WakanaAiClient].
+ * YouTube auto-play & WhatsApp auto-send via [WakanaUiAutomation], and Wakana hardware controls.
  */
 object WakanaCommandExecutor {
 
@@ -32,7 +35,7 @@ object WakanaCommandExecutor {
     fun listAppNamesHint(ctx: Context): String {
         return try {
             loadInstalledApps(ctx)
-                .take(45)
+                .take(24)
                 .joinToString(", ") { it.label }
         } catch (_: Throwable) {
             ""
@@ -41,15 +44,46 @@ object WakanaCommandExecutor {
 
     fun execute(ctx: Context, reply: WakanaAiReply): String {
         return when (reply.actionType.lowercase(Locale.ROOT)) {
-            "none", "" -> ""
+            "none", "ignore", "" -> ""
             "open_app" -> openAppByName(ctx, reply.target)
             "send_message" -> sendMessage(ctx, reply.target, reply.argument)
             "search_web" -> searchWeb(ctx, reply.target)
-            "play_youtube" -> searchYouTube(ctx, reply.target)
+            "play_youtube" -> searchYouTube(ctx, reply.target, reply.argument)
             "set_alarm" -> setAlarm(ctx, reply.target, reply.argument)
             "device_toggle" -> toggleDeviceFeature(ctx, reply.target, reply.argument)
+            "translate_screen" -> translateScreen(ctx)
             else -> ""
         }
+    }
+
+    private fun translateScreen(ctx: Context): String {
+        val appCtx = ctx.applicationContext
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return "Terjemah layar membutuhkan Android 11+"
+        }
+        if (!Perms.accessibilityEnabled(appCtx)) {
+            return "Aktifkan Aksesibilitas Wakana untuk menerjemahkan layar"
+        }
+        Handler(Looper.getMainLooper()).postDelayed(
+            {
+                GameScreenTranslator.translateScreenNow(appCtx, fromWakanaVoice = true) { src, orig, trId, err ->
+                    if (err != null) {
+                        WakanaAssistantState.appendTurn(
+                            isUser = false,
+                            textId = "Maaf Anata, terjemah layar belum berhasil: $err",
+                        )
+                    } else {
+                        WakanaAssistantState.appendTurn(
+                            isUser = false,
+                            textId = "Terjemahan [$src → ID]:\n$trId",
+                            jpLine = if (orig.isNotBlank()) orig.take(140) else "翻訳完了、あなた♡",
+                        )
+                    }
+                }
+            },
+            220L,
+        )
+        return "Membaca & menerjemahkan layar game"
     }
 
     private fun loadInstalledApps(ctx: Context): List<InstalledApp> {
@@ -66,6 +100,28 @@ object WakanaCommandExecutor {
             val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
             InstalledApp(label = label, packageName = pkg)
         }.distinctBy { it.packageName }
+    }
+
+    private fun findWhatsAppPackage(ctx: Context): String? {
+        val pm = ctx.packageManager
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                if (pm.getLaunchIntentForPackage(pkg) != null) return pkg
+            } catch (_: Throwable) {
+            }
+        }
+        return null
+    }
+
+    private fun findYouTubePackage(ctx: Context): String? {
+        val pm = ctx.packageManager
+        for (pkg in listOf("com.google.android.youtube", "app.revanced.android.youtube", "com.vanced.android.youtube")) {
+            try {
+                if (pm.getLaunchIntentForPackage(pkg) != null) return pkg
+            } catch (_: Throwable) {
+            }
+        }
+        return null
     }
 
     private fun openAppByName(ctx: Context, rawTarget: String): String {
@@ -99,16 +155,30 @@ object WakanaCommandExecutor {
         val cleanRecipient = recipient.trim()
         val cleanMsg = message.trim()
         val digits = cleanRecipient.filter { it.isDigit() }
-        // If phone number is supplied, open WhatsApp direct chat URL first, then SMS fallback.
+        val waPkg = findWhatsAppPackage(ctx)
+        val a11yActive = Perms.accessibilityEnabled(ctx)
+
+        // 1. Phone number supplied: open WhatsApp direct chat URL + auto-send via Accessibility if enabled
         if (digits.length >= 8) {
             val normalized = when {
                 digits.startsWith("0") -> "62${digits.substring(1)}"
                 else -> digits
             }
             val waUri = Uri.parse("https://wa.me/$normalized?text=${Uri.encode(cleanMsg)}")
-            val waIntent = Intent(Intent.ACTION_VIEW, waUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val waIntent = Intent(Intent.ACTION_VIEW, waUri).apply {
+                if (waPkg != null) setPackage(waPkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
             try {
                 ctx.startActivity(waIntent)
+                if (a11yActive && cleanMsg.isNotEmpty()) {
+                    WakanaUiAutomation.scheduleWhatsAppAutoSend(
+                        recipient = cleanRecipient,
+                        message = cleanMsg,
+                        isDirectNumber = true,
+                    )
+                    return "Membuka WhatsApp ke $cleanRecipient & mengirim otomatis"
+                }
                 return "Membuka chat WhatsApp ke $cleanRecipient"
             } catch (_: Throwable) {
             }
@@ -124,21 +194,42 @@ object WakanaCommandExecutor {
             }
         }
 
-        // Recipient is a contact name: launch WhatsApp share chooser / app with prefilled message
-        val shareWa = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            setPackage("com.whatsapp")
-            putExtra(Intent.EXTRA_TEXT, cleanMsg)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            ctx.startActivity(shareWa)
-            return if (cleanRecipient.isNotEmpty()) {
-                "Pilih $cleanRecipient di WhatsApp untuk kirim"
+        // 2. Contact name supplied: open WhatsApp ContactPicker / Home + automate search, tap & send
+        if (waPkg != null) {
+            val waIntent = if (cleanMsg.isNotEmpty()) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage(waPkg)
+                    putExtra(Intent.EXTRA_TEXT, cleanMsg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
             } else {
-                "Membuka WhatsApp dengan pesan siap kirim"
+                ctx.packageManager.getLaunchIntentForPackage(waPkg)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-        } catch (_: Throwable) {
+            if (waIntent != null) {
+                try {
+                    ctx.startActivity(waIntent)
+                    if (a11yActive && cleanRecipient.isNotEmpty()) {
+                        WakanaUiAutomation.scheduleWhatsAppAutoSend(
+                            recipient = cleanRecipient,
+                            message = cleanMsg,
+                            isDirectNumber = false,
+                        )
+                        return if (cleanMsg.isNotEmpty()) {
+                            "Mencari $cleanRecipient di WhatsApp & mengirim otomatis"
+                        } else {
+                            "Mencari & membuka chat $cleanRecipient di WhatsApp"
+                        }
+                    }
+                    return if (cleanRecipient.isNotEmpty()) {
+                        "Pilih $cleanRecipient di WhatsApp (aktifkan Aksesibilitas agar otomatis kirim)"
+                    } else {
+                        "Membuka WhatsApp dengan pesan siap kirim"
+                    }
+                } catch (_: Throwable) {
+                }
+            }
         }
 
         val fallbackShare = Intent(Intent.ACTION_SEND).apply {
@@ -181,25 +272,45 @@ object WakanaCommandExecutor {
         }
     }
 
-    private fun searchYouTube(ctx: Context, query: String): String {
+    private fun searchYouTube(ctx: Context, query: String, argument: String): String {
         val q = query.trim()
         if (q.isEmpty()) return openAppByName(ctx, "YouTube")
+
+        val autoPlay = !argument.trim().equals("list", ignoreCase = true)
+        val a11yActive = Perms.accessibilityEnabled(ctx)
+        val ytPkg = findYouTubePackage(ctx)
+
         val ytApp = Intent(Intent.ACTION_SEARCH).apply {
-            setPackage("com.google.android.youtube")
+            setPackage(ytPkg ?: "com.google.android.youtube")
             putExtra(SearchManager.QUERY, q)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         return try {
             ctx.startActivity(ytApp)
-            "Mencari \"$q\" di YouTube"
+            if (autoPlay && a11yActive) {
+                WakanaUiAutomation.scheduleYouTubeAutoPlay(q)
+                "Membuka YouTube & memutar \"$q\" otomatis"
+            } else if (autoPlay) {
+                "Mencari \"$q\" di YouTube (aktifkan Aksesibilitas agar otomatis putar)"
+            } else {
+                "Menampilkan daftar \"$q\" di YouTube"
+            }
         } catch (_: Throwable) {
             try {
                 val ytWeb = Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(q)}"),
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ).apply {
+                    if (ytPkg != null) setPackage(ytPkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
                 ctx.startActivity(ytWeb)
-                "Membuka YouTube untuk \"$q\""
+                if (autoPlay && a11yActive && ytPkg != null) {
+                    WakanaUiAutomation.scheduleYouTubeAutoPlay(q)
+                    "Membuka YouTube & memutar \"$q\" otomatis"
+                } else {
+                    "Membuka YouTube untuk \"$q\""
+                }
             } catch (_: Throwable) {
                 "YouTube tidak tersedia"
             }

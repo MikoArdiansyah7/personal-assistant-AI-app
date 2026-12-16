@@ -35,6 +35,9 @@ data class WakanaUiSnapshot(
     val errorText: String = "",
     val popupExpanded: Boolean = false,
     val micLevel: Float = 0f,
+    val autoVoiceContinue: Boolean = true,
+    val wakeHearing: Boolean = false,
+    val passiveVadMode: Boolean = false,
     val chatHistory: List<WakanaChatTurn> = emptyList(),
 )
 

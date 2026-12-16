@@ -180,12 +180,18 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
         val lp = bubbleLp ?: return
         styleBubble()
         b.setRing(prefs.ringEnabled(), prefs.tempLimit().toFloat())
+        val prevW = lp.width
+        val prevH = lp.height
+        val prevX = lp.x
+        val prevY = lp.y
         val size = sizePx()
         lp.width = size
         lp.height = size
         readMetrics()
         placeFromPrefs()
-        safeUpdate(b, lp)
+        if (lp.width != prevW || lp.height != prevH || lp.x != prevX || lp.y != prevY) {
+            safeUpdate(b, lp)
+        }
     }
 
     private fun cancelGestureTasks() {
@@ -520,8 +526,11 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
     }
 
     private fun onConfigChanged() {
-        closeMenu(false)
+        val prevW = screenW
+        val prevH = screenH
         readMetrics()
+        if (screenW == prevW && screenH == prevH) return
+        closeMenu(false)
         val b = bubble
         val lp = bubbleLp
         if (b != null && lp != null) {

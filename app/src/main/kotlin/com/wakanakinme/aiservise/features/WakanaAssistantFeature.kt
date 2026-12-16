@@ -22,7 +22,7 @@ class WakanaAssistantFeature : Feature() {
     override fun id(): String = "wakana_ai"
     override fun title(): String = "Asisten Istri AI: Wakana Kinme"
     override fun description(): String =
-        "Mode teks & pop-up chat transparan memanggil \"Anata\", lengkap dengan mikrofon langsung & kontrol HP otomatis. Bawaan mati (0% beban)."
+        "Mode teks & pop-up chat transparan memanggil \"Anata\": obrolan suara berlanjut otomatis, panggil \"Wakana…\" tanpa klik ulang, serta otomasi YouTube & WhatsApp."
 
     override fun menuPage(): Int = PAGE_SCREEN
     override fun menuOrder(): Int = 25

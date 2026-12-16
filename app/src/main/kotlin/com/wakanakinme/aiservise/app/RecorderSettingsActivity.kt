@@ -170,6 +170,7 @@ private fun RecorderSettingsScreen(
     var videoKbps by remember { mutableIntStateOf(prefs.recVideoKbps()) }
     var codec by remember { mutableIntStateOf(prefs.recCodec()) }
     var fps by remember { mutableIntStateOf(prefs.recFps()) }
+    var cfrGlEnabled by remember { mutableStateOf(prefs.recCfrGlEnabled()) }
     var audioOn by remember { mutableStateOf(prefs.recAudioOn()) }
     var audioSource by remember { mutableIntStateOf(prefs.recAudioSource()) }
     var audioKbps by remember { mutableIntStateOf(prefs.recAudioKbps()) }
@@ -447,11 +448,22 @@ private fun RecorderSettingsScreen(
                     )
                     WakanaHairline()
                     WakanaValueRow(
-                        title = "Frame rate terkunci (CFR)",
-                        subtitle = "Dikunci konstan — hasil video tetap stabil meski FPS game naik/turun",
+                        title = "Target frame rate",
+                        subtitle = "Batas FPS video. Mode Langsung hemat CPU/GPU; nyalakan CFR OpenGL di bawah hanya jika butuh frame ketat.",
                         value = "$snappedFps fps",
                         onClick = { activeDialog = RecorderDialogKind.FPS },
                         testTag = "recorder_fps_row",
+                    )
+                    WakanaHairline()
+                    WakanaSwitchRow(
+                        title = "Kunci frame CFR via OpenGL (Mode Berat)",
+                        subtitle = "Mati (disarankan): rekam langsung dari layar ke encoder (ringan, adem, hemat baterai). Nyala: paksa salin ulang frame konstan via OpenGL.",
+                        checked = cfrGlEnabled,
+                        onCheckedChange = {
+                            cfrGlEnabled = it
+                            prefs.setRecCfrGlEnabled(it)
+                        },
+                        switchTestTag = "recorder_cfr_gl_switch",
                     )
 
                     val sz = resolveSize(sizeMode, sizeShort, customW, customH)
@@ -459,7 +471,8 @@ private fun RecorderSettingsScreen(
                     val bps = RecorderMath.bytesPerSecond(snappedVideoKbps, audioOn, audioKbpsUsed)
                     val summaryText = buildString {
                         append("Hasil: ").append(sz).append(" (tegak) · ").append(snappedFps)
-                            .append(" fps · ").append(RecorderMath.codecName(codec))
+                            .append(" fps").append(if (cfrGlEnabled) " (CFR GL)" else " (Langsung Ringan)")
+                            .append(" · ").append(RecorderMath.codecName(codec))
                             .append(" · ").append(RecorderText.mbps(snappedVideoKbps))
                         if (!info.supported) {
                             append("\nPerhatian: ").append(RecorderMath.codecName(codec))

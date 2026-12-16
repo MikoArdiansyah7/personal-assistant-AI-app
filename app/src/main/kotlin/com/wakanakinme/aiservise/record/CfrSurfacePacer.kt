@@ -109,7 +109,7 @@ internal class CfrSurfacePacer(
 
     private fun runGlLoop(cbHandler: Handler) {
         try {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
         } catch (_: Throwable) {
         }
 
@@ -183,62 +183,57 @@ internal class CfrSurfacePacer(
             val texMatrix = FloatArray(16)
             android.opengl.Matrix.setIdentityM(texMatrix, 0)
 
+            // Bind static GL state once outside the frame loop to avoid per-frame driver overhead.
+            GLES20.glViewport(0, 0, width, height)
+            GLES20.glDisable(GLES20.GL_BLEND)
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+            GLES20.glDisable(GLES20.GL_DITHER)
+            GLES20.glUseProgram(program)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+            GLES20.glUniformMatrix4fv(texMatLoc, 1, false, texMatrix, 0)
+            quadBuf.position(0)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 16, quadBuf)
+            quadBuf.position(2)
+            GLES20.glEnableVertexAttribArray(texLoc)
+            GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 16, quadBuf)
+
             initReady.countDown()
 
             val intervalNs = 1_000_000_000L / targetFps
+            val idleKeepaliveNs = 120_000_000L
             val startNs = System.nanoTime()
             var frameIndex = 0L
             var gotFirstFrame = false
-
-            GLES20.glViewport(0, 0, width, height)
-            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            var lastDrawNs = 0L
 
             while (running.get()) {
                 val targetTimeNs = startNs + frameIndex * intervalNs
-                val nowNs = System.nanoTime()
-                val waitNs = targetTimeNs - nowNs
-                if (waitNs > 1_200_000L) {
-                    LockSupport.parkNanos(waitNs - 400_000L)
-                }
-                while (running.get() && System.nanoTime() < targetTimeNs) {
-                    val rem = targetTimeNs - System.nanoTime()
-                    if (rem > 200_000L) {
-                        LockSupport.parkNanos(rem / 2L)
-                    }
+                val waitNs = targetTimeNs - System.nanoTime()
+                if (waitNs > 250_000L) {
+                    LockSupport.parkNanos(waitNs)
                 }
                 if (!running.get()) break
 
-                if (frameAvailable.getAndSet(false)) {
+                val hasNewFrame = frameAvailable.getAndSet(false)
+                if (hasNewFrame) {
                     try {
                         st.updateTexImage()
                         st.getTransformMatrix(texMatrix)
+                        GLES20.glUniformMatrix4fv(texMatLoc, 1, false, texMatrix, 0)
                         gotFirstFrame = true
                     } catch (_: Throwable) {
                     }
                 }
 
-                // Wait briefly on startup until VirtualDisplay produces the first frame,
-                // or still keep strict CFR cadence once first frame is available.
-                if (gotFirstFrame) {
-                    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-                    GLES20.glUseProgram(program)
-                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                    GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
-                    GLES20.glUniformMatrix4fv(texMatLoc, 1, false, texMatrix, 0)
-
-                    quadBuf.position(0)
-                    GLES20.glEnableVertexAttribArray(posLoc)
-                    GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 16, quadBuf)
-
-                    quadBuf.position(2)
-                    GLES20.glEnableVertexAttribArray(texLoc)
-                    GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 16, quadBuf)
-
+                // Swap every CFR tick while screen content changes, and throttle to ~8fps keepalive on idle screens.
+                val elapsedSinceDraw = targetTimeNs - lastDrawNs
+                if (gotFirstFrame && (hasNewFrame || lastDrawNs == 0L || elapsedSinceDraw >= idleKeepaliveNs)) {
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-
-                    val ptsNs = startNs + frameIndex * intervalNs
-                    EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsNs)
+                    EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, targetTimeNs)
                     EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+                    lastDrawNs = targetTimeNs
                     renderedFrames++
                     onFramePaced?.invoke()
                 }

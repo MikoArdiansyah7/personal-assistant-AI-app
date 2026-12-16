@@ -2,9 +2,9 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.9.11` (`versionCode 10911`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.9.15` (`versionCode 10915`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.9.11)
+## 1. Fitur Utama (hingga v1.9.15)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
@@ -20,7 +20,7 @@ Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan mo
 - **Bola FPS + Ring Baterai:** Lingkaran Hitam / Putih / Perak (36–96 dp, transparansi 30–100%), ring baterai berkode warna (pink, ungu, hijau, kuning, merah) lengkap dengan kedipan suhu tinggi dan pengisian daya, serta bintang RGB berputar perlahan saat merekam layar.
 - **Menu bola 3x3:**
   - **Aksi:** Tangkapan layar, Menu daya, Senter / Notifikasi, Panel cepat, Kunci layar / Kembali, Beranda, Terbaru.
-  - **Layar:** Kecerahan (+ otomatis), **Istri AI Wakana (ON/OFF + Chat)**, Rotasi, Auto FPS, **Firewall**, Refresh Rate (Hz), Mode **StandBy OLED**.
+  - **Layar:** Kecerahan (+ otomatis), **Istri AI Wakana (ON/OFF + Chat)**, **Terjemah Layar Game (JP/EN/CN/KR → ID via gelembung `文A`)**, Rotasi, Auto FPS, **Firewall**, Refresh Rate (Hz), Mode **StandBy OLED**.
   - **Suara:** Volume media (+ lepas batas aman headset), dering, notifikasi, alarm, Ring/Getar/Mute, **Penguat Suara (+0..+12 dB) & Bass Boost** berbasis DSP bawaan Android (0% beban CPU), serta pemutar suara latar fokus.
   - **Info:** RAM, CPU, daya Watt, suhu baterai, **Bersihkan RAM**, Ping TCP & kecepatan jaringan real-time.
 - **Kontrol Visibilitas SS & Rekam:** Saklar On/Off terpisah untuk menampilkan atau menyembunyikan otomatis bola & Dynamic Island saat tangkap layar (SS) maupun saat perekaman layar.

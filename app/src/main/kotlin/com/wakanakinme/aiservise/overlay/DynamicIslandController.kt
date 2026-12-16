@@ -269,10 +269,10 @@ class DynamicIslandController(private val ctx: Context) :
         if (shouldHide) {
             if (iv.mode == DynamicIslandView.MODE_EXPANDED && !hiddenForCapture) onCollapse()
             if (iv.visibility != View.GONE) iv.visibility = View.GONE
-            dismissScrim?.visibility = View.GONE
+            dismissScrim?.let { if (it.visibility != View.GONE) it.visibility = View.GONE }
         } else {
             if (iv.visibility != View.VISIBLE) iv.visibility = View.VISIBLE
-            dismissScrim?.visibility = View.VISIBLE
+            dismissScrim?.let { if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE }
         }
     }
 
@@ -617,9 +617,13 @@ class DynamicIslandController(private val ctx: Context) :
         val lp = islandLp ?: return
         iv.setOrientationContext(anchor.orientationMode, anchor.edge)
         val wantFlags = computeFlags(iv.mode)
+        val flagsChanged = lp.flags != wantFlags
         lp.flags = wantFlags
         val (tw, th) = iv.computeTargetSizePx(screenW, screenH)
         val (tx, ty) = computeTargetPos(tw, th, iv.mode)
+        if (lp.width == tw && lp.height == th && lp.x == tx && lp.y == ty && !flagsChanged) {
+            return
+        }
         if (!animate || !iv.isAttachedToWindow) {
             lp.width = tw
             lp.height = th
@@ -632,10 +636,6 @@ class DynamicIslandController(private val ctx: Context) :
         val sh = lp.height
         val sx = lp.x
         val sy = lp.y
-        if (sw == tw && sh == th && sx == tx && sy == ty) {
-            safeUpdate(iv, lp)
-            return
-        }
 
         morphAnim?.cancel()
         val expanding = tw > sw || th > sh
@@ -765,9 +765,19 @@ class DynamicIslandController(private val ctx: Context) :
     }
 
     private fun scheduleOrientationSync() {
-        main.post { refreshOrientationAndLayout() }
-        main.postDelayed({ if (shown) refreshOrientationAndLayout() }, 160L)
-        main.postDelayed({ if (shown) refreshOrientationAndLayout() }, 360L)
+        val syncIfChanged = {
+            if (shown) {
+                val prevW = screenW
+                val prevH = screenH
+                val prevRot = lastRotation
+                readMetrics()
+                if (screenW != prevW || screenH != prevH || lastRotation != prevRot) {
+                    refreshOrientationAndLayout()
+                }
+            }
+        }
+        main.post { syncIfChanged() }
+        main.postDelayed({ syncIfChanged() }, 180L)
     }
 
     private fun registerConfigReceiver() {
