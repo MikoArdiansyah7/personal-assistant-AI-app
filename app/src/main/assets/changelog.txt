@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## 1.9.18 - 2026-12-17
+Penyeragaman tampilan **Chat AI Wakana Kinme** dengan gaya **Liquid Glass Pink campur Biru Transparan** agar serasi dengan panel Terjemah Layar Game.
+- **Pop-up & Bola Mengambang Chat AI (`WakanaSubtitleOverlay`):** Pop-up obrolan, bola mini `♡` (`48 dp`), pemisah gradien, tombol chip (`Auto ●`/`Manual`, `OFF`, `Perkecil`, `Kirim`, `Bicara`), bilah level suara, serta gelembung chat **Anata** & **♡ Wakana** kini memakai kaca transparan gradien **Sakura Pink ↔ Ice Blue** lengkap dengan kilau kaca dan tepi bercahaya.
+- **Kartu Pratinjau Chat AI (`MainActivity`):** Kartu pratinjau balasan Wakana di tab Fitur disamakan memakai latar dan bingkai **Liquid Glass Pink ↔ Biru** transparan.
+
 ## 1.9.17 - 2026-12-17
 Pembaruan **Terjemah Layar Game** dengan pilihan mode **Auto / Manual hemat kuota (~2,7 detik)** serta tampilan **Liquid Glass Pink campur Biru Transparan**.
 - **Mode Auto & Manual Hemat Kuota (`GameScreenTranslator`, `Prefs`, `MainActivity`):** Tambahkan tombol cepat **`Auto` / `Manual`** langsung di header panel (maupun di tab Fitur); saat **Auto** menyala, layar diperiksa tiap **~2,7 detik** dengan deteksi perubahan piksel layar sehingga hanya mengirim ke AI bila dialog/tampilan benar-benar berubah (plus menjaga Dynamic Island & bola FPS bebas kedip).

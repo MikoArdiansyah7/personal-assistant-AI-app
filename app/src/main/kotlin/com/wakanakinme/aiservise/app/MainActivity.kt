@@ -1187,29 +1187,39 @@ private fun FeaturesTab(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x2A3B1E38))
-                                    .border(1.dp, Color(0x66FF9CE3), RoundedCornerShape(14.dp))
-                                    .padding(10.dp),
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            colors = listOf(Color(0x905A1E52), Color(0x882A204C), Color(0x90123B63)),
+                                        ),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            colors = listOf(Color(0xCCFF9CE3), Color(0xCC7FD0FF)),
+                                        ),
+                                        RoundedCornerShape(16.dp),
+                                    )
+                                    .padding(11.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 if (aiSnap.jpLine.isNotBlank()) {
                                     Text(
                                         text = aiSnap.jpLine,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFFFFB8EB),
+                                        color = Color(0xFFFFCEF3),
                                     )
                                 }
                                 Text(
                                     text = if (aiSnap.errorText.isNotBlank()) aiSnap.errorText else aiSnap.subtitleId,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (aiSnap.errorText.isNotBlank()) Color(0xFFFF9A9A) else WakanaPalette.White,
+                                    color = if (aiSnap.errorText.isNotBlank()) Color(0xFFFFB2B2) else WakanaPalette.White,
                                 )
                                 if (aiSnap.lastActionNote.isNotBlank()) {
                                     Text(
                                         text = "Aksi: ${aiSnap.lastActionNote}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFF7FD0FF),
+                                        color = Color(0xFFBBE6FF),
                                     )
                                 }
                             }
