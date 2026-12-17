@@ -1268,6 +1268,9 @@ private fun FeaturesTab(
                         val gtPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(gtContext) }
                         val gtState by com.wakanakinme.aiservise.ai.GameScreenTranslator.state.collectAsStateWithLifecycle()
                         var bubbleOn by remember { mutableStateOf(gtPrefs.gameTranslateOverlayEnabled()) }
+                        var autoOn by remember(gtState.autoMode) {
+                            mutableStateOf(gtPrefs.gameTranslateAutoMode())
+                        }
                         var showOrigOn by remember(gtState.showOriginal) {
                             mutableStateOf(gtPrefs.gameTranslateShowOriginal())
                         }
@@ -1299,6 +1302,21 @@ private fun FeaturesTab(
                         )
 
                         WakanaSwitchRow(
+                            title = "Mode Auto (Otomatis ~2,7 detik, hemat kuota)",
+                            subtitle = if (autoOn) {
+                                "Auto aktif · Hanya menerjemahkan ulang bila layar/dialog berubah"
+                            } else {
+                                "Manual · Terjemahkan hanya saat mengetuk 文A atau ↻"
+                            },
+                            checked = autoOn,
+                            onCheckedChange = { on ->
+                                autoOn = on
+                                com.wakanakinme.aiservise.ai.GameScreenTranslator.setAutoMode(gtContext, on)
+                            },
+                            switchTestTag = "feature_game_translate_auto_switch",
+                        )
+
+                        WakanaSwitchRow(
                             title = "Tampilkan teks asli (JP / EN / CN / KR)",
                             subtitle = "Menampilkan teks sumber di atas terjemahan Bahasa Indonesia untuk belajar atau cek nama.",
                             checked = showOrigOn,
@@ -1314,10 +1332,20 @@ private fun FeaturesTab(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x28102030))
-                                    .border(1.dp, Color(0x667FD0FF), RoundedCornerShape(14.dp))
-                                    .padding(10.dp),
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            colors = listOf(Color(0x905A1E52), Color(0x882A204C), Color(0x90123B63)),
+                                        ),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            colors = listOf(Color(0xCCFF9CE3), Color(0xCC7FD0FF)),
+                                        ),
+                                        RoundedCornerShape(16.dp),
+                                    )
+                                    .padding(11.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 val headLabel = if (gtState.errorText.isNotBlank()) {
@@ -1328,13 +1356,13 @@ private fun FeaturesTab(
                                 Text(
                                     text = headLabel,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (gtState.errorText.isNotBlank()) Color(0xFFFF9A9A) else Color(0xFF7FD0FF),
+                                    color = if (gtState.errorText.isNotBlank()) Color(0xFFFF9DB4) else Color(0xFFBBE6FF),
                                 )
                                 if (showOrigOn && gtState.originalText.isNotBlank() && gtState.errorText.isBlank()) {
                                     Text(
                                         text = gtState.originalText,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFFFFD3F3),
+                                        color = Color(0xFFFFCEF3),
                                     )
                                 }
                                 Text(

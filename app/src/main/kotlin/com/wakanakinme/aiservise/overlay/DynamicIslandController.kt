@@ -1,5 +1,7 @@
 package com.wakanakinme.aiservise.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.ActivityManager
@@ -17,7 +19,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -81,6 +82,12 @@ class DynamicIslandController(private val ctx: Context) :
         6,
     )
     private var morphAnim: ValueAnimator? = null
+    private var animTargetW = 0
+    private var animTargetH = 0
+    private var animTargetX = 0
+    private var animTargetY = 0
+    private var animTargetFlags = 0
+    private var suppressSizeCallbacks = false
 
     private var battPct = -1
     private var battTemp = Float.NaN
@@ -232,15 +239,20 @@ class DynamicIslandController(private val ctx: Context) :
         }
     }
 
-    fun applyPrefs() {
+    fun applyPrefs(animate: Boolean = false) {
         readMetrics()
         refreshAnchor()
-        island?.setOrientationContext(anchor.orientationMode, anchor.edge)
-        island?.applyPrefs()
-        WakanaNotificationService.Bridge.refreshSessions()
-        evaluateMediaState()
-        syncIslandVisibility()
-        updateLayoutAnimated(animate = true)
+        suppressSizeCallbacks = true
+        try {
+            island?.setOrientationContext(anchor.orientationMode, anchor.edge)
+            island?.applyPrefs()
+            WakanaNotificationService.Bridge.refreshSessions()
+            evaluateMediaState()
+            syncIslandVisibility()
+        } finally {
+            suppressSizeCallbacks = false
+        }
+        updateLayoutAnimated(animate = animate)
     }
 
     fun hideBriefly(ms: Long) {
@@ -279,29 +291,43 @@ class DynamicIslandController(private val ctx: Context) :
     @SuppressLint("ClickableViewAccessibility")
     private fun addIslandWindow() {
         val v = DynamicIslandView(ctx, this)
-        v.setOrientationContext(anchor.orientationMode, anchor.edge)
+        suppressSizeCallbacks = true
+        try {
+            v.setOrientationContext(anchor.orientationMode, anchor.edge)
+            v.setFps(FpsRepository.get())
+            v.setRecording(RecorderService.running, RecorderService.startedAt)
+            v.syncProState()
+        } finally {
+            suppressSizeCallbacks = false
+        }
         val (w, h) = v.computeTargetSizePx(screenW, screenH)
         val (x, y) = computeTargetPos(w, h, v.mode)
+        val flags = computeFlags(v.mode)
         val lp = WindowManager.LayoutParams(
             w,
             h,
             overlayType(),
-            computeFlags(v.mode),
+            flags,
             PixelFormat.RGBA_8888
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             this.x = x
             this.y = y
             if (Build.VERSION.SDK_INT >= 28) ApiCompat.cutoutShortEdges(this)
+            if (Build.VERSION.SDK_INT >= 30) ApiCompat.clearFitInsets(this)
         }
         v.setOnTouchListener(touchListener)
         island = v
         islandLp = lp
+        animTargetW = w
+        animTargetH = h
+        animTargetX = x
+        animTargetY = y
+        animTargetFlags = flags
         try {
             wm.addView(v, lp)
-            v.setFps(FpsRepository.get())
             v.post {
-                if (shown) refreshOrientationAndLayout()
+                if (shown) syncOrientationIfChanged()
             }
         } catch (t: Throwable) {
             Dbg.d("island", "gagal menambah Dynamic Island: $t")
@@ -389,6 +415,7 @@ class DynamicIslandController(private val ctx: Context) :
     }
 
     override fun onSizeNeedChanged() {
+        if (suppressSizeCallbacks) return
         updateLayoutAnimated(animate = true)
     }
 
@@ -536,8 +563,7 @@ class DynamicIslandController(private val ctx: Context) :
             else -> false
         }
 
-        val isExp = iv.mode == DynamicIslandView.MODE_EXPANDED
-        if (fallbackAllowed != lastMusicActive || effectiveSnap != lastPushedSnap || isExp || iv.mode == DynamicIslandView.MODE_MEDIA) {
+        if (fallbackAllowed != lastMusicActive || effectiveSnap != lastPushedSnap) {
             lastMusicActive = fallbackAllowed
             lastPushedSnap = effectiveSnap
             iv.setMusicActive(fallbackAllowed, effectiveSnap)
@@ -545,11 +571,8 @@ class DynamicIslandController(private val ctx: Context) :
     }
 
     private fun refreshAnchor() {
-        val viewCutout = if (Build.VERSION.SDK_INT >= 28) {
-            island?.rootWindowInsets?.displayCutout
-        } else null
         val targetMode = previewModeOverride ?: CutoutDetector.detectOrientationMode(ctx, wm, screenW, screenH)
-        anchor = CutoutDetector.resolveAnchorForMode(ctx, wm, screenW, screenH, targetMode, viewCutout)
+        anchor = CutoutDetector.resolveAnchorForMode(ctx, wm, screenW, screenH, targetMode)
     }
 
     private fun computeTargetPos(w: Int, h: Int, mode: Int): Pair<Int, Int> {
@@ -618,13 +641,21 @@ class DynamicIslandController(private val ctx: Context) :
         iv.setOrientationContext(anchor.orientationMode, anchor.edge)
         val wantFlags = computeFlags(iv.mode)
         val flagsChanged = lp.flags != wantFlags
-        lp.flags = wantFlags
         val (tw, th) = iv.computeTargetSizePx(screenW, screenH)
         val (tx, ty) = computeTargetPos(tw, th, iv.mode)
-        if (lp.width == tw && lp.height == th && lp.x == tx && lp.y == ty && !flagsChanged) {
-            return
-        }
+
         if (!animate || !iv.isAttachedToWindow) {
+            morphAnim?.cancel()
+            morphAnim = null
+            animTargetW = tw
+            animTargetH = th
+            animTargetX = tx
+            animTargetY = ty
+            animTargetFlags = wantFlags
+            if (lp.width == tw && lp.height == th && lp.x == tx && lp.y == ty && !flagsChanged) {
+                return
+            }
+            lp.flags = wantFlags
             lp.width = tw
             lp.height = th
             lp.x = tx
@@ -632,12 +663,31 @@ class DynamicIslandController(private val ctx: Context) :
             safeUpdate(iv, lp)
             return
         }
+
+        if (morphAnim?.isRunning == true) {
+            if (animTargetW == tw && animTargetH == th &&
+                animTargetX == tx && animTargetY == ty &&
+                animTargetFlags == wantFlags
+            ) {
+                return
+            }
+            morphAnim?.cancel()
+            morphAnim = null
+        } else if (lp.width == tw && lp.height == th && lp.x == tx && lp.y == ty && !flagsChanged) {
+            return
+        }
+
+        lp.flags = wantFlags
         val sw = lp.width
         val sh = lp.height
         val sx = lp.x
         val sy = lp.y
+        animTargetW = tw
+        animTargetH = th
+        animTargetX = tx
+        animTargetY = ty
+        animTargetFlags = wantFlags
 
-        morphAnim?.cancel()
         val expanding = tw > sw || th > sh
         morphAnim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (expanding) 280L else 210L
@@ -652,6 +702,15 @@ class DynamicIslandController(private val ctx: Context) :
                 curLp.y = (sy + (ty - sy) * f).roundToInt()
                 safeUpdate(curView, curLp)
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (morphAnim === animation) morphAnim = null
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    if (morphAnim === animation) morphAnim = null
+                }
+            })
             start()
         }
     }
@@ -747,37 +806,48 @@ class DynamicIslandController(private val ctx: Context) :
         }
     }
 
-    @Suppress("DEPRECATION")
+    private fun queryMetrics(): Triple<Int, Int, Int> {
+        val (w, h) = CutoutDetector.readDisplayBounds(ctx, wm)
+        val rot = CutoutDetector.readRotation(ctx, wm)
+        return Triple(w, h, rot)
+    }
+
     private fun readMetrics() {
-        val dm = DisplayMetrics()
-        wm.defaultDisplay.getRealMetrics(dm)
-        screenW = max(320, dm.widthPixels)
-        screenH = max(320, dm.heightPixels)
-        lastRotation = CutoutDetector.readRotation(ctx, wm)
+        val (w, h, rot) = queryMetrics()
+        screenW = w
+        screenH = h
+        lastRotation = rot
     }
 
     private fun refreshOrientationAndLayout() {
-        readMetrics()
-        refreshAnchor()
-        island?.setOrientationContext(anchor.orientationMode, anchor.edge)
-        syncIslandVisibility()
+        suppressSizeCallbacks = true
+        try {
+            readMetrics()
+            refreshAnchor()
+            island?.setOrientationContext(anchor.orientationMode, anchor.edge)
+            evaluateMediaState()
+            syncIslandVisibility()
+        } finally {
+            suppressSizeCallbacks = false
+        }
         updateLayoutAnimated(animate = false)
     }
 
-    private fun scheduleOrientationSync() {
-        val syncIfChanged = {
-            if (shown) {
-                val prevW = screenW
-                val prevH = screenH
-                val prevRot = lastRotation
-                readMetrics()
-                if (screenW != prevW || screenH != prevH || lastRotation != prevRot) {
-                    refreshOrientationAndLayout()
-                }
-            }
+    private fun syncOrientationIfChanged() {
+        if (!shown) return
+        val (w, h, rot) = queryMetrics()
+        val wantMode = previewModeOverride ?: CutoutDetector.detectOrientationMode(ctx, wm, w, h)
+        if (w != screenW || h != screenH || rot != lastRotation || wantMode != anchor.orientationMode) {
+            refreshOrientationAndLayout()
         }
-        main.post { syncIfChanged() }
-        main.postDelayed({ syncIfChanged() }, 180L)
+    }
+
+    private val orientationSyncTask = Runnable { syncOrientationIfChanged() }
+
+    private fun scheduleOrientationSync() {
+        main.removeCallbacks(orientationSyncTask)
+        main.post(orientationSyncTask)
+        main.postDelayed(orientationSyncTask, 180L)
     }
 
     private fun registerConfigReceiver() {
@@ -806,13 +876,7 @@ class DynamicIslandController(private val ctx: Context) :
             override fun onDisplayRemoved(displayId: Int) = Unit
             override fun onDisplayChanged(displayId: Int) {
                 if (displayId != Display.DEFAULT_DISPLAY || !shown) return
-                val prevW = screenW
-                val prevH = screenH
-                val prevRot = lastRotation
-                readMetrics()
-                if (screenW != prevW || screenH != prevH || lastRotation != prevRot) {
-                    scheduleOrientationSync()
-                }
+                scheduleOrientationSync()
             }
         }
         displayListener = listener

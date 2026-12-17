@@ -1,5 +1,15 @@
 # Riwayat perubahan
 
+## 1.9.17 - 2026-12-17
+Pembaruan **Terjemah Layar Game** dengan pilihan mode **Auto / Manual hemat kuota (~2,7 detik)** serta tampilan **Liquid Glass Pink campur Biru Transparan**.
+- **Mode Auto & Manual Hemat Kuota (`GameScreenTranslator`, `Prefs`, `MainActivity`):** Tambahkan tombol cepat **`Auto` / `Manual`** langsung di header panel (maupun di tab Fitur); saat **Auto** menyala, layar diperiksa tiap **~2,7 detik** dengan deteksi perubahan piksel layar sehingga hanya mengirim ke AI bila dialog/tampilan benar-benar berubah (plus menjaga Dynamic Island & bola FPS bebas kedip).
+- **Liquid Glass Pink campur Biru Transparan (`GameTranslateOverlay`, `MainActivity`):** Gelembung `文A` dan panel subtitle kini memakai kaca transparan gradien diagonal **Sakura Pink ↔ Ice Blue** lengkap dengan bingkai kilau ganda Liquid Glass yang tembus pandang dan tetap kontras saat bermain game.
+
+## 1.9.16 - 2026-12-17
+Perbaikan presisi posisi **Dynamic Island ("Dynamic Bar")** di seluruh orientasi sekaligus mempertahankan kestabilan **anti-kedip** pada Dynamic Island & Overlay FPS.
+- **Deteksi Rotasi & Kamera Akurat (`CutoutDetector`, `ApiCompat`, `OverlaySettingsActivity`):** Membaca rotasi layar via `DisplayManager` (tidak lagi gagal pada konteks layanan latar belakang Android 11+), memakai koordinat penuh layar `maximumWindowMetrics` untuk mencegah pergeseran akibat jendela kecil/mengambang, menerapkan `fitInsetsTypes = 0` & mode cutout penuh agar posisi tepat menutupi lubang kamera, serta menambahkan pembersihan cache cutout otomatis saat menekan **Reset posisi**.
+- **Sinkronisasi Orientasi & Penjaga Animasi Anti-Balapan (`DynamicIslandController`, `DynamicIslandView`, `OverlayService`, `OverlayController`):** Memperbaiki bug `onDisplayChanged` yang melewati penyegaran tata letak saat layar berputar, menghentikan pembacaan inset lokal jendela kapsul yang merusak rasio kamera, membatalkan animasi morph lama saat pembaruan posisi langsung masuk, serta menstabilkan pembaruan media/artwork tanpa memicu layout berulang.
+
 ## 1.9.15 - 2026-12-16
 Penambahan fitur baru **Terjemah Layar Game (JP / EN / CN / KR → Bahasa Indonesia)** dengan gelembung mengambang 1 ketukan (`文A`), panel subtitle Liquid Glass transparan, serta integrasi suara/chat **Wakana AI**.
 - **Mesin Terjemah Layar Game (`GameScreenTranslator`, `WakanaAccessibilityService`):** Mengambil tampilan layar game secara bersih (otomatis menyembunyikan seluruh overlay selama 2 frame sebelum menangkap layar) dan menerjemahkan dialog visual novel, pilihan cerita, menu RPG, deskripsi skill, hingga stat item ke Bahasa Indonesia yang natural via Gemini Vision (`gemini-3.5-flash-lite` + fallback `gemini-4-hydrogen`).

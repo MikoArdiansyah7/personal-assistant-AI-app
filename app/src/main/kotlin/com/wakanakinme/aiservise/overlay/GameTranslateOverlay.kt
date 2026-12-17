@@ -2,13 +2,20 @@ package com.wakanakinme.aiservise.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.TextUtils
-import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -36,10 +43,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Floating Liquid Glass overlay for Game Screen Translation (JP / EN / CN / KR -> Bahasa Indonesia).
- * - Collapsed: compact draggable `文A` edge bubble (48dp touch target) when enabled.
- * - Expanded (`panelVisible`): draggable translucent subtitle bar showing Bahasa Indonesia
- *   translation, optional original JP/EN text toggle, and 1-tap `↻ Ulang` re-translation.
+ * Floating Pink-Blue Translucent Liquid Glass overlay for Game Screen Translation
+ * (JP / EN / CN / KR -> Bahasa Indonesia).
+ * - Collapsed: compact draggable `文A` bubble (48dp touch target) when enabled.
+ * - Expanded (`panelVisible`): translucent Pink + Blue Liquid Glass subtitle bar with
+ *   `Auto / Manual` (smart 2.7s screen-diff mode), `Asli`, `↻`, and `×` controls.
  */
 class GameTranslateOverlay(private val ctx: Context) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
@@ -53,6 +61,7 @@ class GameTranslateOverlay(private val ctx: Context) {
     private var bubbleView: TextView? = null
     private var panelCard: LinearLayout? = null
     private lateinit var langBadge: TextView
+    private lateinit var autoChip: TextView
     private lateinit var origChip: TextView
     private lateinit var retryChip: TextView
     private lateinit var closeChip: TextView
@@ -63,6 +72,7 @@ class GameTranslateOverlay(private val ctx: Context) {
     private var added = false
     private var showingPanel = false
     private var hiddenForCapture = false
+    private var lastRenderedTranslation = ""
 
     private var bubbleX = -1
     private var bubbleY = -1
@@ -144,48 +154,75 @@ class GameTranslateOverlay(private val ctx: Context) {
     private fun updateBubbleVisual(state: GameTranslateUiState) {
         val b = bubbleView ?: return
         val busy = state.phase == GameTranslatePhase.CAPTURING || state.phase == GameTranslatePhase.TRANSLATING
-        val stroke = when {
-            busy -> 0xEE5CE09A.toInt()
-            state.phase == GameTranslatePhase.ERROR -> 0xEEFF8080.toInt()
-            else -> 0xD87FD0FF.toInt()
+        val borderColors = when {
+            busy -> intArrayOf(0xEE75F0B8.toInt(), 0xEE7FD0FF.toInt())
+            state.phase == GameTranslatePhase.ERROR -> intArrayOf(0xEEFF809E.toInt(), 0xEEFF9CE3.toInt())
+            else -> intArrayOf(0xE0FF9CE3.toInt(), 0xE07FD0FF.toInt())
         }
-        val bg = when {
-            busy -> 0xCC11322A.toInt()
-            else -> 0xB8101624.toInt()
+        val fillColors = when {
+            busy -> intArrayOf(0xAA173D38.toInt(), 0xAA143354.toInt())
+            else -> intArrayOf(0xA6581D50.toInt(), 0xA6143A64.toInt())
         }
-        b.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(bg)
-            setStroke(Ui.dp(ctx, 1.8f), stroke)
-        }
+        b.background = PinkBlueGlassCircleDrawable(
+            fillColors = fillColors,
+            borderColors = borderColors,
+            strokePx = Ui.dp(ctx, 1.8f).toFloat(),
+        )
         b.text = if (busy) "…" else "文A"
-        b.setTextColor(stroke)
+        b.setTextColor(if (busy) 0xFF9DF8D4.toInt() else 0xFFFFE6FA.toInt())
     }
 
     private fun updatePanelContent(state: GameTranslateUiState) {
         val busy = state.phase == GameTranslatePhase.CAPTURING || state.phase == GameTranslatePhase.TRANSLATING
-        val (badgeTxt, badgeClr) = when (state.phase) {
-            GameTranslatePhase.CAPTURING -> "MEMBACA LAYAR…" to 0xFF5CE09A.toInt()
-            GameTranslatePhase.TRANSLATING -> "MENERJEMAHKAN…" to 0xFF7FD0FF.toInt()
-            GameTranslatePhase.ERROR -> "PERLU CEK" to 0xFFFF8F8F.toInt()
-            GameTranslatePhase.READY -> {
+        val (badgeTxt, badgeClr) = when {
+            state.phase == GameTranslatePhase.CAPTURING -> "MEMBACA…" to 0xFF8CFFCE.toInt()
+            state.phase == GameTranslatePhase.TRANSLATING -> "TERJEMAH…" to 0xFF9AE0FF.toInt()
+            state.phase == GameTranslatePhase.ERROR -> "PERLU CEK" to 0xFFFF9DB4.toInt()
+            state.phase == GameTranslatePhase.READY -> {
                 val src = state.sourceLang.ifBlank { "GAME" }
-                "$src → ID" to 0xFF7FD0FF.toInt()
+                val autoTag = if (state.autoMode) {
+                    if (state.autoChecking) " · Cek…" else " · Auto"
+                } else {
+                    ""
+                }
+                "$src → ID$autoTag" to if (state.autoChecking) 0xFFFFB5E8.toInt() else 0xFFBBE6FF.toInt()
             }
-            GameTranslatePhase.IDLE -> "TERJEMAH GAME" to 0xFFB8C4D4.toInt()
+            else -> {
+                val hint = if (state.autoMode) "TERJEMAH · AUTO" else "TERJEMAH GAME"
+                hint to 0xFFE6CEEE.toInt()
+            }
         }
         langBadge.text = badgeTxt
         langBadge.setTextColor(badgeClr)
 
+        val autoOn = state.autoMode
+        autoChip.text = if (autoOn) "Auto ●" else "Manual"
+        val autoTxtClr = if (autoOn) 0xFFFFE6FA.toInt() else 0xFFC7D5E8.toInt()
+        autoChip.setTextColor(autoTxtClr)
+        autoChip.background = if (autoOn) {
+            GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x66FF8CD8, 0x6665C8FF),
+            ).apply {
+                cornerRadius = Ui.dp(ctx, 14f).toFloat()
+                setStroke(Ui.dp(ctx, 1f), 0xB8FFAEE8.toInt())
+            }
+        } else {
+            GradientDrawable().apply {
+                setColor(0x22FFFFFF)
+                cornerRadius = Ui.dp(ctx, 14f).toFloat()
+                setStroke(Ui.dp(ctx, 1f), 0x48FFFFFF)
+            }
+        }
+
         val showOrig = state.showOriginal
         origChip.text = if (showOrig) "Asli ✓" else "Asli"
-        val origTxtClr = if (showOrig) 0xFFFFC8F0.toInt() else 0xFFB5C0D0.toInt()
-        val origBgClr = if (showOrig) 0x4DFF9CE3 else 0x26FFFFFF
+        val origTxtClr = if (showOrig) 0xFFFFCEF3.toInt() else 0xFFC7D5E8.toInt()
         origChip.setTextColor(origTxtClr)
         origChip.background = GradientDrawable().apply {
-            setColor(origBgClr)
+            setColor(if (showOrig) 0x52FF8AD4 else 0x22FFFFFF)
             cornerRadius = Ui.dp(ctx, 14f).toFloat()
-            setStroke(Ui.dp(ctx, 1f), origTxtClr and 0x88FFFFFF.toInt())
+            setStroke(Ui.dp(ctx, 1f), if (showOrig) 0xAAFF9CE3.toInt() else 0x48FFFFFF)
         }
 
         retryChip.isEnabled = !busy
@@ -203,11 +240,17 @@ class GameTranslateOverlay(private val ctx: Context) {
             GameTranslatePhase.TRANSLATING -> "Sedang menerjemahkan teks game ke Bahasa Indonesia…"
             GameTranslatePhase.ERROR -> state.errorText.ifBlank { "Gagal menerjemahkan layar." }
             GameTranslatePhase.READY -> state.translationId
-            GameTranslatePhase.IDLE -> "Ketuk ↻ Ulang untuk membaca & menerjemahkan layar game ini."
+            GameTranslatePhase.IDLE -> {
+                if (state.autoMode) {
+                    "Mode Auto aktif — layar diperiksa tiap ~2,7 detik saat tampilan berubah."
+                } else {
+                    "Ketuk ↻ untuk menerjemahkan, atau nyalakan Auto (per 2–3 detik)."
+                }
+            }
         }
         transTextView.text = bodyText
         val isError = state.phase == GameTranslatePhase.ERROR
-        transTextView.setTextColor(if (isError) 0xFFFFB2B2.toInt() else Ui.WHITE)
+        transTextView.setTextColor(if (isError) 0xFFFFB8CB.toInt() else Ui.WHITE)
         val needA11yFix = isError && bodyText.contains("Aksesibilitas", ignoreCase = true) && !Perms.accessibilityEnabled(ctx)
         if (needA11yFix) {
             transTextView.text = "$bodyText (Ketuk untuk aktifkan)"
@@ -220,7 +263,10 @@ class GameTranslateOverlay(private val ctx: Context) {
             transTextView.isClickable = false
         }
 
-        textScroll.post { textScroll.scrollTo(0, 0) }
+        if (bodyText != lastRenderedTranslation) {
+            lastRenderedTranslation = bodyText
+            textScroll.post { textScroll.scrollTo(0, 0) }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -230,7 +276,7 @@ class GameTranslateOverlay(private val ctx: Context) {
         val container = FrameLayout(ctx)
         val bubblePx = Ui.dp(ctx, 48f)
 
-        // 1. Mini draggable 文A bubble (48dp touch target)
+        // 1. Mini draggable 文A Pink-Blue Liquid Glass bubble (48dp touch target)
         val bubble = TextView(ctx).apply {
             text = "文A"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -250,9 +296,9 @@ class GameTranslateOverlay(private val ctx: Context) {
                         longTriggered = false
                         longPressRunnable?.let { v.removeCallbacks(it) }
                         val lpCheck = Runnable {
-                            if (pointerDown && !moved && GameScreenTranslator.current().translationId.isNotBlank()) {
+                            if (pointerDown && !moved) {
                                 longTriggered = true
-                                GameScreenTranslator.showPanelIfHasContent()
+                                GameScreenTranslator.showPanelIfHasContent(ctx)
                             }
                         }
                         longPressRunnable = lpCheck
@@ -285,7 +331,6 @@ class GameTranslateOverlay(private val ctx: Context) {
                                 val (sw, sh) = readDisplaySize()
                                 val maxX = (sw - bubblePx).coerceAtLeast(1)
                                 val maxY = (sh - bubblePx).coerceAtLeast(1)
-                                // Snap lightly to nearest horizontal edge so it stays out of game center
                                 val snapX = if (lp.x + bubblePx / 2 < sw / 2) Ui.dp(ctx, 8f) else (sw - bubblePx - Ui.dp(ctx, 8f)).coerceAtLeast(0)
                                 lp.x = snapX
                                 bubbleX = snapX
@@ -308,16 +353,14 @@ class GameTranslateOverlay(private val ctx: Context) {
         container.addView(bubble, FrameLayout.LayoutParams(bubblePx, bubblePx))
         bubbleView = bubble
 
-        // 2. Draggable Liquid Glass subtitle card
+        // 2. Draggable Pink-Blue Translucent Liquid Glass subtitle card
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xC8101420.toInt(), 0xD807090F.toInt()),
-            ).apply {
-                cornerRadius = Ui.dp(ctx, 18f).toFloat()
-                setStroke(Ui.dp(ctx, 1.2f), 0x907FD0FF.toInt())
-            }
+            background = PinkBlueLiquidGlassDrawable(
+                cornerPx = Ui.dp(ctx, 20f).toFloat(),
+                strokePx = Ui.dp(ctx, 1.3f).toFloat(),
+                density = ctx.resources.displayMetrics.density.coerceAtLeast(1f),
+            )
             setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 8f), Ui.dp(ctx, 12f), Ui.dp(ctx, 10f))
             visibility = View.GONE
         }
@@ -364,27 +407,30 @@ class GameTranslateOverlay(private val ctx: Context) {
         val dragGrip = TextView(ctx).apply {
             text = "⋮⋮"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(0x99B5C4D8.toInt())
-            setPadding(0, 0, Ui.dp(ctx, 6f), 0)
+            setTextColor(0xAADFC8EC.toInt())
+            setPadding(0, 0, Ui.dp(ctx, 5f), 0)
         }
         header.addView(dragGrip)
 
         langBadge = TextView(ctx).apply {
             text = "JP → ID"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
         }
         header.addView(langBadge, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        origChip = actionChip("Asli", 0x26FFFFFF, 0xFFB5C0D0.toInt(), "Tampilkan teks asli") {
+        autoChip = actionChip("Manual", 0x22FFFFFF, 0xFFC7D5E8.toInt(), "Ganti mode Auto atau Manual") {
+            GameScreenTranslator.toggleAutoMode(ctx)
+        }
+        origChip = actionChip("Asli", 0x22FFFFFF, 0xFFC7D5E8.toInt(), "Tampilkan teks asli") {
             GameScreenTranslator.toggleShowOriginal(ctx)
         }
-        retryChip = actionChip("↻ Ulang", 0x457FD0FF, 0xFF9EE0FF.toInt(), "Terjemahkan ulang layar") {
+        retryChip = actionChip("↻", 0x4265C8FF, 0xFFACE6FF.toInt(), "Terjemahkan ulang layar") {
             GameScreenTranslator.translateScreenNow(ctx)
         }
-        closeChip = actionChip("×", 0x40FF7A7A, 0xFFFFA8A8.toInt(), "Tutup panel terjemahan") {
+        closeChip = actionChip("×", 0x42FF82B8, 0xFFFFBCE0.toInt(), "Tutup panel terjemahan") {
             GameScreenTranslator.hidePanel()
             if (!Prefs.get(ctx).gameTranslateOverlayEnabled()) {
                 OverlayService.syncOrStop(ctx)
@@ -392,23 +438,34 @@ class GameTranslateOverlay(private val ctx: Context) {
         }
 
         header.addView(
+            autoChip,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = Ui.dp(ctx, 4f)
+            },
+        )
+        header.addView(
             origChip,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(ctx, 5f)
+                marginEnd = Ui.dp(ctx, 4f)
             },
         )
         header.addView(
             retryChip,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = Ui.dp(ctx, 5f)
+                marginEnd = Ui.dp(ctx, 4f)
             },
         )
         header.addView(closeChip)
         card.addView(header)
 
-        // Hairline divider
+        // Soft Pink-Blue hairline divider
         card.addView(
-            View(ctx).apply { setBackgroundColor(0x33FFFFFF) },
+            View(ctx).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(0x66FF9CE3, 0x44FFFFFF, 0x667FD0FF),
+                )
+            },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 1f)),
         )
 
@@ -420,7 +477,7 @@ class GameTranslateOverlay(private val ctx: Context) {
         origTextView = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.ITALIC)
-            setTextColor(0xE0FFD3F3.toInt())
+            setTextColor(0xEBFFD6F4.toInt())
             setLineSpacing(Ui.dp(ctx, 1.5f).toFloat(), 1f)
             setPadding(0, 0, 0, Ui.dp(ctx, 5f))
             visibility = View.GONE
@@ -428,6 +485,7 @@ class GameTranslateOverlay(private val ctx: Context) {
         transTextView = TextView(ctx).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(Ui.WHITE)
+            setShadowLayer(Ui.dp(ctx, 1.5f).toFloat(), 0f, Ui.dp(ctx, 0.8f).toFloat(), 0x80000000.toInt())
             setLineSpacing(Ui.dp(ctx, 2.2f).toFloat(), 1f)
         }
         contentCol.addView(origTextView)
@@ -498,7 +556,7 @@ class GameTranslateOverlay(private val ctx: Context) {
         val lp = rootLp ?: return
         val (sw, sh) = readDisplaySize()
         if (showPanel) {
-            val cardW = min(sw - Ui.dp(ctx, 24f), Ui.dp(ctx, 460f)).coerceAtLeast(Ui.dp(ctx, 250f))
+            val cardW = min(sw - Ui.dp(ctx, 24f), Ui.dp(ctx, 460f)).coerceAtLeast(Ui.dp(ctx, 260f))
             if (panelX < 0 || panelY < 0) {
                 panelX = ((sw - cardW) / 2).coerceAtLeast(0)
                 panelY = (sh * 0.64f).roundToInt().coerceIn(Ui.dp(ctx, 24f), (sh - Ui.dp(ctx, 180f)).coerceAtLeast(Ui.dp(ctx, 24f)))
@@ -540,30 +598,23 @@ class GameTranslateOverlay(private val ctx: Context) {
         onClick: () -> Unit,
     ): TextView = TextView(ctx).apply {
         text = label
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(textArgb)
         gravity = Gravity.CENTER
         minHeight = Ui.dp(ctx, 32f)
-        minWidth = Ui.dp(ctx, 34f)
-        setPadding(Ui.dp(ctx, 9f), Ui.dp(ctx, 4f), Ui.dp(ctx, 9f), Ui.dp(ctx, 4f))
+        minWidth = Ui.dp(ctx, 32f)
+        setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 4f), Ui.dp(ctx, 8f), Ui.dp(ctx, 4f))
         background = GradientDrawable().apply {
             setColor(bgArgb)
             cornerRadius = Ui.dp(ctx, 14f).toFloat()
-            setStroke(Ui.dp(ctx, 1f), Color.argb(115, Color.red(textArgb), Color.green(textArgb), Color.blue(textArgb)))
+            setStroke(Ui.dp(ctx, 1f), Color.argb(120, Color.red(textArgb), Color.green(textArgb), Color.blue(textArgb)))
         }
         contentDescription = desc
         setOnClickListener { onClick() }
     }
 
-    @Suppress("DEPRECATION")
-    private fun readDisplaySize(): Pair<Int, Int> {
-        val dm = DisplayMetrics()
-        wm?.defaultDisplay?.getRealMetrics(dm)
-        val w = if (dm.widthPixels > 0) dm.widthPixels else ctx.resources.displayMetrics.widthPixels
-        val h = if (dm.heightPixels > 0) dm.heightPixels else ctx.resources.displayMetrics.heightPixels
-        return w.coerceAtLeast(320) to h.coerceAtLeast(480)
-    }
+    private fun readDisplaySize(): Pair<Int, Int> = CutoutDetector.readDisplayBounds(ctx, wm)
 
     private fun safeUpdateRoot(lp: WindowManager.LayoutParams) {
         val r = root ?: return
@@ -595,5 +646,144 @@ class GameTranslateOverlay(private val ctx: Context) {
         panelCard = null
         added = false
         showingPanel = false
+    }
+
+    private class PinkBlueLiquidGlassDrawable(
+        private val cornerPx: Float,
+        private val strokePx: Float,
+        private val density: Float,
+    ) : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx
+        }
+        private val innerGlossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(1f, 0.8f * density)
+            color = 0x26FFFFFF
+        }
+        private val bodyRect = RectF()
+        private val rimRect = RectF()
+        private val sheenRect = RectF()
+        private var lastW = -1f
+        private var lastH = -1f
+
+        override fun onBoundsChange(bounds: Rect) {
+            super.onBoundsChange(bounds)
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            if (w != lastW || h != lastH) {
+                lastW = w
+                lastH = h
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    w,
+                    h,
+                    intArrayOf(0x9C5A1E52.toInt(), 0x8E2A204C.toInt(), 0x9C123B63.toInt()),
+                    floatArrayOf(0f, 0.48f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                sheenPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h * 0.45f,
+                    intArrayOf(0x36FFE6FA, 0x0C7FD0FF, 0x00000000),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                rimPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    w,
+                    h,
+                    intArrayOf(0xD8FF9CE3.toInt(), 0x98FFFFFF.toInt(), 0xD87FD0FF.toInt()),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            val half = strokePx / 2f
+            bodyRect.set(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
+            rimRect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+            sheenRect.set(bounds.left + strokePx, bounds.top + strokePx, bounds.right - strokePx, bounds.top + h * 0.45f)
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (lastW <= 0f || lastH <= 0f) return
+            canvas.drawRoundRect(bodyRect, cornerPx, cornerPx, fillPaint)
+            canvas.drawRoundRect(sheenRect, cornerPx, cornerPx, sheenPaint)
+            val innerInset = strokePx + 0.8f * density
+            rimRect.inset(innerInset - strokePx / 2f, innerInset - strokePx / 2f)
+            canvas.drawRoundRect(rimRect, (cornerPx - innerInset).coerceAtLeast(4f), (cornerPx - innerInset).coerceAtLeast(4f), innerGlossPaint)
+            val half = strokePx / 2f
+            rimRect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+            canvas.drawRoundRect(rimRect, cornerPx, cornerPx, rimPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fillPaint.alpha = alpha
+            rimPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            rimPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private class PinkBlueGlassCircleDrawable(
+        private val fillColors: IntArray,
+        private val borderColors: IntArray,
+        private val strokePx: Float,
+    ) : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx
+        }
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(1f, strokePx * 0.55f)
+            color = 0x44FFFFFF
+        }
+
+        override fun onBoundsChange(bounds: Rect) {
+            super.onBoundsChange(bounds)
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            fillPaint.shader = LinearGradient(0f, 0f, w, h, fillColors, null, Shader.TileMode.CLAMP)
+            borderPaint.shader = LinearGradient(0f, 0f, w, h, borderColors, null, Shader.TileMode.CLAMP)
+        }
+
+        override fun draw(canvas: Canvas) {
+            val cx = bounds.exactCenterX()
+            val cy = bounds.exactCenterY()
+            val r = minOf(bounds.width(), bounds.height()) / 2f
+            if (r <= 1f) return
+            canvas.drawCircle(cx, cy, r - strokePx * 0.3f, fillPaint)
+            canvas.drawCircle(cx, cy, (r - strokePx * 1.4f).coerceAtLeast(1f), highlightPaint)
+            canvas.drawCircle(cx, cy, (r - strokePx / 2f).coerceAtLeast(1f), borderPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fillPaint.alpha = alpha
+            borderPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            borderPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 }

@@ -22,7 +22,7 @@ class GameTranslateFeature : Feature() {
     override fun id(): String = "game_translate"
     override fun title(): String = "Terjemah Layar Game (JP / EN)"
     override fun description(): String =
-        "Terjemahkan dialog game Jepang, Inggris, Mandarin, atau Korea tanpa subtitle resmi ke Bahasa Indonesia lewat gelembung mengambang 文A 1 ketukan."
+        "Terjemahkan dialog game Jepang, Inggris, Mandarin, atau Korea ke Bahasa Indonesia lewat Liquid Glass Pink-Biru (mode Manual 1 ketukan atau Auto hemat kuota tiap ~2,7 detik)."
 
     override fun menuPage(): Int = PAGE_SCREEN
     override fun menuOrder(): Int = 26

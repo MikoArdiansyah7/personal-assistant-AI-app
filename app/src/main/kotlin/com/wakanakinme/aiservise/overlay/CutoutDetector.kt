@@ -1,7 +1,10 @@
 package com.wakanakinme.aiservise.overlay
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.DisplayCutout
 import android.view.Surface
 import android.view.View
@@ -34,15 +37,64 @@ object CutoutDetector {
 
     @Suppress("DEPRECATION")
     fun readRotation(ctx: Context, wm: WindowManager?): Int {
-        return try {
-            if (Build.VERSION.SDK_INT >= 30) {
-                ctx.display?.rotation ?: wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
-            } else {
-                wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+        // Prefer DisplayManager.getDisplay(DEFAULT_DISPLAY) because ctx.display throws
+        // UnsupportedOperationException on non-visual Service contexts (Android 11+).
+        try {
+            val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val rot = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+            if (rot != null) return rot
+        } catch (_: Throwable) {
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val rot = ctx.display?.rotation
+                if (rot != null) return rot
+            } catch (_: Throwable) {
             }
+        }
+        return try {
+            wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
         } catch (_: Throwable) {
             Surface.ROTATION_0
         }
+    }
+
+    @Suppress("DEPRECATION")
+    fun readDisplayBounds(ctx: Context, wm: WindowManager?): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= 30 && wm != null) {
+            try {
+                val b = wm.maximumWindowMetrics.bounds
+                if (b.width() > 0 && b.height() > 0) {
+                    return max(320, b.width()) to max(320, b.height())
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            val dispMgr = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val disp = dispMgr?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (disp != null) {
+                val dm = DisplayMetrics()
+                disp.getRealMetrics(dm)
+                if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                    return max(320, dm.widthPixels) to max(320, dm.heightPixels)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val disp = wm?.defaultDisplay
+            if (disp != null) {
+                val dm = DisplayMetrics()
+                disp.getRealMetrics(dm)
+                if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                    return max(320, dm.widthPixels) to max(320, dm.heightPixels)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        val resDm = ctx.resources.displayMetrics
+        return max(320, resDm.widthPixels) to max(320, resDm.heightPixels)
     }
 
     fun detectOrientationMode(
@@ -64,34 +116,55 @@ object CutoutDetector {
         if (Build.VERSION.SDK_INT < 28) return
         try {
             val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            val cutout = (if (Build.VERSION.SDK_INT >= 30 && wm != null) {
+            val (fullW, fullH) = readDisplayBounds(ctx, wm)
+            val maxCutout = if (Build.VERSION.SDK_INT >= 30 && wm != null) {
                 ApiCompat.maxWindowDisplayCutout(wm)
-            } else null) ?: view.rootWindowInsets?.displayCutout ?: return
-            val dm = ctx.resources.displayMetrics
-            val screenW = max(1, view.width.takeIf { it > 0 } ?: dm.widthPixels)
-            val screenH = max(1, view.height.takeIf { it > 0 } ?: dm.heightPixels)
-            val density = dm.density.coerceAtLeast(1f)
+            } else null
+
+            val cutout: DisplayCutout
+            val refW: Int
+            val refH: Int
+            if (maxCutout != null) {
+                cutout = maxCutout
+                refW = fullW
+                refH = fullH
+            } else {
+                val dispCutout = if (Build.VERSION.SDK_INT >= 29) readDisplayCutoutCompat(ctx, wm) else null
+                if (dispCutout != null) {
+                    cutout = dispCutout
+                    refW = fullW
+                    refH = fullH
+                } else {
+                    // Only accept view.rootWindowInsets?.displayCutout when the view actually
+                    // spans the full screen (never freeform/split/small overlay windows).
+                    val vc = view.rootWindowInsets?.displayCutout ?: return
+                    if (view.width < fullW * 0.9f || view.height < fullH * 0.9f) return
+                    cutout = vc
+                    refW = fullW
+                    refH = fullH
+                }
+            }
+
+            val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
             val rotation = readRotation(ctx, wm)
-            saveCutoutForCurrentRotation(prefs, cutout, screenW, screenH, density, rotation)
+            saveCutoutForCurrentRotation(prefs, cutout, refW, refH, density, rotation)
         } catch (_: Throwable) {
         }
     }
 
-    @Suppress("DEPRECATION")
     fun resolveAnchorForMode(
         ctx: Context,
         wm: WindowManager,
         screenW: Int,
         screenH: Int,
         targetMode: Int,
-        viewCutout: DisplayCutout? = null,
     ): IslandAnchor {
         val prefs = Prefs.get(ctx)
         val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
         val rotation = readRotation(ctx, wm)
         val physicalMode = detectOrientationMode(ctx, wm, screenW, screenH)
         val liveCutout = if (Build.VERSION.SDK_INT >= 28) {
-            readLiveCutout(wm, viewCutout)
+            readLiveCutout(ctx, wm)
         } else {
             null
         }
@@ -198,22 +271,28 @@ object CutoutDetector {
     }
 
     @Suppress("DEPRECATION")
-    private fun readLiveCutout(wm: WindowManager, viewCutout: DisplayCutout?): DisplayCutout? {
+    private fun readDisplayCutoutCompat(ctx: Context, wm: WindowManager?): DisplayCutout? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        return try {
+            val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val disp = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: wm?.defaultDisplay
+            disp?.let { ApiCompat.displayCutoutCompat(it) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readLiveCutout(ctx: Context, wm: WindowManager): DisplayCutout? {
         return try {
             if (Build.VERSION.SDK_INT >= 30) {
-                ApiCompat.maxWindowDisplayCutout(wm) ?: viewCutout
+                ApiCompat.maxWindowDisplayCutout(wm)
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                readDisplayCutoutCompat(ctx, wm)
             } else {
-                val fromView = if (Build.VERSION.SDK_INT >= 28 && viewCutout != null && viewCutout.boundingRects.isNotEmpty()) {
-                    viewCutout
-                } else null
-                fromView ?: if (Build.VERSION.SDK_INT >= 29) {
-                    wm.defaultDisplay?.let { ApiCompat.displayCutoutCompat(it) }
-                } else {
-                    viewCutout
-                }
+                null
             }
         } catch (_: Throwable) {
-            viewCutout
+            null
         }
     }
 

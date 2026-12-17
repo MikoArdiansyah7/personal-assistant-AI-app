@@ -22,8 +22,17 @@ object ApiCompat {
     @JvmStatic
     @RequiresApi(Build.VERSION_CODES.P)
     fun cutoutShortEdges(lp: WindowManager.LayoutParams) {
-        lp.layoutInDisplayCutoutMode =
+        lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
+    @JvmStatic
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun clearFitInsets(lp: WindowManager.LayoutParams) {
+        lp.fitInsetsTypes = 0
     }
 
     @JvmStatic

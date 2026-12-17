@@ -316,6 +316,18 @@ class Prefs private constructor(context: Context) {
     fun islandCutoutRightInsetDp(): Int = integer("island_cutout_right_inset_dp", -1)
     fun setIslandCutoutRightInsetDp(v: Int) = setInt("island_cutout_right_inset_dp", v.coerceIn(0, 48))
 
+    fun clearIslandCutoutCache() {
+        sp.edit()
+            .remove("island_cutout_align")
+            .remove("island_cutout_x_ratio")
+            .remove("island_cutout_top_dp")
+            .remove("island_cutout_left_y_ratio")
+            .remove("island_cutout_left_inset_dp")
+            .remove("island_cutout_right_y_ratio")
+            .remove("island_cutout_right_inset_dp")
+            .apply()
+    }
+
     // ---- iPhone 17 / 18 Pro Max suite ----
     /** 0=Senter, 1=Kamera Foto, 2=Kamera Video, 3=Rekam Layar, 4=Mode Hening, 5=Kunci Layar, 6=Tangkap Layar, 7=Firewall, 8=StandBy, 9=Timer Fokus */
     fun actionButtonType(): Int = integer("pro_action_btn", 0).coerceIn(0, 9)
@@ -794,6 +806,9 @@ class Prefs private constructor(context: Context) {
 
     fun gameTranslateShowOriginal(): Boolean = bool("game_translate_show_orig", false)
     fun setGameTranslateShowOriginal(v: Boolean) = setBool("game_translate_show_orig", v)
+
+    fun gameTranslateAutoMode(): Boolean = bool("game_translate_auto", false)
+    fun setGameTranslateAutoMode(v: Boolean) = setBool("game_translate_auto", v)
 
     fun gameTranslateBubbleXf(): Float = flt("game_tr_xf", 0.96f).coerceIn(0f, 1f)
     fun gameTranslateBubbleYf(): Float = flt("game_tr_yf", 0.36f).coerceIn(0f, 1f)

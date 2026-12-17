@@ -309,7 +309,7 @@ class OverlayService : Service() {
             val inst = instance ?: return
             inst.syncModules()
             inst.controller?.applyPrefs()
-            inst.islandController?.applyPrefs()
+            inst.islandController?.applyPrefs(animate = false)
             inst.gameTranslateOverlay?.syncPrefs()
             inst.updateNotification()
         }
@@ -332,6 +332,11 @@ class OverlayService : Service() {
             inst.controller?.setCaptureHidden(hidden)
             inst.islandController?.setCaptureHidden(hidden)
             inst.gameTranslateOverlay?.setCaptureHidden(hidden)
+        }
+
+        @JvmStatic
+        fun setGameTranslateCaptureHidden(hidden: Boolean) {
+            instance?.gameTranslateOverlay?.setCaptureHidden(hidden)
         }
 
         @JvmStatic

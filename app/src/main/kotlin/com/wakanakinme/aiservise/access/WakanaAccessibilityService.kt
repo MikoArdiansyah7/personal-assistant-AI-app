@@ -393,7 +393,7 @@ class WakanaAccessibilityService : AccessibilityService() {
             val restoreOverlays = {
                 if (restored.compareAndSet(false, true)) {
                     service.mainH.post {
-                        OverlayService.setCaptureHidden(false)
+                        OverlayService.setGameTranslateCaptureHidden(false)
                         WakanaVoiceService.setCaptureHidden(false)
                     }
                 }
@@ -411,7 +411,7 @@ class WakanaAccessibilityService : AccessibilityService() {
             }
 
             service.mainH.post {
-                OverlayService.setCaptureHidden(true)
+                OverlayService.setGameTranslateCaptureHidden(true)
                 WakanaVoiceService.setCaptureHidden(true)
                 service.mainH.postDelayed(safetyRestore, 1400L)
 

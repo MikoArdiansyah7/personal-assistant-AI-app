@@ -13,7 +13,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -202,12 +201,10 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
 
     private fun sizePx(): Int = Ui.dp(ctx, prefs.bubbleSizeDp().coerceIn(32, 110).toFloat())
 
-    @Suppress("DEPRECATION")
     private fun readMetrics() {
-        val dm = DisplayMetrics()
-        wm.defaultDisplay.getRealMetrics(dm)
-        screenW = dm.widthPixels
-        screenH = dm.heightPixels
+        val (w, h) = CutoutDetector.readDisplayBounds(ctx, wm)
+        screenW = w
+        screenH = h
     }
 
     private fun statusBarPx(): Int {

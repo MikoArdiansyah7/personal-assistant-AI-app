@@ -138,8 +138,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
 
     val wm = remember { context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager }
     var currentPhoneMode by remember {
-        val dm = context.resources.displayMetrics
-        mutableIntStateOf(CutoutDetector.detectOrientationMode(context, wm, dm.widthPixels, dm.heightPixels))
+        val (dw, dh) = CutoutDetector.readDisplayBounds(context, wm)
+        mutableIntStateOf(CutoutDetector.detectOrientationMode(context, wm, dw, dh))
     }
     var selectedIslandMode by remember { mutableIntStateOf(currentPhoneMode) }
     var livePreviewOnScreen by remember { mutableStateOf(false) }
@@ -242,8 +242,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     DisposableEffect(view) {
         view.post {
             CutoutDetector.detectAndSave(view)
-            val dm = context.resources.displayMetrics
-            currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, view.width.takeIf { it > 0 } ?: dm.widthPixels, view.height.takeIf { it > 0 } ?: dm.heightPixels)
+            val (dw, dh) = CutoutDetector.readDisplayBounds(context, wm)
+            currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, dw, dh)
             detectedCutoutAlign = prefs.islandCutoutAlign()
             detectedCutoutRatio = prefs.islandCutoutXRatio()
             detectedLeftRatio = prefs.islandCutoutLeftYRatio()
@@ -251,8 +251,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
         }
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
             CutoutDetector.detectAndSave(v)
-            val dm = context.resources.displayMetrics
-            currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, v.width.takeIf { it > 0 } ?: dm.widthPixels, v.height.takeIf { it > 0 } ?: dm.heightPixels)
+            val (dw, dh) = CutoutDetector.readDisplayBounds(context, wm)
+            currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, dw, dh)
             detectedCutoutAlign = prefs.islandCutoutAlign()
             detectedCutoutRatio = prefs.islandCutoutXRatio()
             detectedLeftRatio = prefs.islandCutoutLeftYRatio()
@@ -272,8 +272,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 overlayRunning = OverlayService.running
                 overlayHidden = OverlayService.isHidden()
                 notifListenerOk = Perms.notificationListenerEnabled(context)
-                val dm = context.resources.displayMetrics
-                currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, dm.widthPixels, dm.heightPixels)
+                val (dw, dh) = CutoutDetector.readDisplayBounds(context, wm)
+                currentPhoneMode = CutoutDetector.detectOrientationMode(context, wm, dw, dh)
                 portOffsetX = prefs.islandOffsetX()
                 portOffsetY = prefs.islandOffsetY()
                 leftOffsetX = prefs.islandLeftOffsetX()
@@ -1072,6 +1072,12 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             prefs.setIslandRightDotPos(60)
 
                             prefs.setIslandRecDotColor(0)
+                            prefs.clearIslandCutoutCache()
+                            CutoutDetector.detectAndSave(view)
+                            detectedCutoutAlign = prefs.islandCutoutAlign()
+                            detectedCutoutRatio = prefs.islandCutoutXRatio()
+                            detectedLeftRatio = prefs.islandCutoutLeftYRatio()
+                            detectedRightRatio = prefs.islandCutoutRightYRatio()
                             OverlayService.applyNow()
                         },
                         modifier = Modifier.testTag("island_reset_pos_button"),

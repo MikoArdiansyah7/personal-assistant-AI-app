@@ -100,6 +100,8 @@ class DynamicIslandView(
     private var musicActive = false
     private var media = WakanaNotificationService.MediaSnapshot.EMPTY
     private var notif: WakanaNotificationService.NotifSnapshot? = null
+    private var lastCompactArt: android.graphics.Bitmap? = null
+    private var lastExpArt: android.graphics.Bitmap? = null
     private var firewallOn = false
     private var torchOn = false
 
@@ -703,15 +705,27 @@ class DynamicIslandView(
                     val eqReserve = if (recDotActive && dotPos >= 72) dp(34f) else dp(22f)
                     updateSpacers(dotLead, eqReserve)
                 }
-                if (media.art != null) {
-                    compactArt.setImageBitmap(media.art)
-                    compactArt.visibility = VISIBLE
-                    (compactArt.layoutParams as LinearLayout.LayoutParams).apply {
-                        rightMargin = if (vert) 0 else dp(6f)
-                        bottomMargin = if (vert) dp(3f) else 0
+                val artBmp = media.art
+                if (artBmp != null) {
+                    if (lastCompactArt !== artBmp) {
+                        lastCompactArt = artBmp
+                        compactArt.setImageBitmap(artBmp)
+                    }
+                    if (compactArt.visibility != VISIBLE) compactArt.visibility = VISIBLE
+                    val clp = compactArt.layoutParams as LinearLayout.LayoutParams
+                    val wantRight = if (vert) 0 else dp(6f)
+                    val wantBottom = if (vert) dp(3f) else 0
+                    if (clp.rightMargin != wantRight || clp.bottomMargin != wantBottom) {
+                        clp.rightMargin = wantRight
+                        clp.bottomMargin = wantBottom
+                        compactArt.layoutParams = clp
                     }
                 } else {
-                    compactArt.visibility = GONE
+                    if (lastCompactArt != null) {
+                        lastCompactArt = null
+                        compactArt.setImageDrawable(null)
+                    }
+                    if (compactArt.visibility != GONE) compactArt.visibility = GONE
                 }
                 setTextIfChanged(compactTitle, if (vert) "" else media.title)
                 compactTitle.setTextColor(Ui.WHITE)
@@ -764,11 +778,19 @@ class DynamicIslandView(
                     expMediaRow.visibility = if (showMed) VISIBLE else GONE
                 }
                 if (showMed) {
-                    if (media.art != null) {
-                        expMediaArt.setImageBitmap(media.art)
+                    val artBmp = media.art
+                    if (artBmp != null) {
+                        if (lastExpArt !== artBmp) {
+                            lastExpArt = artBmp
+                            expMediaArt.setImageBitmap(artBmp)
+                        }
                         if (expMediaArt.visibility != VISIBLE) expMediaArt.visibility = VISIBLE
-                    } else if (expMediaArt.visibility != GONE) {
-                        expMediaArt.visibility = GONE
+                    } else {
+                        if (lastExpArt != null) {
+                            lastExpArt = null
+                            expMediaArt.setImageDrawable(null)
+                        }
+                        if (expMediaArt.visibility != GONE) expMediaArt.visibility = GONE
                     }
                     setTextIfChanged(expMediaTitle, media.title.ifEmpty { "Musik / Video aktif" })
                     setTextIfChanged(
