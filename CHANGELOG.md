@@ -1,5 +1,18 @@
 # Riwayat perubahan
 
+## 1.9.21 - 2026-12-17
+Penyederhanaan desain **Overlay 2 (Grafik FPS, ms, PING & UP/DOWN)** agar jauh lebih ringkas dan bersih:
+- **Tata Letak Minimalis 2 Baris (`NetFpsGraphOverlay`):** Dimensi dasar dipadatkan menjadi `180×64 dp` tanpa kotak dalam ganda maupun garis kisi putus-putus; baris atas memuat **FPS desimal**, **ms**, dan **PING**, sedangkan baris bawah memadukan kecepatan **↑ UP / ↓ DOWN** di kiri dengan **grafik kurva FPS** halus di kanan (tetap mendukung skala **30%–160%** dan transparansi **15%–100%**).
+
+## 1.9.20 - 2026-12-17
+Penyesuaian rentang ukuran **Overlay 1 (Monitor Hardware)** dan **Overlay 2 (Grafik FPS & Jaringan)** agar bisa diperkecil jauh lebih ringkas:
+- **Batas Minimum Ukuran 30% (`Prefs`, `HardwareHudOverlay`, `NetFpsGraphOverlay`, `OverlaySettingsActivity`, `MainActivity`):** Slider ukuran kini mendukung rentang **30% – 160%** (sebelumnya 60% – 160%) sehingga kedua overlay bisa tampil jauh lebih kecil dan tidak memenuhi layar game.
+
+## 1.9.19 - 2026-12-17
+Penambahan **2 Overlay Telemetri Terpisah (Bebas Beban Saat Mati)** yang dapat diaktifkan langsung dari tab **Kecerahan / Layar** di menu bola FPS maupun pengaturan aplikasi:
+- **Overlay 1 — Monitor Hardware (`HardwareHudOverlay`, `HardwareHudSampler`, `HardwareHudFeature`):** Kartu ringkas 3 ring (**CPU** + MHz, **GPU** + MHz, **Baterai %/+** + `°C`) yang berubah ke **Mode Detail** saat diketuk (`#RAM` persen RAM & Swap, `#CPU` suhu, frekuensi tiap cluster `#0~5`/`#6~7`, beban per core `CPU0..n`, `#FPS` presisi desimal seperti `60.5`, serta `#PWR` dalam Watt), lalu ketuk lagi untuk kembali ke tampilan normal. Lengkap dengan pengatur **Ukuran (`60–160%`)**, **Transparansi (`15–100%`)**, dan **Reset posisi**.
+- **Overlay 2 — Grafik FPS, ms, PING, UP & DOWN (`NetFpsGraphOverlay`, `NetFpsGraphFeature`):** Overlay terpisah bergaya dark-glass yang menampilkan **FPS desimal**, **frame time (`ms`)**, **PING** dengan indikator warna, kecepatan **UP ↑ / DOWN ↓**, serta **grafik kurva FPS real-time** lengkap dengan **Ukuran (`60–160%`)** dan **Transparansi (`15–100%`)**. Kedua overlay berhenti total (0% beban CPU/jaringan/baterai) saat dimatikan.
+
 ## 1.9.18 - 2026-12-17
 Penyeragaman tampilan **Chat AI Wakana Kinme** dengan gaya **Liquid Glass Pink campur Biru Transparan** agar serasi dengan panel Terjemah Layar Game.
 - **Pop-up & Bola Mengambang Chat AI (`WakanaSubtitleOverlay`):** Pop-up obrolan, bola mini `♡` (`48 dp`), pemisah gradien, tombol chip (`Auto ●`/`Manual`, `OFF`, `Perkecil`, `Kirim`, `Bicara`), bilah level suara, serta gelembung chat **Anata** & **♡ Wakana** kini memakai kaca transparan gradien **Sakura Pink ↔ Ice Blue** lengkap dengan kilau kaca dan tepi bercahaya.

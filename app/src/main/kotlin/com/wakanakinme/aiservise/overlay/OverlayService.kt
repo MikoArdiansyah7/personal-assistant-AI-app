@@ -29,6 +29,8 @@ class OverlayService : Service() {
     private var controller: OverlayController? = null
     private var islandController: DynamicIslandController? = null
     private var gameTranslateOverlay: GameTranslateOverlay? = null
+    private var hud1Overlay: HardwareHudOverlay? = null
+    private var hud2Overlay: NetFpsGraphOverlay? = null
     private var tintOverlay: ScreenTintOverlay? = null
     private var fpsHeld = false
     private var hidden = false
@@ -61,6 +63,8 @@ class OverlayService : Service() {
             prefs.setOverlayEnabled(false)
             prefs.setIslandEnabled(false)
             prefs.setGameTranslateOverlayEnabled(false)
+            prefs.setHud1Enabled(false)
+            prefs.setHud2Enabled(false)
             GameScreenTranslator.hidePanel()
             stopSelf()
             return START_NOT_STICKY
@@ -73,7 +77,13 @@ class OverlayService : Service() {
         syncModules()
         val hasProSvc = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
             prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
-        if (controller == null && islandController == null && gameTranslateOverlay == null && !hasProSvc) {
+        if (controller == null &&
+            islandController == null &&
+            gameTranslateOverlay == null &&
+            hud1Overlay == null &&
+            hud2Overlay == null &&
+            !hasProSvc
+        ) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -117,6 +127,22 @@ class OverlayService : Service() {
             gameTranslateOverlay = null
         }
 
+        val wantHud1 = prefs.hud1Enabled()
+        if (wantHud1 && hud1Overlay == null) {
+            hud1Overlay = HardwareHudOverlay(this).also { it.show() }
+        } else if (!wantHud1 && hud1Overlay != null) {
+            hud1Overlay?.destroy()
+            hud1Overlay = null
+        }
+
+        val wantHud2 = prefs.hud2Enabled()
+        if (wantHud2 && hud2Overlay == null) {
+            hud2Overlay = NetFpsGraphOverlay(this).also { it.show() }
+        } else if (!wantHud2 && hud2Overlay != null) {
+            hud2Overlay?.destroy()
+            hud2Overlay = null
+        }
+
         val wantTint = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 || prefs.keepAwakeEnabled()
         if (wantTint) {
             val t = tintOverlay ?: ScreenTintOverlay(this).also { tintOverlay = it }
@@ -129,7 +155,7 @@ class OverlayService : Service() {
         ProFeaturesEngine.syncShakeDetector(this)
         AudioBoostEngine.sync(this)
 
-        val needFps = controller != null || islandController != null
+        val needFps = controller != null || islandController != null || hud1Overlay != null || hud2Overlay != null
         if (needFps && !fpsHeld) {
             FrameMonitor.acquire(this)
             fpsHeld = true
@@ -149,6 +175,10 @@ class OverlayService : Service() {
         islandController = null
         gameTranslateOverlay?.destroy()
         gameTranslateOverlay = null
+        hud1Overlay?.destroy()
+        hud1Overlay = null
+        hud2Overlay?.destroy()
+        hud2Overlay = null
         tintOverlay?.destroy()
         tintOverlay = null
         Prefs.get(this).let {
@@ -209,9 +239,14 @@ class OverlayService : Service() {
         val hasBubble = prefs.overlayEnabled()
         val hasIsland = prefs.islandEnabled()
         val hasGameTrans = prefs.gameTranslateOverlayEnabled()
+        val hasHud1 = prefs.hud1Enabled()
+        val hasHud2 = prefs.hud2Enabled()
         val statusMsg = when {
             hasBubble && hasIsland -> if (hidden) "Dynamic Island aktif (bola tersembunyi)" else "Bola melayang & Dynamic Island aktif"
             hasIsland -> "Dynamic Island aktif"
+            hasHud1 && hasHud2 -> "Overlay Monitor Hardware & Grafik FPS aktif"
+            hasHud1 -> "Overlay Monitor Hardware aktif"
+            hasHud2 -> "Overlay Grafik FPS & Jaringan aktif"
             hasGameTrans && !hasBubble -> "Gelembung Terjemah Game 文A aktif"
             hidden -> "Bola disembunyikan sementara"
             else -> "Bola melayang aktif"
@@ -277,7 +312,8 @@ class OverlayService : Service() {
             val needPro = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
                 prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
             val needGameTrans = prefs.gameTranslateOverlayEnabled() || GameScreenTranslator.current().panelVisible
-            if (prefs.overlayEnabled() || prefs.islandEnabled() || needGameTrans || needPro) {
+            val needHud = prefs.hud1Enabled() || prefs.hud2Enabled()
+            if (prefs.overlayEnabled() || prefs.islandEnabled() || needGameTrans || needHud || needPro) {
                 if (Perms.canDrawOverlays(c) || needPro) {
                     val inst = instance
                     if (inst != null) {
@@ -311,6 +347,8 @@ class OverlayService : Service() {
             inst.controller?.applyPrefs()
             inst.islandController?.applyPrefs(animate = false)
             inst.gameTranslateOverlay?.syncPrefs()
+            inst.hud1Overlay?.applyPrefs()
+            inst.hud2Overlay?.applyPrefs()
             inst.updateNotification()
         }
 
@@ -332,6 +370,8 @@ class OverlayService : Service() {
             inst.controller?.setCaptureHidden(hidden)
             inst.islandController?.setCaptureHidden(hidden)
             inst.gameTranslateOverlay?.setCaptureHidden(hidden)
+            inst.hud1Overlay?.setCaptureHidden(hidden)
+            inst.hud2Overlay?.setCaptureHidden(hidden)
         }
 
         @JvmStatic

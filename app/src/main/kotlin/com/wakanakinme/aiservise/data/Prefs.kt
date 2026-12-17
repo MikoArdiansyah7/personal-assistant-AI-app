@@ -819,6 +819,47 @@ class Prefs private constructor(context: Context) {
             .apply()
     }
 
+    // ---- overlay 1: hardware monitor HUD (CPU/GPU/Battery + tap detail, off by default) ----
+    fun hud1Enabled(): Boolean = bool("hud1_enabled", false)
+    fun setHud1Enabled(v: Boolean) = setBool("hud1_enabled", v)
+
+    fun hud1DetailMode(): Boolean = bool("hud1_detail_mode", false)
+    fun setHud1DetailMode(v: Boolean) = setBool("hud1_detail_mode", v)
+
+    fun hud1Scale(): Int = integer("hud1_scale", 100).coerceIn(30, 160)
+    fun setHud1Scale(v: Int) = setInt("hud1_scale", v.coerceIn(30, 160))
+
+    fun hud1Opacity(): Int = integer("hud1_opacity", 78).coerceIn(15, 100)
+    fun setHud1Opacity(v: Int) = setInt("hud1_opacity", v.coerceIn(15, 100))
+
+    fun hud1Xf(): Float = flt("hud1_xf", 0.06f).coerceIn(0f, 1f)
+    fun hud1Yf(): Float = flt("hud1_yf", 0.14f).coerceIn(0f, 1f)
+    fun setHud1Pos(xf: Float, yf: Float) {
+        sp.edit()
+            .putFloat("hud1_xf", xf.coerceIn(0f, 1f))
+            .putFloat("hud1_yf", yf.coerceIn(0f, 1f))
+            .apply()
+    }
+
+    // ---- overlay 2: FPS graph + ms + PING + UP/DOWN HUD (independent, off by default) ----
+    fun hud2Enabled(): Boolean = bool("hud2_enabled", false)
+    fun setHud2Enabled(v: Boolean) = setBool("hud2_enabled", v)
+
+    fun hud2Scale(): Int = integer("hud2_scale", 100).coerceIn(30, 160)
+    fun setHud2Scale(v: Int) = setInt("hud2_scale", v.coerceIn(30, 160))
+
+    fun hud2Opacity(): Int = integer("hud2_opacity", 78).coerceIn(15, 100)
+    fun setHud2Opacity(v: Int) = setInt("hud2_opacity", v.coerceIn(15, 100))
+
+    fun hud2Xf(): Float = flt("hud2_xf", 0.50f).coerceIn(0f, 1f)
+    fun hud2Yf(): Float = flt("hud2_yf", 0.08f).coerceIn(0f, 1f)
+    fun setHud2Pos(xf: Float, yf: Float) {
+        sp.edit()
+            .putFloat("hud2_xf", xf.coerceIn(0f, 1f))
+            .putFloat("hud2_yf", yf.coerceIn(0f, 1f))
+            .apply()
+    }
+
     // ---- app ----
     fun lastSeenVersion(): Int = integer("last_seen_version", 0)
     fun setLastSeenVersion(v: Int) = setInt("last_seen_version", v)

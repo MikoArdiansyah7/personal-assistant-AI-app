@@ -10,7 +10,10 @@ import com.wakanakinme.aiservise.data.Prefs
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val p = Prefs.get(context)
-        if ((p.overlayEnabled() || p.islandEnabled()) && p.restoreOnBoot() && Perms.canDrawOverlays(context)) {
+        if ((p.overlayEnabled() || p.islandEnabled() || p.hud1Enabled() || p.hud2Enabled()) &&
+            p.restoreOnBoot() &&
+            Perms.canDrawOverlays(context)
+        ) {
             OverlayService.start(context)
         }
         if (p.wakanaAiAssistantEnabled() && p.restoreOnBoot() &&

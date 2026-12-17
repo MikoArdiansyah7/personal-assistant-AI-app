@@ -214,6 +214,17 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var hideNumberWhenUnavailable by remember { mutableStateOf(prefs.hideNumberWhenUnavailable()) }
     var restoreOnBoot by remember { mutableStateOf(prefs.restoreOnBoot()) }
 
+    // Overlay 1: Monitor Hardware (independent)
+    var hud1Enabled by remember { mutableStateOf(prefs.hud1Enabled()) }
+    var hud1DetailMode by remember { mutableStateOf(prefs.hud1DetailMode()) }
+    var hud1Scale by remember { mutableIntStateOf(prefs.hud1Scale()) }
+    var hud1Opacity by remember { mutableIntStateOf(prefs.hud1Opacity()) }
+
+    // Overlay 2: Grafik FPS, ms, PING, UP/DOWN (independent)
+    var hud2Enabled by remember { mutableStateOf(prefs.hud2Enabled()) }
+    var hud2Scale by remember { mutableIntStateOf(prefs.hud2Scale()) }
+    var hud2Opacity by remember { mutableIntStateOf(prefs.hud2Opacity()) }
+
     var overlayRunning by remember { mutableStateOf(OverlayService.running) }
     var overlayHidden by remember { mutableStateOf(OverlayService.isHidden()) }
 
@@ -281,6 +292,13 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 rightOffsetX = prefs.islandRightOffsetX()
                 rightOffsetY = prefs.islandRightOffsetY()
                 islandMediaVideoApps = prefs.islandMediaVideoApps()
+                hud1Enabled = prefs.hud1Enabled()
+                hud1DetailMode = prefs.hud1DetailMode()
+                hud1Scale = prefs.hud1Scale()
+                hud1Opacity = prefs.hud1Opacity()
+                hud2Enabled = prefs.hud2Enabled()
+                hud2Scale = prefs.hud2Scale()
+                hud2Opacity = prefs.hud2Opacity()
                 if (pendingIslandEnable && Perms.canDrawOverlays(context)) {
                     pendingIslandEnable = false
                     islandEnabled = true
@@ -1081,6 +1099,131 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             OverlayService.applyNow()
                         },
                         modifier = Modifier.testTag("island_reset_pos_button"),
+                    )
+                }
+
+                // Overlay 1: Monitor Hardware HUD (independent)
+                WakanaCard {
+                    WakanaSectionTitle("Overlay 1: Monitor Hardware (CPU / GPU / Baterai)")
+                    WakanaSwitchRow(
+                        title = "Aktifkan Overlay Monitor Hardware",
+                        subtitle = "Ketuk overlay untuk pindah antara tampilan 3 ring normal & mode detail (RAM/Swap, cluster, core, FPS desimal, daya W). Saat mati, 0% beban baterai.",
+                        checked = hud1Enabled,
+                        onCheckedChange = { on ->
+                            if (on && !Perms.canDrawOverlays(context)) {
+                                Perms.launch(context, Perms.overlaySettings(context))
+                                Toast.makeText(context, "Izinkan tampil di atas aplikasi lain dulu", Toast.LENGTH_SHORT).show()
+                            } else {
+                                hud1Enabled = on
+                                prefs.setHud1Enabled(on)
+                                OverlayService.syncOrStop(context)
+                            }
+                        },
+                        switchTestTag = "hud1_enabled_switch",
+                    )
+                    WakanaSwitchRow(
+                        title = "Mode Detail bawaan",
+                        subtitle = "Menampilkan #RAM (RAM & Swap), #CPU, frekuensi cluster, beban per core, #FPS desimal, dan #PWR.",
+                        checked = hud1DetailMode,
+                        onCheckedChange = { detail ->
+                            hud1DetailMode = detail
+                            prefs.setHud1DetailMode(detail)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "hud1_detail_switch",
+                    )
+                    WakanaSliderRow(
+                        label = "Ukuran",
+                        value = hud1Scale,
+                        min = 30,
+                        max = 160,
+                        unit = "%",
+                        onValueChange = {
+                            hud1Scale = it
+                            prefs.setHud1Scale(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "hud1_scale_slider",
+                    )
+                    WakanaSliderRow(
+                        label = "Transparansi",
+                        value = hud1Opacity,
+                        min = 15,
+                        max = 100,
+                        unit = "%",
+                        onValueChange = {
+                            hud1Opacity = it
+                            prefs.setHud1Opacity(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "hud1_opacity_slider",
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaButton(
+                        text = "Reset posisi Overlay 1",
+                        primary = false,
+                        onClick = {
+                            prefs.setHud1Pos(0.06f, 0.14f)
+                            OverlayService.applyNow()
+                        },
+                        modifier = Modifier.testTag("hud1_reset_pos_button"),
+                    )
+                }
+
+                // Overlay 2: FPS, ms, PING, UP/DOWN & Grafik FPS (independent)
+                WakanaCard {
+                    WakanaSectionTitle("Overlay 2: Grafik FPS, ms & Jaringan")
+                    WakanaSwitchRow(
+                        title = "Aktifkan Overlay Grafik FPS & Net",
+                        subtitle = "Overlay terpisah menampilkan FPS desimal, frame time ms, PING, UP/DOWN, dan grafik FPS real-time. Saat mati, 0% beban baterai.",
+                        checked = hud2Enabled,
+                        onCheckedChange = { on ->
+                            if (on && !Perms.canDrawOverlays(context)) {
+                                Perms.launch(context, Perms.overlaySettings(context))
+                                Toast.makeText(context, "Izinkan tampil di atas aplikasi lain dulu", Toast.LENGTH_SHORT).show()
+                            } else {
+                                hud2Enabled = on
+                                prefs.setHud2Enabled(on)
+                                OverlayService.syncOrStop(context)
+                            }
+                        },
+                        switchTestTag = "hud2_enabled_switch",
+                    )
+                    WakanaSliderRow(
+                        label = "Ukuran",
+                        value = hud2Scale,
+                        min = 30,
+                        max = 160,
+                        unit = "%",
+                        onValueChange = {
+                            hud2Scale = it
+                            prefs.setHud2Scale(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "hud2_scale_slider",
+                    )
+                    WakanaSliderRow(
+                        label = "Transparansi",
+                        value = hud2Opacity,
+                        min = 15,
+                        max = 100,
+                        unit = "%",
+                        onValueChange = {
+                            hud2Opacity = it
+                            prefs.setHud2Opacity(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "hud2_opacity_slider",
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaButton(
+                        text = "Reset posisi Overlay 2",
+                        primary = false,
+                        onClick = {
+                            prefs.setHud2Pos(0.50f, 0.08f)
+                            OverlayService.applyNow()
+                        },
+                        modifier = Modifier.testTag("hud2_reset_pos_button"),
                     )
                 }
 

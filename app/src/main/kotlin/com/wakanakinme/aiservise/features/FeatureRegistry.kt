@@ -9,6 +9,8 @@ object FeatureRegistry {
     init {
         register(NavigationFeature())
         register(BrightnessFeature())
+        register(HardwareHudFeature())
+        register(NetFpsGraphFeature())
         register(VolumeFeature())
         register(NotificationSoundFeature())
         register(AudioBoostFeature())

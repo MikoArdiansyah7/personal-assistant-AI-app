@@ -205,7 +205,7 @@ class WakanaAccessibilityService : AccessibilityService() {
         lastWatch = now
         try {
             val p = Prefs.get(this)
-            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled()) &&
+            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled() || p.hud1Enabled() || p.hud2Enabled()) &&
                 !OverlayService.running &&
                 Perms.canDrawOverlays(this)
             ) {

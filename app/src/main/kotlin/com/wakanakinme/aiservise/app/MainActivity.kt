@@ -88,6 +88,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -1402,6 +1403,161 @@ private fun FeaturesTab(
                                 }
                             },
                             modifier = Modifier.testTag("feature_game_translate_now_btn"),
+                        )
+                    }
+
+                    "hud_hw" -> {
+                        val hContext = LocalContext.current
+                        val hPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(hContext) }
+                        var hud1On by remember { mutableStateOf(hPrefs.hud1Enabled()) }
+                        var hud1Detail by remember { mutableStateOf(hPrefs.hud1DetailMode()) }
+                        var hud1Scale by remember { mutableIntStateOf(hPrefs.hud1Scale()) }
+                        var hud1Opacity by remember { mutableIntStateOf(hPrefs.hud1Opacity()) }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Tampilkan Overlay 1",
+                            subtitle = if (hud1On) {
+                                "Aktif · Ketuk overlay untuk pindah Normal ↔ Detail"
+                            } else {
+                                "Mati · 0% beban baterai & CPU"
+                            },
+                            checked = hud1On,
+                            onCheckedChange = { on ->
+                                if (on && !com.wakanakinme.aiservise.core.Perms.canDrawOverlays(hContext)) {
+                                    viewModel.emitToast("Berikan izin tampil di atas aplikasi lain dulu.")
+                                    com.wakanakinme.aiservise.core.Perms.launch(
+                                        hContext,
+                                        com.wakanakinme.aiservise.core.Perms.overlaySettings(hContext),
+                                    )
+                                } else {
+                                    hud1On = on
+                                    hPrefs.setHud1Enabled(on)
+                                    com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(hContext)
+                                    viewModel.refresh()
+                                }
+                            },
+                            switchTestTag = "feature_hud1_switch",
+                        )
+                        WakanaSwitchRow(
+                            title = "Mode Detail (#RAM/Swap, Core, FPS, PWR)",
+                            subtitle = "Bisa juga langsung ketuk overlay di layar.",
+                            checked = hud1Detail,
+                            onCheckedChange = { detail ->
+                                hud1Detail = detail
+                                hPrefs.setHud1DetailMode(detail)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                viewModel.refresh()
+                            },
+                            switchTestTag = "feature_hud1_detail_switch",
+                        )
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Ukuran",
+                            value = hud1Scale,
+                            min = 30,
+                            max = 160,
+                            unit = "%",
+                            onValueChange = {
+                                hud1Scale = it
+                                hPrefs.setHud1Scale(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_hud1_scale_slider",
+                        )
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Transparansi",
+                            value = hud1Opacity,
+                            min = 15,
+                            max = 100,
+                            unit = "%",
+                            onValueChange = {
+                                hud1Opacity = it
+                                hPrefs.setHud1Opacity(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_hud1_opacity_slider",
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WakanaButton(
+                            text = "Reset posisi Overlay 1",
+                            primary = false,
+                            onClick = {
+                                hPrefs.setHud1Pos(0.06f, 0.14f)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                viewModel.emitToast("Posisi Overlay 1 direset.")
+                            },
+                            modifier = Modifier.testTag("feature_hud1_reset_btn"),
+                        )
+                    }
+
+                    "hud_net_fps" -> {
+                        val nContext = LocalContext.current
+                        val nPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(nContext) }
+                        var hud2On by remember { mutableStateOf(nPrefs.hud2Enabled()) }
+                        var hud2Scale by remember { mutableIntStateOf(nPrefs.hud2Scale()) }
+                        var hud2Opacity by remember { mutableIntStateOf(nPrefs.hud2Opacity()) }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Tampilkan Overlay 2 (Grafik FPS & Net)",
+                            subtitle = if (hud2On) {
+                                "Aktif · Menampilkan FPS desimal, ms, PING, UP/DOWN & grafik"
+                            } else {
+                                "Mati · 0% beban baterai, jaringan & CPU"
+                            },
+                            checked = hud2On,
+                            onCheckedChange = { on ->
+                                if (on && !com.wakanakinme.aiservise.core.Perms.canDrawOverlays(nContext)) {
+                                    viewModel.emitToast("Berikan izin tampil di atas aplikasi lain dulu.")
+                                    com.wakanakinme.aiservise.core.Perms.launch(
+                                        nContext,
+                                        com.wakanakinme.aiservise.core.Perms.overlaySettings(nContext),
+                                    )
+                                } else {
+                                    hud2On = on
+                                    nPrefs.setHud2Enabled(on)
+                                    com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(nContext)
+                                    viewModel.refresh()
+                                }
+                            },
+                            switchTestTag = "feature_hud2_switch",
+                        )
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Ukuran",
+                            value = hud2Scale,
+                            min = 30,
+                            max = 160,
+                            unit = "%",
+                            onValueChange = {
+                                hud2Scale = it
+                                nPrefs.setHud2Scale(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_hud2_scale_slider",
+                        )
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Transparansi",
+                            value = hud2Opacity,
+                            min = 15,
+                            max = 100,
+                            unit = "%",
+                            onValueChange = {
+                                hud2Opacity = it
+                                nPrefs.setHud2Opacity(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_hud2_opacity_slider",
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WakanaButton(
+                            text = "Reset posisi Overlay 2",
+                            primary = false,
+                            onClick = {
+                                nPrefs.setHud2Pos(0.50f, 0.08f)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                viewModel.emitToast("Posisi Overlay 2 direset.")
+                            },
+                            modifier = Modifier.testTag("feature_hud2_reset_btn"),
                         )
                     }
                 }
