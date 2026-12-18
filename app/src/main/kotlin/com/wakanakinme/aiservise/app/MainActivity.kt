@@ -1496,6 +1496,7 @@ private fun FeaturesTab(
                         var hud2On by remember { mutableStateOf(nPrefs.hud2Enabled()) }
                         var hud2Scale by remember { mutableIntStateOf(nPrefs.hud2Scale()) }
                         var hud2Opacity by remember { mutableIntStateOf(nPrefs.hud2Opacity()) }
+                        var hud2Sig by remember { mutableStateOf(nPrefs.hud2ShowSignal() || nPrefs.wifiLowLatencyEnabled()) }
 
                         WakanaHairline()
                         WakanaSwitchRow(
@@ -1521,6 +1522,17 @@ private fun FeaturesTab(
                                 }
                             },
                             switchTestTag = "feature_hud2_switch",
+                        )
+                        WakanaSwitchRow(
+                            title = "Tampilkan sinyal (dBm) & Jitter (±ms)",
+                            subtitle = "Menampilkan angka sinyal Wi-Fi (-dBm), band, dan kestabilan ping (±ms) di Overlay 2.",
+                            checked = hud2Sig,
+                            onCheckedChange = { show ->
+                                hud2Sig = show
+                                nPrefs.setHud2ShowSignal(show)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            switchTestTag = "feature_hud2_signal_switch",
                         )
                         com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
                             label = "Ukuran",
@@ -1558,6 +1570,206 @@ private fun FeaturesTab(
                                 viewModel.emitToast("Posisi Overlay 2 direset.")
                             },
                             modifier = Modifier.testTag("feature_hud2_reset_btn"),
+                        )
+                    }
+
+                    "wifi_low_latency" -> {
+                        val llContext = LocalContext.current
+                        val llPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(llContext) }
+                        var llOn by remember { mutableStateOf(llPrefs.wifiLowLatencyEnabled()) }
+                        var liveSig by remember {
+                            mutableStateOf(com.wakanakinme.aiservise.pro.WifiLowLatencyEngine.readSignalInfo(llContext))
+                        }
+                        var liveNet by remember {
+                            mutableStateOf(com.wakanakinme.aiservise.overlay.NetMonitor.Reading(-1L, -1L, -1, ""))
+                        }
+
+                        DisposableEffect(llContext) {
+                            val mon = com.wakanakinme.aiservise.overlay.NetMonitor(llContext, llPrefs) { reading ->
+                                liveNet = reading
+                                liveSig = com.wakanakinme.aiservise.pro.WifiLowLatencyEngine.readSignalInfo(llContext)
+                            }.also { it.start() }
+                            onDispose { mon.stop() }
+                        }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Kunci Wi-Fi Low-Latency (Cloud Game)",
+                            subtitle = if (llOn) {
+                                "Aktif · Mencegah Wi-Fi masuk mode hemat daya dan menampilkan sinyal + jitter di Overlay 2"
+                            } else {
+                                "Mati · 0% beban baterai & radio Wi-Fi"
+                            },
+                            checked = llOn,
+                            onCheckedChange = { on ->
+                                llOn = on
+                                llPrefs.setWifiLowLatencyEnabled(on)
+                                com.wakanakinme.aiservise.pro.WifiLowLatencyEngine.sync(llContext)
+                                com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(llContext)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                liveSig = com.wakanakinme.aiservise.pro.WifiLowLatencyEngine.readSignalInfo(llContext)
+                                viewModel.refresh()
+                            },
+                            switchTestTag = "feature_wifi_low_latency_switch",
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0x28FFFFFF))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val sigStr = when {
+                                liveSig.rssiDbm != -127 -> "${liveSig.band} · ${liveSig.rssiDbm} dBm (${liveSig.signalPct}%)"
+                                liveSig.band.isNotEmpty() -> liveSig.band
+                                else -> "Tidak terhubung"
+                            }
+                            val linkStr = if (liveSig.linkMbps > 0) "${liveSig.linkMbps} Mbps" else "–"
+                            val pingStr = com.wakanakinme.aiservise.core.NetMath.formatPing(liveNet.pingMs)
+                            val jitterStr = if (liveNet.jitterMs >= 0) "±${liveNet.jitterMs} ms" else "–"
+                            val lockLabel = when {
+                                liveSig.lockHeld && liveSig.lowLatencySupported -> "Aktif (Hardware Low-Latency)"
+                                liveSig.lockHeld -> "Aktif (High-Perf Wi-Fi Lock)"
+                                else -> "Mati"
+                            }
+                            Text(
+                                text = "Sinyal: $sigStr  ·  Link: $linkStr",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFBBE6FF),
+                            )
+                            Text(
+                                text = "PING: $pingStr  ·  Jitter: $jitterStr  ·  Kunci: $lockLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WakanaPalette.White,
+                            )
+                            Text(
+                                text = "Semakin kecil angka Jitter (±ms) dan semakin dekat sinyal ke -45 dBm, semakin mulus aliran game cloud.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WakanaPalette.Mist,
+                            )
+                        }
+                    }
+
+                    "auto_tap" -> {
+                        val atContext = LocalContext.current
+                        val atPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(atContext) }
+                        var atOn by remember { mutableStateOf(atPrefs.autoTapEnabled()) }
+                        var atMs by remember { mutableIntStateOf(atPrefs.autoTapIntervalMs()) }
+                        var atPauseOn by remember { mutableStateOf(atPrefs.autoTapHumanPauseEnabled()) }
+                        var atPauseMs by remember { mutableIntStateOf(atPrefs.autoTapHumanPauseMs()) }
+                        var atCount by remember { mutableIntStateOf(atPrefs.autoTapTargets().size.coerceAtLeast(1)) }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Tampilkan Auto Tap (1–20 Titik)",
+                            subtitle = if (atOn) {
+                                "Aktif · Urut 1 → $atCount → 1 setiap $atMs ms"
+                            } else {
+                                "Mati · 0% beban baterai & CPU"
+                            },
+                            checked = atOn,
+                            onCheckedChange = { on ->
+                                if (on && !Perms.canDrawOverlays(atContext)) {
+                                    viewModel.emitToast("Berikan izin tampil di atas aplikasi lain dulu.")
+                                    Perms.launch(atContext, Perms.overlaySettings(atContext))
+                                } else {
+                                    atOn = on
+                                    atPrefs.setAutoTapEnabled(on)
+                                    com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(atContext)
+                                    viewModel.refresh()
+                                }
+                            },
+                            switchTestTag = "feature_auto_tap_switch",
+                        )
+
+                        if (!Perms.accessibilityEnabled(atContext)) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WakanaButton(
+                                text = "Aktifkan Aksesibilitas Wakana",
+                                primary = false,
+                                onClick = { Perms.launch(atContext, Perms.accessibilitySettings()) },
+                                modifier = Modifier.testTag("feature_auto_tap_a11y_btn"),
+                            )
+                        }
+
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Jeda antar tap",
+                            value = atMs.coerceIn(15, 2000),
+                            min = 15,
+                            max = 2000,
+                            unit = " ms",
+                            onValueChange = {
+                                atMs = it
+                                atPrefs.setAutoTapIntervalMs(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_auto_tap_ms_slider",
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(-50 to "-50", -10 to "-10", 10 to "+10", 50 to "+50").forEach { (delta, lbl) ->
+                                WakanaButton(
+                                    text = "${lbl}ms",
+                                    primary = false,
+                                    onClick = {
+                                        val next = (atMs + delta).coerceIn(15, 10000)
+                                        atMs = next
+                                        atPrefs.setAutoTapIntervalMs(next)
+                                        com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        WakanaSwitchRow(
+                            title = "Auto-Stop saat disentuh tangan",
+                            subtitle = "Saat jari Anda menyentuh layar, Auto Tap jeda otomatis selama ${String.format(java.util.Locale.US, "%.1f", atPauseMs / 1000f)} detik agar mudah dihentikan.",
+                            checked = atPauseOn,
+                            onCheckedChange = { on ->
+                                atPauseOn = on
+                                atPrefs.setAutoTapHumanPauseEnabled(on)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            switchTestTag = "feature_auto_tap_human_pause_switch",
+                        )
+
+                        if (atPauseOn) {
+                            val pauseOpts = listOf(1000, 2000, 3000, 5000)
+                            val pauseIdx = pauseOpts.indexOf(atPauseMs).let { if (it >= 0) it else 1 }
+                            com.wakanakinme.aiservise.ui.components.WakanaSegmented(
+                                options = listOf("1 dtk", "2 dtk", "3 dtk", "5 dtk"),
+                                selectedIndex = pauseIdx,
+                                onSelected = { idx ->
+                                    val ms = pauseOpts[idx]
+                                    atPauseMs = ms
+                                    atPrefs.setAutoTapHumanPauseMs(ms)
+                                    com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                },
+                                testTagPrefix = "feature_auto_tap_pause_dur",
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WakanaButton(
+                            text = "Reset titik ke 1 tengah & posisi bilah",
+                            primary = false,
+                            onClick = {
+                                atPrefs.setAutoTapTargets(listOf(0.50f to 0.50f))
+                                atPrefs.setAutoTapBarPos(0.04f, 0.28f)
+                                atCount = 1
+                                com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(atContext)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                viewModel.emitToast("Titik & posisi Auto Tap direset.")
+                            },
+                            modifier = Modifier.testTag("feature_auto_tap_reset_btn"),
                         )
                     }
                 }

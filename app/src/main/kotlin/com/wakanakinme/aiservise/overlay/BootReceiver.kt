@@ -10,11 +10,10 @@ import com.wakanakinme.aiservise.data.Prefs
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val p = Prefs.get(context)
-        if ((p.overlayEnabled() || p.islandEnabled() || p.hud1Enabled() || p.hud2Enabled()) &&
-            p.restoreOnBoot() &&
-            Perms.canDrawOverlays(context)
+        if (((p.overlayEnabled() || p.islandEnabled() || p.hud1Enabled() || p.hud2Enabled() || p.autoTapEnabled()) && Perms.canDrawOverlays(context)) ||
+            p.wifiLowLatencyEnabled()
         ) {
-            OverlayService.start(context)
+            if (p.restoreOnBoot()) OverlayService.start(context)
         }
         if (p.wakanaAiAssistantEnabled() && p.restoreOnBoot() &&
             com.wakanakinme.aiservise.ai.WakanaVoiceService.hasMicPermission(context)

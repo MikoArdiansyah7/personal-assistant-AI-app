@@ -224,6 +224,15 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var hud2Enabled by remember { mutableStateOf(prefs.hud2Enabled()) }
     var hud2Scale by remember { mutableIntStateOf(prefs.hud2Scale()) }
     var hud2Opacity by remember { mutableIntStateOf(prefs.hud2Opacity()) }
+    var hud2ShowSignal by remember { mutableStateOf(prefs.hud2ShowSignal()) }
+    var wifiLowLatency by remember { mutableStateOf(prefs.wifiLowLatencyEnabled()) }
+
+    // Auto Tap (1..20 sequential targets, ms interval, 2s human-touch auto pause)
+    var autoTapEnabled by remember { mutableStateOf(prefs.autoTapEnabled()) }
+    var autoTapIntervalMs by remember { mutableIntStateOf(prefs.autoTapIntervalMs()) }
+    var autoTapHumanPauseOn by remember { mutableStateOf(prefs.autoTapHumanPauseEnabled()) }
+    var autoTapHumanPauseMs by remember { mutableIntStateOf(prefs.autoTapHumanPauseMs()) }
+    var autoTapTargetCount by remember { mutableIntStateOf(prefs.autoTapTargets().size.coerceAtLeast(1)) }
 
     var overlayRunning by remember { mutableStateOf(OverlayService.running) }
     var overlayHidden by remember { mutableStateOf(OverlayService.isHidden()) }
@@ -299,6 +308,13 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 hud2Enabled = prefs.hud2Enabled()
                 hud2Scale = prefs.hud2Scale()
                 hud2Opacity = prefs.hud2Opacity()
+                hud2ShowSignal = prefs.hud2ShowSignal()
+                wifiLowLatency = prefs.wifiLowLatencyEnabled()
+                autoTapEnabled = prefs.autoTapEnabled()
+                autoTapIntervalMs = prefs.autoTapIntervalMs()
+                autoTapHumanPauseOn = prefs.autoTapHumanPauseEnabled()
+                autoTapHumanPauseMs = prefs.autoTapHumanPauseMs()
+                autoTapTargetCount = prefs.autoTapTargets().size.coerceAtLeast(1)
                 if (pendingIslandEnable && Perms.canDrawOverlays(context)) {
                     pendingIslandEnable = false
                     islandEnabled = true
@@ -1215,6 +1231,30 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         sliderTestTag = "hud2_opacity_slider",
                     )
+                    WakanaSwitchRow(
+                        title = "Tampilkan sinyal (dBm) & Jitter (±ms)",
+                        subtitle = "Menambah baris angka sinyal Wi-Fi (-dBm), band (5G/2.4G), dan kestabilan ping (±ms) di Overlay 2.",
+                        checked = hud2ShowSignal || wifiLowLatency,
+                        onCheckedChange = {
+                            hud2ShowSignal = it
+                            prefs.setHud2ShowSignal(it)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "hud2_signal_switch",
+                    )
+                    WakanaSwitchRow(
+                        title = "Mode Wi-Fi Low-Latency (Cloud Game)",
+                        subtitle = "Mengunci chip Wi-Fi agar tidak masuk mode hemat daya selama bermain, membantu menekan lonjakan ping & jitter.",
+                        checked = wifiLowLatency,
+                        onCheckedChange = { on ->
+                            wifiLowLatency = on
+                            prefs.setWifiLowLatencyEnabled(on)
+                            com.wakanakinme.aiservise.pro.WifiLowLatencyEngine.sync(context)
+                            OverlayService.syncOrStop(context)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "hud2_low_latency_switch",
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     WakanaButton(
                         text = "Reset posisi Overlay 2",
@@ -1225,6 +1265,143 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         modifier = Modifier.testTag("hud2_reset_pos_button"),
                     )
+                }
+
+                // Auto Tap Otomatis (1..20 Titik, ms, Auto-Stop 2 Detik)
+                WakanaCard {
+                    WakanaSectionTitle("Auto Tap Otomatis (1–20 Titik)")
+                    WakanaSwitchRow(
+                        title = "Aktifkan Auto Tap",
+                        subtitle = "Mengetuk otomatis berurutan 1 → $autoTapTargetCount → 1 (maks 20 titik) dan langsung mati tanpa beban saat dimatikan.",
+                        checked = autoTapEnabled,
+                        onCheckedChange = { on ->
+                            if (on && !Perms.canDrawOverlays(context)) {
+                                Perms.launch(context, Perms.overlaySettings(context))
+                                Toast.makeText(context, "Izinkan tampil di atas aplikasi lain dulu", Toast.LENGTH_SHORT).show()
+                            } else {
+                                autoTapEnabled = on
+                                prefs.setAutoTapEnabled(on)
+                                OverlayService.syncOrStop(context)
+                            }
+                        },
+                        switchTestTag = "auto_tap_enabled_switch",
+                    )
+                    if (!Perms.accessibilityEnabled(context)) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WakanaButton(
+                            text = "Aktifkan Izin Aksesibilitas untuk Auto Tap",
+                            primary = false,
+                            onClick = { Perms.launch(context, Perms.accessibilitySettings()) },
+                            modifier = Modifier.testTag("auto_tap_a11y_button"),
+                        )
+                    }
+                    WakanaSliderRow(
+                        label = "Jeda antar tap",
+                        value = autoTapIntervalMs.coerceIn(15, 2000),
+                        min = 15,
+                        max = 2000,
+                        unit = " ms",
+                        onValueChange = {
+                            autoTapIntervalMs = it
+                            prefs.setAutoTapIntervalMs(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "auto_tap_interval_slider",
+                    )
+                    val presetOptions = listOf(25, 50, 100, 250, 500, 1000)
+                    val presetLabels = listOf("25ms", "50ms", "100ms", "250ms", "500ms", "1s")
+                    val presetSelected = presetOptions.indexOf(autoTapIntervalMs)
+                    if (presetSelected >= 0) {
+                        WakanaSegmented(
+                            options = presetLabels,
+                            selectedIndex = presetSelected,
+                            onSelected = { idx ->
+                                val ms = presetOptions[idx]
+                                autoTapIntervalMs = ms
+                                prefs.setAutoTapIntervalMs(ms)
+                                OverlayService.applyNow()
+                            },
+                            testTagPrefix = "auto_tap_preset",
+                        )
+                    } else {
+                        WakanaSegmented(
+                            options = listOf("-50ms", "-10ms", "+10ms", "+50ms"),
+                            selectedIndex = -1,
+                            onSelected = { idx ->
+                                val delta = listOf(-50, -10, 10, 50)[idx]
+                                val next = (autoTapIntervalMs + delta).coerceIn(15, 10000)
+                                autoTapIntervalMs = next
+                                prefs.setAutoTapIntervalMs(next)
+                                OverlayService.applyNow()
+                            },
+                            testTagPrefix = "auto_tap_step",
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSwitchRow(
+                        title = "Auto-Stop saat disentuh tangan",
+                        subtitle = "Berhenti sementara saat layar disentuh jari agar Anda tidak kalah cepat saat ingin menekan Stop.",
+                        checked = autoTapHumanPauseOn,
+                        onCheckedChange = { on ->
+                            autoTapHumanPauseOn = on
+                            prefs.setAutoTapHumanPauseEnabled(on)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "auto_tap_human_pause_switch",
+                    )
+                    if (autoTapHumanPauseOn) {
+                        val pauseOpts = listOf(1000, 2000, 3000, 5000)
+                        val pauseLbls = listOf("1 dtk", "2 dtk", "3 dtk", "5 dtk")
+                        val pauseIdx = pauseOpts.indexOfFirst { it == autoTapHumanPauseMs }.let { if (it >= 0) it else 1 }
+                        Text(
+                            text = "Durasi berhenti otomatis setelah sentuhan tangan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WakanaPalette.Mist,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WakanaSegmented(
+                            options = pauseLbls,
+                            selectedIndex = pauseIdx,
+                            onSelected = { idx ->
+                                val ms = pauseOpts[idx]
+                                autoTapHumanPauseMs = ms
+                                prefs.setAutoTapHumanPauseMs(ms)
+                                OverlayService.applyNow()
+                            },
+                            testTagPrefix = "auto_tap_pause_dur",
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WakanaButton(
+                            text = "Reset titik (1)",
+                            primary = false,
+                            onClick = {
+                                prefs.setAutoTapTargets(listOf(0.50f to 0.50f))
+                                autoTapTargetCount = 1
+                                OverlayService.syncOrStop(context)
+                                OverlayService.applyNow()
+                                Toast.makeText(context, "Titik Auto Tap direset ke 1 titik tengah", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("auto_tap_reset_targets_btn"),
+                        )
+                        WakanaButton(
+                            text = "Reset posisi bar",
+                            primary = false,
+                            onClick = {
+                                prefs.setAutoTapBarPos(0.04f, 0.28f)
+                                OverlayService.applyNow()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("auto_tap_reset_bar_btn"),
+                        )
+                    }
                 }
 
                 // Live Bubble Preview Card

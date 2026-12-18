@@ -60,6 +60,7 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
             setScalePercent(prefs.hud2Scale())
             setOpacityPercent(prefs.hud2Opacity())
             setBitsUnit(prefs.netUnit() == 1)
+            setShowSignal(prefs.wifiLowLatencyEnabled() || prefs.hud2ShowSignal())
             seedHistory(FpsRepository.history())
             setFpsState(FpsRepository.get())
             setOnTouchListener(touchListener)
@@ -114,6 +115,7 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
         v.setScalePercent(prefs.hud2Scale())
         v.setOpacityPercent(prefs.hud2Opacity())
         v.setBitsUnit(prefs.netUnit() == 1)
+        v.setShowSignal(prefs.wifiLowLatencyEnabled() || prefs.hud2ShowSignal())
         updateWindowSizeAndClamp(reapplySavedPos = true)
     }
 
@@ -273,6 +275,7 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
         private var scaleFactor = 1f
         private var opacityPct = 78
         private var bitsUnit = false
+        private var showSignal = false
         private var fpsState = FpsState.of(FpsState.IDLE, 0f, "", "")
         private var netReading = NetMonitor.Reading(-1L, -1L, -1, "")
 
@@ -302,6 +305,14 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
         fun setBitsUnit(bits: Boolean) {
             if (bitsUnit == bits) return
             bitsUnit = bits
+            invalidate()
+        }
+
+        fun setShowSignal(show: Boolean) {
+            if (showSignal == show) return
+            showSignal = show
+            lastChartTop = -1f
+            requestLayout()
             invalidate()
         }
 
@@ -337,7 +348,7 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val desiredW = px(180f).roundToInt()
-            val desiredH = px(64f).roundToInt()
+            val desiredH = px(if (showSignal) 78f else 64f).roundToInt()
             setMeasuredDimension(
                 resolveSize(desiredW, widthMeasureSpec),
                 resolveSize(desiredH, heightMeasureSpec),
@@ -432,11 +443,39 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
             canvas.drawText("↓", padH, downY, tagPaint)
             canvas.drawText(downStr, padH + px(9.5f), downY, statPaint)
 
+            // ---- Optional Row 3: Signal (dBm / Band) + Jitter (±ms) + LOW-LAT ----
+            if (showSignal) {
+                val sigY = downY + px(13.5f)
+                val sigColor = when {
+                    netReading.rssiDbm == -127 -> 0xFFAAB8C8.toInt()
+                    netReading.rssiDbm >= -60 -> 0xFF00E699.toInt()
+                    netReading.rssiDbm >= -74 -> 0xFFFFCA3A.toInt()
+                    else -> 0xFFFF5A76.toInt()
+                }
+                val sigLeftText = when {
+                    netReading.rssiDbm != -127 -> {
+                        val b = if (netReading.band.isNotEmpty()) "${netReading.band} " else ""
+                        "SIG $b${netReading.rssiDbm}dBm"
+                    }
+                    netReading.band.isNotEmpty() -> "SIG ${netReading.band}"
+                    else -> "SIG –"
+                }
+                statPaint.textSize = px(8.6f)
+                statPaint.color = sigColor
+                canvas.drawText(sigLeftText, padH, sigY, statPaint)
+
+                val jitterPart = if (netReading.jitterMs >= 0) "±${netReading.jitterMs}ms" else "±–"
+                val rightText = if (netReading.lowLatencyHeld) "$jitterPart · LOW-LAT" else jitterPart
+                statRightPaint.textSize = px(8.6f)
+                statRightPaint.color = if (netReading.lowLatencyHeld) 0xFF4CD6FF.toInt() else 0xFFD0DCE8.toInt()
+                canvas.drawText(rightText, w - padH, sigY, statRightPaint)
+            }
+
             // ---- Row 2 Right: Clean Minimalist FPS Sparkline ----
             val gx0 = w * 0.50f
             val gx1 = w - padH
             val gyTop = row1Baseline + px(7f)
-            val gyBottom = h - padV - px(1.5f)
+            val gyBottom = downY + px(1.5f)
             val gh = max(4f, gyBottom - gyTop)
 
             // Subtle baseline only (no extra box or dashed gridlines)

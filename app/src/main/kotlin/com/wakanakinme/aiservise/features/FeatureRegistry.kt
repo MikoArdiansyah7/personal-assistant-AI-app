@@ -11,6 +11,8 @@ object FeatureRegistry {
         register(BrightnessFeature())
         register(HardwareHudFeature())
         register(NetFpsGraphFeature())
+        register(LowLatencyFeature())
+        register(AutoTapFeature())
         register(VolumeFeature())
         register(NotificationSoundFeature())
         register(AudioBoostFeature())

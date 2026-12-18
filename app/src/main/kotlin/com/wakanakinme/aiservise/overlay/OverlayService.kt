@@ -21,6 +21,7 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.AudioBoostEngine
 import com.wakanakinme.aiservise.fps.FrameMonitor
 import com.wakanakinme.aiservise.pro.ProFeaturesEngine
+import com.wakanakinme.aiservise.pro.WifiLowLatencyEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 
@@ -31,6 +32,7 @@ class OverlayService : Service() {
     private var gameTranslateOverlay: GameTranslateOverlay? = null
     private var hud1Overlay: HardwareHudOverlay? = null
     private var hud2Overlay: NetFpsGraphOverlay? = null
+    private var autoTapOverlay: AutoTapOverlay? = null
     private var tintOverlay: ScreenTintOverlay? = null
     private var fpsHeld = false
     private var hidden = false
@@ -65,23 +67,29 @@ class OverlayService : Service() {
             prefs.setGameTranslateOverlayEnabled(false)
             prefs.setHud1Enabled(false)
             prefs.setHud2Enabled(false)
+            prefs.setAutoTapEnabled(false)
+            prefs.setWifiLowLatencyEnabled(false)
+            WifiLowLatencyEngine.release()
             GameScreenTranslator.hidePanel()
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!Perms.canDrawOverlays(this)) {
+        val hasProEarly = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
+            prefs.keepAwakeEnabled() || prefs.shakeActionEnabled() || prefs.wifiLowLatencyEnabled()
+        if (!Perms.canDrawOverlays(this) && !hasProEarly) {
             Dbg.d("overlay", "izin tampil di atas aplikasi lain belum ada")
             stopSelf()
             return START_NOT_STICKY
         }
         syncModules()
         val hasProSvc = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
-            prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
+            prefs.keepAwakeEnabled() || prefs.shakeActionEnabled() || prefs.wifiLowLatencyEnabled()
         if (controller == null &&
             islandController == null &&
             gameTranslateOverlay == null &&
             hud1Overlay == null &&
             hud2Overlay == null &&
+            autoTapOverlay == null &&
             !hasProSvc
         ) {
             stopSelf()
@@ -143,6 +151,14 @@ class OverlayService : Service() {
             hud2Overlay = null
         }
 
+        val wantAutoTap = prefs.autoTapEnabled()
+        if (wantAutoTap && autoTapOverlay == null) {
+            autoTapOverlay = AutoTapOverlay(this).also { it.show() }
+        } else if (!wantAutoTap && autoTapOverlay != null) {
+            autoTapOverlay?.destroy()
+            autoTapOverlay = null
+        }
+
         val wantTint = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 || prefs.keepAwakeEnabled()
         if (wantTint) {
             val t = tintOverlay ?: ScreenTintOverlay(this).also { tintOverlay = it }
@@ -154,6 +170,7 @@ class OverlayService : Service() {
 
         ProFeaturesEngine.syncShakeDetector(this)
         AudioBoostEngine.sync(this)
+        WifiLowLatencyEngine.sync(this)
 
         val needFps = controller != null || islandController != null || hud1Overlay != null || hud2Overlay != null
         if (needFps && !fpsHeld) {
@@ -179,6 +196,8 @@ class OverlayService : Service() {
         hud1Overlay = null
         hud2Overlay?.destroy()
         hud2Overlay = null
+        autoTapOverlay?.destroy()
+        autoTapOverlay = null
         tintOverlay?.destroy()
         tintOverlay = null
         Prefs.get(this).let {
@@ -187,6 +206,7 @@ class OverlayService : Service() {
         if (fpsHeld) FrameMonitor.release()
         fpsHeld = false
         AudioBoostEngine.release()
+        WifiLowLatencyEngine.release()
         super.onDestroy()
     }
 
@@ -241,12 +261,16 @@ class OverlayService : Service() {
         val hasGameTrans = prefs.gameTranslateOverlayEnabled()
         val hasHud1 = prefs.hud1Enabled()
         val hasHud2 = prefs.hud2Enabled()
+        val hasAutoTap = prefs.autoTapEnabled()
+        val hasLowLat = prefs.wifiLowLatencyEnabled()
         val statusMsg = when {
+            hasAutoTap -> "Auto Tap (1–20 titik) aktif"
             hasBubble && hasIsland -> if (hidden) "Dynamic Island aktif (bola tersembunyi)" else "Bola melayang & Dynamic Island aktif"
             hasIsland -> "Dynamic Island aktif"
             hasHud1 && hasHud2 -> "Overlay Monitor Hardware & Grafik FPS aktif"
             hasHud1 -> "Overlay Monitor Hardware aktif"
-            hasHud2 -> "Overlay Grafik FPS & Jaringan aktif"
+            hasHud2 -> if (hasLowLat) "Overlay Grafik FPS + Wi-Fi Low-Latency aktif" else "Overlay Grafik FPS & Jaringan aktif"
+            hasLowLat -> "Wi-Fi Low-Latency Cloud Game aktif"
             hasGameTrans && !hasBubble -> "Gelembung Terjemah Game 文A aktif"
             hidden -> "Bola disembunyikan sementara"
             else -> "Bola melayang aktif"
@@ -310,9 +334,9 @@ class OverlayService : Service() {
         fun syncOrStop(c: Context) {
             val prefs = Prefs.get(c)
             val needPro = prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 ||
-                prefs.keepAwakeEnabled() || prefs.shakeActionEnabled()
+                prefs.keepAwakeEnabled() || prefs.shakeActionEnabled() || prefs.wifiLowLatencyEnabled()
             val needGameTrans = prefs.gameTranslateOverlayEnabled() || GameScreenTranslator.current().panelVisible
-            val needHud = prefs.hud1Enabled() || prefs.hud2Enabled()
+            val needHud = prefs.hud1Enabled() || prefs.hud2Enabled() || prefs.autoTapEnabled()
             if (prefs.overlayEnabled() || prefs.islandEnabled() || needGameTrans || needHud || needPro) {
                 if (Perms.canDrawOverlays(c) || needPro) {
                     val inst = instance
@@ -349,6 +373,7 @@ class OverlayService : Service() {
             inst.gameTranslateOverlay?.syncPrefs()
             inst.hud1Overlay?.applyPrefs()
             inst.hud2Overlay?.applyPrefs()
+            inst.autoTapOverlay?.applyPrefs()
             inst.updateNotification()
         }
 
@@ -372,6 +397,7 @@ class OverlayService : Service() {
             inst.gameTranslateOverlay?.setCaptureHidden(hidden)
             inst.hud1Overlay?.setCaptureHidden(hidden)
             inst.hud2Overlay?.setCaptureHidden(hidden)
+            inst.autoTapOverlay?.setCaptureHidden(hidden)
         }
 
         @JvmStatic

@@ -1,5 +1,16 @@
 # Riwayat perubahan
 
+## 1.9.23 - 2026-12-17
+Penambahan fitur **Auto Tap Otomatis Berurutan (`1–20` titik)** yang dapat diaktifkan langsung dari tab **Kecerahan / Layar** pada menu bola FPS, lengkap dengan pengatur kecepatan **`ms`** dan **Auto-Stop 2 detik saat layar tersentuh tangan manusia**:
+- **Auto Tap Berurutan `1 → 20 → 1` (`AutoTapOverlay`, `AutoTapFeature`, `WakanaAccessibilityService`):** Tambah hingga **20 titik tap bernomor** yang dapat digeser bebas posisinya di layar; saat berjalan (`▶`), titik menjadi tembus sentuhan (*pass-through*) dan mengetuk berurutan terus-menerus `1 → N → 1` (otomatis menyala terang pada titik yang sedang diketuk, tahan titik untuk menghapus & merapikan urutan).
+- **Auto-Stop 2 Detik Saat Tersentuh Jari Manusia (`AutoTapOverlay`):** Memantau sentuhan fisik langsung dari tangan (lewat pembatalan gestur + sensor sentuh tepi hemat daya) untuk menghentikan ketukan otomatis selama **2,0 detik** dengan hitung mundur di bilah mengambang—memastikan pengguna tidak pernah kalah cepat saat ingin menekan tombol berhenti (`❚❚` / `■`) maupun menggeser layar.
+- **Pengaturan Jeda `ms` Fleksibel (`OverlaySettingsActivity`, `MainActivity`, Popover Bilah):** Atur kecepatan ketukan dalam **milidetik (`15–10000 ms`)**, tombol cepat **`25ms`–`1s`** & `-50/-10/+10/+50 ms` langsung dari bilah mengambang saat bermain, serta opsi jeda sentuh `1–5 detik` (bawaan **2 detik**) dengan **0% beban** saat dimatikan.
+
+## 1.9.22 - 2026-12-17
+Penambahan mode **Wi-Fi Low-Latency (Cloud Game)** beserta **Telemetri Sinyal & Jitter (`dBm`, `Band`, `Link Mbps`, `PING`, `±ms`)** yang muncul langsung di Overlay 2, menu Kecerahan bola FPS, dan Pengaturan/Fitur (0% beban saat mati):
+- **Mesin Kunci Wi-Fi Low-Latency (`WifiLowLatencyEngine`, `LowLatencyFeature`):** Mengaktifkan kunci Wi-Fi latensi rendah resmi Android (`WIFI_MODE_FULL_LOW_LATENCY` pada Android 10+ / `WIFI_MODE_FULL_HIGH_PERF` pada Android 8–9) agar radio Wi-Fi tidak masuk mode hemat daya saat bermain cloud game, dan langsung melepas kunci saat dimatikan. Tersedia langsung di menu **Kecerahan / Layar** bola FPS dengan lencana RSSI/band real-time serta di Pengaturan.
+- **Angka Sinyal & Kestabilan Jitter (`NetMonitor`, `NetFpsGraphOverlay`, `OverlaySettingsActivity`, `MainActivity`):** Memantau **kekuatan sinyal Wi-Fi (`dBm` & `%`)**, **band (`2.4G`/`5G`/`6G`)**, **link speed (`Mbps`)**, **PING (`ms`)**, dan **Jitter (`±ms`)** kestabilan ping; saat **Wi-Fi Low-Latency** atau opsi **Sinyal & Jitter** aktif, Overlay 2 menambah baris ringkas `SIG 5G -52dBm` dan `±2ms · LOW-LAT` dengan kode warna, sementara kartu **Fitur** menampilkan panel pembacaan sinyal + ping + jitter secara langsung.
+
 ## 1.9.21 - 2026-12-17
 Penyederhanaan desain **Overlay 2 (Grafik FPS, ms, PING & UP/DOWN)** agar jauh lebih ringkas dan bersih:
 - **Tata Letak Minimalis 2 Baris (`NetFpsGraphOverlay`):** Dimensi dasar dipadatkan menjadi `180×64 dp` tanpa kotak dalam ganda maupun garis kisi putus-putus; baris atas memuat **FPS desimal**, **ms**, dan **PING**, sedangkan baris bawah memadukan kecepatan **↑ UP / ↓ DOWN** di kiri dengan **grafik kurva FPS** halus di kanan (tetap mendukung skala **30%–160%** dan transparansi **15%–100%**).

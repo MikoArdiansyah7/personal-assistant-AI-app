@@ -851,6 +851,9 @@ class Prefs private constructor(context: Context) {
     fun hud2Opacity(): Int = integer("hud2_opacity", 78).coerceIn(15, 100)
     fun setHud2Opacity(v: Int) = setInt("hud2_opacity", v.coerceIn(15, 100))
 
+    fun hud2ShowSignal(): Boolean = bool("hud2_show_signal", false)
+    fun setHud2ShowSignal(v: Boolean) = setBool("hud2_show_signal", v)
+
     fun hud2Xf(): Float = flt("hud2_xf", 0.50f).coerceIn(0f, 1f)
     fun hud2Yf(): Float = flt("hud2_yf", 0.08f).coerceIn(0f, 1f)
     fun setHud2Pos(xf: Float, yf: Float) {
@@ -858,6 +861,59 @@ class Prefs private constructor(context: Context) {
             .putFloat("hud2_xf", xf.coerceIn(0f, 1f))
             .putFloat("hud2_yf", yf.coerceIn(0f, 1f))
             .apply()
+    }
+
+    // ---- Wi-Fi Low-Latency mode for cloud gaming (off by default for zero load) ----
+    fun wifiLowLatencyEnabled(): Boolean = bool("wifi_low_latency_on", false)
+    fun setWifiLowLatencyEnabled(v: Boolean) = setBool("wifi_low_latency_on", v)
+
+    // ---- Auto Tap (1..20 sequential targets, ms interval, 2s human-touch auto pause; off by default) ----
+    fun autoTapEnabled(): Boolean = bool("auto_tap_enabled", false)
+    fun setAutoTapEnabled(v: Boolean) = setBool("auto_tap_enabled", v)
+
+    fun autoTapIntervalMs(): Int = integer("auto_tap_interval_ms", 150).coerceIn(15, 10000)
+    fun setAutoTapIntervalMs(v: Int) = setInt("auto_tap_interval_ms", v.coerceIn(15, 10000))
+
+    fun autoTapHumanPauseEnabled(): Boolean = bool("auto_tap_human_pause_on", true)
+    fun setAutoTapHumanPauseEnabled(v: Boolean) = setBool("auto_tap_human_pause_on", v)
+
+    fun autoTapHumanPauseMs(): Int = integer("auto_tap_human_pause_ms", 2000).coerceIn(500, 10000)
+    fun setAutoTapHumanPauseMs(v: Int) = setInt("auto_tap_human_pause_ms", v.coerceIn(500, 10000))
+
+    fun autoTapBarXf(): Float = flt("auto_tap_bar_xf", 0.04f).coerceIn(0f, 1f)
+    fun autoTapBarYf(): Float = flt("auto_tap_bar_yf", 0.28f).coerceIn(0f, 1f)
+    fun setAutoTapBarPos(xf: Float, yf: Float) {
+        sp.edit()
+            .putFloat("auto_tap_bar_xf", xf.coerceIn(0f, 1f))
+            .putFloat("auto_tap_bar_yf", yf.coerceIn(0f, 1f))
+            .apply()
+    }
+
+    fun autoTapTargets(): List<Pair<Float, Float>> {
+        val raw = str("auto_tap_targets", "")
+        if (raw.isBlank()) return emptyList()
+        val out = ArrayList<Pair<Float, Float>>(20)
+        for (item in raw.split(",")) {
+            val parts = item.trim().split(":")
+            if (parts.size == 2) {
+                val xf = parts[0].toFloatOrNull()
+                val yf = parts[1].toFloatOrNull()
+                if (xf != null && yf != null) {
+                    out.add(xf.coerceIn(0.03f, 0.97f) to yf.coerceIn(0.04f, 0.96f))
+                    if (out.size >= 20) break
+                }
+            }
+        }
+        return out
+    }
+
+    fun setAutoTapTargets(targets: List<Pair<Float, Float>>) {
+        val encoded = targets.take(20).joinToString(",") {
+            val x = it.first.coerceIn(0.03f, 0.97f)
+            val y = it.second.coerceIn(0.04f, 0.96f)
+            String.format(java.util.Locale.US, "%.4f:%.4f", x, y)
+        }
+        setStr("auto_tap_targets", encoded)
     }
 
     // ---- app ----

@@ -1,9 +1,11 @@
 package com.wakanakinme.aiservise.access
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -205,7 +207,7 @@ class WakanaAccessibilityService : AccessibilityService() {
         lastWatch = now
         try {
             val p = Prefs.get(this)
-            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled() || p.hud1Enabled() || p.hud2Enabled()) &&
+            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled() || p.hud1Enabled() || p.hud2Enabled() || p.autoTapEnabled()) &&
                 !OverlayService.running &&
                 Perms.canDrawOverlays(this)
             ) {
@@ -479,6 +481,36 @@ class WakanaAccessibilityService : AccessibilityService() {
                 s.performGlobalAction(action)
             } catch (t: Throwable) {
                 Dbg.d("a11y", "aksi gagal: $t")
+                false
+            }
+        }
+
+        @JvmStatic
+        fun dispatchTapAt(
+            x: Float,
+            y: Float,
+            holdMs: Long = 18L,
+            onCompleted: () -> Unit = {},
+            onCancelled: () -> Unit = {},
+        ): Boolean {
+            val s = instance ?: return false
+            if (x < 0f || y < 0f || !x.isFinite() || !y.isFinite()) return false
+            return try {
+                val path = Path().apply { moveTo(x, y) }
+                val stroke = GestureDescription.StrokeDescription(path, 0L, holdMs.coerceIn(10L, 80L))
+                val gd = GestureDescription.Builder().addStroke(stroke).build()
+                val cb = object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        onCompleted()
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        onCancelled()
+                    }
+                }
+                s.dispatchGesture(gd, cb, s.mainH)
+            } catch (t: Throwable) {
+                Dbg.d("a11y", "dispatchTapAt gagal: $t")
                 false
             }
         }
