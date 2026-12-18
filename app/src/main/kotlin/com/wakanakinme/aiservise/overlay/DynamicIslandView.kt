@@ -81,16 +81,18 @@ class DynamicIslandView(
     private var recDotColor = 0xFFFF9F0A.toInt()
     private var orientationMode = CutoutDetector.MODE_PORTRAIT
     private var edgeSide = CutoutDetector.EDGE_TOP
+    private var anchorRatio = 0.5f
     private var showFps = true
     private var showRecDot = true
     private var showMedia = true
     private var showNotif = true
 
     private val isVertical: Boolean
-        get() = mode != MODE_EXPANDED && mode != MODE_NOTIF && edgeSide != CutoutDetector.EDGE_TOP
+        get() = mode != MODE_EXPANDED && edgeSide != CutoutDetector.EDGE_TOP
 
     private var fpsState = FpsState.of(FpsState.IDLE, 0f, "", "")
     private var recording = false
+    private var screenMirroring = false
     private var recStartedAt = 0L
     private var ramPct = 0
     private var battPct = -1
@@ -148,6 +150,7 @@ class DynamicIslandView(
     private val expRecRow: LinearLayout
     private val expRecDot: View
     private val expRecTimer: TextView
+    private val expRecStopBtn: TextView
     private val expMediaRow: LinearLayout
     private val expMediaArt: ImageView
     private val expMediaTitle: TextView
@@ -272,9 +275,10 @@ class DynamicIslandView(
             isSingleLine = true
         }
         expRecRow.addView(expRecTimer, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        expRecRow.addView(pillAction(context, "Stop") {
+        expRecStopBtn = pillAction(context, "Stop") {
             RecorderService.stop(context)
-        })
+        }
+        expRecRow.addView(expRecStopBtn)
         expandedCol.addView(expRecRow, sectionLp())
 
         // Media strip inside expanded
@@ -434,10 +438,11 @@ class DynamicIslandView(
         invalidate()
     }
 
-    fun setOrientationContext(oriMode: Int, side: Int) {
-        val changed = orientationMode != oriMode || edgeSide != side
+    fun setOrientationContext(oriMode: Int, side: Int, ratioAlongEdge: Float = anchorRatio) {
+        val changed = orientationMode != oriMode || edgeSide != side || abs(anchorRatio - ratioAlongEdge) > 0.01f
         orientationMode = oriMode
         edgeSide = side
+        anchorRatio = ratioAlongEdge
         if (changed) {
             applyPrefs()
             updateDynamicTexts()
@@ -466,8 +471,25 @@ class DynamicIslandView(
         val changed = recording != on
         recording = on
         recStartedAt = startedAt
-        if (changed) recomputeMode() else updateDynamicTexts()
+        if (changed) {
+            if (mode == MODE_NOTIF && isVertical) {
+                applyVisibilityForMode()
+            }
+            recomputeMode()
+        } else {
+            updateDynamicTexts()
+        }
         syncAnimLoop()
+        invalidate()
+    }
+
+    fun setScreenMirroring(active: Boolean) {
+        if (screenMirroring == active) return
+        screenMirroring = active
+        if (mode == MODE_NOTIF && isVertical) {
+            applyVisibilityForMode()
+        }
+        updateDynamicTexts()
         invalidate()
     }
 
@@ -540,18 +562,15 @@ class DynamicIslandView(
         }
 
         val thickPx = dp(heightDp.toFloat())
-        if (mode == MODE_NOTIF) {
-            // Always upright horizontal pill in Portrait, Landscape Left, and Landscape Right
-            val maxW = max(dp(160f), screenW - dp(20f))
-            val w = min(maxW, (dp(108f) * max(0.82f, min(1.25f, s))).roundToInt())
-            val h = max(thickPx, dp(36f))
-            return w to h
-        }
-
         if (edgeSide != CutoutDetector.EDGE_TOP) {
-            // Landscape vertical capsule along Left or Right edge
+            // Landscape vertical capsule anchored along Left or Right camera edge
             val maxH = max(dp(120f), screenH - dp(20f))
             return when (mode) {
+                MODE_NOTIF -> {
+                    val w = max(thickPx, dp(30f))
+                    val len = min(maxH, max(dp(92f), (dp(108f) * max(0.85f, min(1.25f, s))).roundToInt()))
+                    w to len
+                }
                 MODE_CHARGE -> thickPx to min(maxH, (dp(122f) * s).roundToInt())
                 MODE_TIMER -> thickPx to min(maxH, (dp(112f) * s).roundToInt())
                 MODE_MEDIA -> {
@@ -572,6 +591,10 @@ class DynamicIslandView(
         // Portrait horizontal capsule along Top edge
         val maxW = max(dp(160f), screenW - dp(20f))
         return when (mode) {
+            MODE_NOTIF -> {
+                val w = min(maxW, (dp(108f) * max(0.82f, min(1.25f, s))).roundToInt())
+                w to max(thickPx, dp(36f))
+            }
             MODE_CHARGE -> {
                 val w = min(maxW, (dp(198f) * s).roundToInt())
                 w to max(thickPx, dp(30f))
@@ -623,10 +646,17 @@ class DynamicIslandView(
             compactBadge.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
 
-        // Keep notifications upright horizontal across portrait and both horizontal orientations
-        if (orientationMode != CutoutDetector.MODE_PORTRAIT) {
-            notifRow.orientation = LinearLayout.HORIZONTAL
-            notifRow.gravity = Gravity.CENTER
+        // Keep notifications anchored at the camera edge; icon stays upright (rotation = 0f)
+        // matching the current phone orientation (Portrait or Horizontal).
+        if (vert) {
+            notifRow.orientation = LinearLayout.VERTICAL
+            val placeIconAtBottom = when {
+                anchorRatio < 0.42f -> true // Camera near top of edge -> place logo in bottom wing
+                anchorRatio > 0.58f -> false // Camera near bottom of edge -> place logo in top wing
+                (recording || screenMirroring) && showRecDot && dotPos < 50 -> true // Keep clear of upper indicator dot
+                else -> false // Center punch-hole -> crisp upright logo in top wing away from camera
+            }
+            notifRow.gravity = (if (placeIconAtBottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
         } else {
             notifRow.orientation = LinearLayout.HORIZONTAL
             notifRow.gravity = if (CutoutDetector.effectiveAlign(context) == 1) {
@@ -635,9 +665,11 @@ class DynamicIslandView(
                 Gravity.START or Gravity.CENTER_VERTICAL
             }
         }
+        notifIcon.rotation = 0f
 
+        val effThickDp = if (vert && mode == MODE_NOTIF) max(heightDp, 30) else heightDp
         val iconSize = if (vert) {
-            min(dp(24f), max(dp(18f), dp(heightDp - 6f)))
+            min(dp(24f), max(dp(18f), dp(effThickDp - 8f)))
         } else {
             min(dp(26f), max(dp(18f), dp(heightDp - 6f)))
         }
@@ -654,8 +686,14 @@ class DynamicIslandView(
                 setPadding(p, dp(12f), p, dp(14f))
             }
             MODE_NOTIF -> {
-                if (vert) setPadding(0, dp(9f), 0, dp(9f))
-                else setPadding(dp(10f), 0, dp(10f), 0)
+                if (vert) {
+                    val recActive = (recording || screenMirroring) && showRecDot
+                    val topPad = if (recActive && dotPos <= 22) dp(16f) else dp(8f)
+                    val botPad = if (recActive && dotPos >= 78) dp(16f) else dp(8f)
+                    setPadding(0, topPad, 0, botPad)
+                } else {
+                    setPadding(dp(10f), 0, dp(10f), 0)
+                }
             }
             else -> {
                 if (vert) setPadding(dp(2f), dp(7f), dp(2f), dp(7f))
@@ -688,7 +726,7 @@ class DynamicIslandView(
     private fun updateDynamicTexts() {
         val fpsText = if (fpsState.ok()) "${min(999, fpsState.fps.roundToInt())}" else "–"
         val vert = isVertical
-        val recDotActive = recording && showRecDot
+        val recDotActive = (recording || screenMirroring) && showRecDot
 
         val dotLead = if (recDotActive && dotPos <= 22) dp(15f) else 0
         val dotTrail = if (recDotActive && dotPos >= 78) dp(15f) else 0
@@ -768,6 +806,11 @@ class DynamicIslandView(
                 if (recording) {
                     val elapsed = max(0L, (System.currentTimeMillis() - recStartedAt) / 1000L)
                     setTextIfChanged(expRecTimer, String.format(Locale.US, "Merekam layar · %02d:%02d", elapsed / 60L, elapsed % 60L))
+                    if (expRecStopBtn.visibility != VISIBLE) expRecStopBtn.visibility = VISIBLE
+                    if (expRecRow.visibility != VISIBLE) expRecRow.visibility = VISIBLE
+                } else if (screenMirroring) {
+                    setTextIfChanged(expRecTimer, "Mirroring / share layar aktif")
+                    if (expRecStopBtn.visibility != GONE) expRecStopBtn.visibility = GONE
                     if (expRecRow.visibility != VISIBLE) expRecRow.visibility = VISIBLE
                 } else if (expRecRow.visibility != GONE) {
                     expRecRow.visibility = GONE
@@ -913,8 +956,8 @@ class DynamicIslandView(
         val d = density
         val vert = isVertical
 
-        // Draw static recording indicator dot ONLY when recording
-        if (mode != MODE_EXPANDED && recording && showRecDot) {
+        // Draw static indicator dot when recording OR screen mirroring / sharing
+        if (mode != MODE_EXPANDED && (recording || screenMirroring) && showRecDot) {
             val dotR = dp(2.0f).toFloat()
             val dotX: Float
             val dotY: Float
@@ -945,7 +988,7 @@ class DynamicIslandView(
             eqPaint.color = 0xFFE5E9F0.toInt()
 
             if (!vert) {
-                val rightAnchor = w - (if (recording && showRecDot && dotPos >= 72) dp(22f) else dp(10f)).toFloat()
+                val rightAnchor = w - (if ((recording || screenMirroring) && showRecDot && dotPos >= 72) dp(22f) else dp(10f)).toFloat()
                 val totalW = bars * barT + (bars - 1) * gap
                 if (rightAnchor > totalW + dp(40f)) {
                     val maxBarH = h * 0.46f

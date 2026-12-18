@@ -28,6 +28,7 @@ class WakanaNotificationService : NotificationListenerService() {
     private val main = Handler(Looper.getMainLooper())
     private var msm: MediaSessionManager? = null
     private var activeCtrl: MediaController? = null
+    private val activeMirrorKeys = HashSet<String>()
 
     private val mediaCb = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = refreshFromSessions()
@@ -50,6 +51,7 @@ class WakanaNotificationService : NotificationListenerService() {
             bindBestController(mgr?.getActiveSessions(cn))
         } catch (_: Throwable) {
         }
+        refreshScreenShareFromActive()
     }
 
     override fun onListenerDisconnected() {
@@ -60,6 +62,8 @@ class WakanaNotificationService : NotificationListenerService() {
         }
         msm = null
         instance = null
+        activeMirrorKeys.clear()
+        Bridge.updateScreenShare(false)
         Bridge.updateMedia(MediaSnapshot.EMPTY)
         super.onListenerDisconnected()
     }
@@ -68,7 +72,16 @@ class WakanaNotificationService : NotificationListenerService() {
         if (sbn == null) return
         if (sbn.packageName == packageName) return
         val n = sbn.notification ?: return
-        if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+        if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) {
+            if (ScreenMirrorDetector.isScreenMirrorNotification(packageName, sbn)) {
+                if (activeMirrorKeys.add(sbn.key)) {
+                    Bridge.updateScreenShare(true)
+                }
+            } else if (activeMirrorKeys.remove(sbn.key)) {
+                Bridge.updateScreenShare(activeMirrorKeys.isNotEmpty())
+            }
+            return
+        }
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         val extras = n.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -94,7 +107,27 @@ class WakanaNotificationService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        if (activeMirrorKeys.remove(sbn.key)) {
+            Bridge.updateScreenShare(activeMirrorKeys.isNotEmpty())
+        }
         Bridge.clearIfKey(sbn.key)
+    }
+
+    private fun refreshScreenShareFromActive() {
+        try {
+            activeMirrorKeys.clear()
+            val list = activeNotifications
+            if (list != null) {
+                for (sbn in list) {
+                    if (ScreenMirrorDetector.isScreenMirrorNotification(packageName, sbn)) {
+                        activeMirrorKeys.add(sbn.key)
+                    }
+                }
+            }
+            Bridge.updateScreenShare(activeMirrorKeys.isNotEmpty())
+        } catch (_: Throwable) {
+            Bridge.updateScreenShare(false)
+        }
     }
 
     private fun refreshFromSessions() {
@@ -201,6 +234,7 @@ class WakanaNotificationService : NotificationListenerService() {
         interface Listener {
             fun onNotifPosted(notif: NotifSnapshot?) {}
             fun onMediaChanged(media: MediaSnapshot) {}
+            fun onScreenShareChanged(active: Boolean) {}
         }
 
         private val listeners = CopyOnWriteArrayList<Listener>()
@@ -211,6 +245,10 @@ class WakanaNotificationService : NotificationListenerService() {
 
         @Volatile
         var media: MediaSnapshot = MediaSnapshot.EMPTY
+            private set
+
+        @Volatile
+        var screenShareActive: Boolean = false
             private set
 
         fun addListener(l: Listener) {
@@ -243,9 +281,20 @@ class WakanaNotificationService : NotificationListenerService() {
             for (l in listeners) l.onMediaChanged(m)
         }
 
+        internal fun updateScreenShare(active: Boolean) {
+            if (screenShareActive == active) return
+            screenShareActive = active
+            for (l in listeners) l.onScreenShareChanged(active)
+        }
+
         fun refreshSessions() {
             val inst = instance ?: return
             inst.main.post { inst.refreshFromSessions() }
+        }
+
+        fun refreshScreenShare() {
+            val inst = instance ?: return
+            inst.main.post { inst.refreshScreenShareFromActive() }
         }
 
         fun playPause() {

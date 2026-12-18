@@ -976,8 +976,8 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
 
                     WakanaHairline()
                     WakanaSwitchRow(
-                        title = "Titik indikator rekam layar",
-                        subtitle = "Posisi awal di tengah agak kanan (bisa diatur sendiri tiap mode di atas).",
+                        title = "Titik indikator rekam & mirroring / share layar",
+                        subtitle = "Otomatis menyala saat merekam layar, mirroring (Miracast/HDMI/Cast), atau share screen — mirip indikator iPhone.",
                         checked = islandShowRecorderDot,
                         onCheckedChange = {
                             islandShowRecorderDot = it

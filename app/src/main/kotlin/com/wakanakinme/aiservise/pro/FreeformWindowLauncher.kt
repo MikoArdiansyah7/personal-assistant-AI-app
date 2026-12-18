@@ -33,7 +33,10 @@ object FreeformWindowLauncher {
     const val WINDOWING_MODE_FREEFORM = 5
     const val MAX_MULTI_APPS = 5
 
-    val PRESET_LABELS = listOf("Kecil", "Sedang", "Besar", "Kustom")
+    const val MIN_CUSTOM_WIDTH_DP = 120
+    const val MIN_CUSTOM_HEIGHT_DP = 150
+
+    val PRESET_LABELS = listOf("Mini", "Kecil", "Sedang", "Besar", "Kustom")
     val ANCHOR_LABELS = listOf("Tengah", "Kiri Atas", "Kanan Atas", "Kiri Bawah", "Kanan Bawah")
 
     data class BoundsSpec(
@@ -67,19 +70,37 @@ object FreeformWindowLauncher {
         val prefs = Prefs.get(ctx)
         val (screenW, screenH) = readScreenSizePx(ctx)
         val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+        val landscape = screenW > screenH
 
-        val marginX = (12f * density).roundToInt()
-        val marginTop = (36f * density).roundToInt()
-        val marginBottom = (28f * density).roundToInt()
-        val maxW = max(180, screenW - marginX * 2)
-        val maxH = max(200, screenH - marginTop - marginBottom)
-        val minW = min(maxW, (200f * density).roundToInt())
-        val minH = min(maxH, (220f * density).roundToInt())
+        val marginX = (10f * density).roundToInt()
+        val marginTop = (32f * density).roundToInt()
+        val marginBottom = (24f * density).roundToInt()
+        val maxW = max(140, screenW - marginX * 2)
+        val maxH = max(160, screenH - marginTop - marginBottom)
+        val minW = min(maxW, (MIN_CUSTOM_WIDTH_DP * density).roundToInt())
+        val minH = min(maxH, (MIN_CUSTOM_HEIGHT_DP * density).roundToInt())
 
         val (rawW, rawH) = when (prefs.freeformPreset()) {
-            0 -> (screenW * 0.60f).roundToInt() to (screenH * 0.52f).roundToInt()
-            1 -> (screenW * 0.75f).roundToInt() to (screenH * 0.66f).roundToInt()
-            2 -> (screenW * 0.88f).roundToInt() to (screenH * 0.78f).roundToInt()
+            0 -> if (landscape) {
+                (screenW * 0.26f).roundToInt() to (screenH * 0.46f).roundToInt()
+            } else {
+                (screenW * 0.38f).roundToInt() to (screenH * 0.30f).roundToInt()
+            }
+            1 -> if (landscape) {
+                (screenW * 0.34f).roundToInt() to (screenH * 0.58f).roundToInt()
+            } else {
+                (screenW * 0.48f).roundToInt() to (screenH * 0.40f).roundToInt()
+            }
+            2 -> if (landscape) {
+                (screenW * 0.44f).roundToInt() to (screenH * 0.70f).roundToInt()
+            } else {
+                (screenW * 0.60f).roundToInt() to (screenH * 0.50f).roundToInt()
+            }
+            3 -> if (landscape) {
+                (screenW * 0.58f).roundToInt() to (screenH * 0.84f).roundToInt()
+            } else {
+                (screenW * 0.78f).roundToInt() to (screenH * 0.66f).roundToInt()
+            }
             else -> (prefs.freeformWidthDp() * density).roundToInt() to
                 (prefs.freeformHeightDp() * density).roundToInt()
         }
@@ -118,19 +139,37 @@ object FreeformWindowLauncher {
         val prefs = Prefs.get(ctx)
         val (screenW, screenH) = readScreenSizePx(ctx)
         val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+        val landscape = screenW > screenH
 
-        val marginX = (10f * density).roundToInt()
-        val marginTop = (34f * density).roundToInt()
-        val marginBottom = (26f * density).roundToInt()
-        val maxW = max(180, screenW - marginX * 2)
-        val maxH = max(200, screenH - marginTop - marginBottom)
-        val minW = min(maxW, (180f * density).roundToInt())
-        val minH = min(maxH, (200f * density).roundToInt())
+        val marginX = (8f * density).roundToInt()
+        val marginTop = (30f * density).roundToInt()
+        val marginBottom = (22f * density).roundToInt()
+        val maxW = max(130, screenW - marginX * 2)
+        val maxH = max(150, screenH - marginTop - marginBottom)
+        val minW = min(maxW, (110f * density).roundToInt())
+        val minH = min(maxH, (140f * density).roundToInt())
 
         val (rawW, rawH) = when (prefs.freeformPreset()) {
-            0 -> (screenW * 0.56f).roundToInt() to (screenH * 0.38f).roundToInt()
-            1 -> (screenW * 0.66f).roundToInt() to (screenH * 0.44f).roundToInt()
-            2 -> (screenW * 0.78f).roundToInt() to (screenH * 0.52f).roundToInt()
+            0 -> if (landscape) {
+                (screenW * 0.24f).roundToInt() to (screenH * 0.40f).roundToInt()
+            } else {
+                (screenW * 0.34f).roundToInt() to (screenH * 0.24f).roundToInt()
+            }
+            1 -> if (landscape) {
+                (screenW * 0.30f).roundToInt() to (screenH * 0.48f).roundToInt()
+            } else {
+                (screenW * 0.42f).roundToInt() to (screenH * 0.30f).roundToInt()
+            }
+            2 -> if (landscape) {
+                (screenW * 0.38f).roundToInt() to (screenH * 0.58f).roundToInt()
+            } else {
+                (screenW * 0.52f).roundToInt() to (screenH * 0.36f).roundToInt()
+            }
+            3 -> if (landscape) {
+                (screenW * 0.48f).roundToInt() to (screenH * 0.70f).roundToInt()
+            } else {
+                (screenW * 0.66f).roundToInt() to (screenH * 0.46f).roundToInt()
+            }
             else -> (prefs.freeformWidthDp() * density).roundToInt() to
                 (prefs.freeformHeightDp() * density).roundToInt()
         }
@@ -141,7 +180,7 @@ object FreeformWindowLauncher {
         val centerX = ((screenW - w) / 2).coerceIn(marginX, rightEdge)
         val bottomEdge = max(marginTop, screenH - marginBottom - h)
         val midY = (marginTop + (maxH - h) / 2).coerceIn(marginTop, bottomEdge)
-        val stepY = (28f * density).roundToInt()
+        val stepY = (24f * density).roundToInt()
 
         val (left, top) = when (index % MAX_MULTI_APPS) {
             0 -> marginX to marginTop

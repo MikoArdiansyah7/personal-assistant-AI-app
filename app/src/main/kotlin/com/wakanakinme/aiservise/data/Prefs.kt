@@ -770,15 +770,28 @@ class Prefs private constructor(context: Context) {
     }
 
     // ---- freeform floating window launcher ----
-    /** 0 = Kecil, 1 = Sedang, 2 = Besar, 3 = Kustom dp */
-    fun freeformPreset(): Int = integer("freeform_preset", 1).coerceIn(0, 3)
-    fun setFreeformPreset(v: Int) = setInt("freeform_preset", v.coerceIn(0, 3))
+    /** 0 = Mini, 1 = Kecil (default), 2 = Sedang, 3 = Besar, 4 = Kustom dp */
+    fun freeformPreset(): Int {
+        if (!sp.contains("freeform_preset_v2")) {
+            val legacy = integer("freeform_preset", -1)
+            val migrated = when (legacy) {
+                0 -> 0 // old Kecil -> Mini
+                2 -> 2 // old Besar -> Sedang
+                3 -> 4 // old Kustom -> new Kustom index 4
+                else -> 1 // default -> compact Kecil
+            }
+            setInt("freeform_preset_v2", migrated)
+            return migrated
+        }
+        return integer("freeform_preset_v2", 1).coerceIn(0, 4)
+    }
+    fun setFreeformPreset(v: Int) = setInt("freeform_preset_v2", v.coerceIn(0, 4))
 
-    fun freeformWidthDp(): Int = integer("freeform_width_dp", 360).coerceIn(200, 1200)
-    fun setFreeformWidthDp(v: Int) = setInt("freeform_width_dp", v.coerceIn(200, 1200))
+    fun freeformWidthDp(): Int = integer("freeform_width_dp", 220).coerceIn(120, 1200)
+    fun setFreeformWidthDp(v: Int) = setInt("freeform_width_dp", v.coerceIn(120, 1200))
 
-    fun freeformHeightDp(): Int = integer("freeform_height_dp", 540).coerceIn(220, 1600)
-    fun setFreeformHeightDp(v: Int) = setInt("freeform_height_dp", v.coerceIn(220, 1600))
+    fun freeformHeightDp(): Int = integer("freeform_height_dp", 300).coerceIn(150, 1600)
+    fun setFreeformHeightDp(v: Int) = setInt("freeform_height_dp", v.coerceIn(150, 1600))
 
     /** 0 = Tengah, 1 = Kiri Atas, 2 = Kanan Atas, 3 = Kiri Bawah, 4 = Kanan Bawah */
     fun freeformAnchor(): Int = integer("freeform_anchor", 0).coerceIn(0, 4)

@@ -100,6 +100,10 @@ class DynamicIslandController(private val ctx: Context) :
     private var cfgReceiver: BroadcastReceiver? = null
     private var batReceiver: BroadcastReceiver? = null
     private var displayListener: DisplayManager.DisplayListener? = null
+    private var screenRecCallback: Any? = null
+    private var displayMirroring = false
+    private var notifMirroring = false
+    private var osRecordingActive = false
 
     private var tDownX = 0f
     private var tDownY = 0f
@@ -182,7 +186,11 @@ class DynamicIslandController(private val ctx: Context) :
         registerPlaybackCallback()
         registerConfigReceiver()
         registerDisplayListener()
+        registerOsScreenRecordingCallback()
         registerBatteryReceiver()
+        notifMirroring = WakanaNotificationService.Bridge.screenShareActive
+        WakanaNotificationService.Bridge.refreshScreenShare()
+        refreshMirrorIndicator()
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
         evaluateMediaState()
         island?.syncProState()
@@ -221,6 +229,7 @@ class DynamicIslandController(private val ctx: Context) :
             }
             displayListener = null
         }
+        unregisterOsScreenRecordingCallback()
         batReceiver?.let {
             try {
                 ctx.unregisterReceiver(it)
@@ -244,9 +253,11 @@ class DynamicIslandController(private val ctx: Context) :
         refreshAnchor()
         suppressSizeCallbacks = true
         try {
-            island?.setOrientationContext(anchor.orientationMode, anchor.edge)
+            island?.setOrientationContext(anchor.orientationMode, anchor.edge, anchor.ratioAlongEdge)
             island?.applyPrefs()
             WakanaNotificationService.Bridge.refreshSessions()
+            WakanaNotificationService.Bridge.refreshScreenShare()
+            refreshMirrorIndicator()
             evaluateMediaState()
             syncIslandVisibility()
         } finally {
@@ -293,7 +304,7 @@ class DynamicIslandController(private val ctx: Context) :
         val v = DynamicIslandView(ctx, this)
         suppressSizeCallbacks = true
         try {
-            v.setOrientationContext(anchor.orientationMode, anchor.edge)
+            v.setOrientationContext(anchor.orientationMode, anchor.edge, anchor.ratioAlongEdge)
             v.setFps(FpsRepository.get())
             v.setRecording(RecorderService.running, RecorderService.startedAt)
             v.syncProState()
@@ -448,6 +459,51 @@ class DynamicIslandController(private val ctx: Context) :
         }
     }
 
+    override fun onScreenShareChanged(active: Boolean) {
+        main.post {
+            notifMirroring = active
+            syncMirrorStateToView()
+        }
+    }
+
+    private fun refreshMirrorIndicator() {
+        displayMirroring = ScreenMirrorDetector.hasActiveMirrorDisplay(dm)
+        notifMirroring = WakanaNotificationService.Bridge.screenShareActive
+        syncMirrorStateToView()
+    }
+
+    private fun syncMirrorStateToView() {
+        island?.setScreenMirroring(displayMirroring || notifMirroring || osRecordingActive)
+    }
+
+    private fun registerOsScreenRecordingCallback() {
+        if (Build.VERSION.SDK_INT < 35) return
+        try {
+            val cb = java.util.function.Consumer<Int> { state ->
+                val active = state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
+                osRecordingActive = active
+                syncMirrorStateToView()
+            }
+            val initial = wm.addScreenRecordingCallback(ContextCompat.getMainExecutor(ctx), cb)
+            osRecordingActive = initial == WindowManager.SCREEN_RECORDING_STATE_VISIBLE
+            screenRecCallback = cb
+        } catch (t: Throwable) {
+            Dbg.d("island", "screenRecordingCallback skip: $t")
+            screenRecCallback = null
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun unregisterOsScreenRecordingCallback() {
+        if (Build.VERSION.SDK_INT < 35) return
+        val cb = screenRecCallback as? java.util.function.Consumer<Int> ?: return
+        screenRecCallback = null
+        try {
+            wm.removeScreenRecordingCallback(cb)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun registerPlaybackCallback() {
         val mgr = audio ?: return
         val cb = object : AudioManager.AudioPlaybackCallback() {
@@ -594,15 +650,6 @@ class DynamicIslandController(private val ctx: Context) :
             return targetX to targetY
         }
 
-        if (mode == DynamicIslandView.MODE_NOTIF &&
-            (isLandscape || anchor.orientationMode != CutoutDetector.MODE_PORTRAIT)
-        ) {
-            // Upright, top-centered capsule identical in Landscape Left & Landscape Right
-            val tx = ((screenW - w) / 2).coerceIn(sidePad, max(sidePad, screenW - w - sidePad))
-            val ty = Ui.dp(ctx, 8f).coerceIn(0, max(0, screenH - h - sidePad))
-            return tx to ty
-        }
-
         return when (anchor.orientationMode) {
             CutoutDetector.MODE_LAND_LEFT -> {
                 val baseInset = if (prefs.islandLeftAlign() == 0) anchor.baseInsetDp else 6
@@ -638,7 +685,7 @@ class DynamicIslandController(private val ctx: Context) :
     private fun updateLayoutAnimated(animate: Boolean) {
         val iv = island ?: return
         val lp = islandLp ?: return
-        iv.setOrientationContext(anchor.orientationMode, anchor.edge)
+        iv.setOrientationContext(anchor.orientationMode, anchor.edge, anchor.ratioAlongEdge)
         val wantFlags = computeFlags(iv.mode)
         val flagsChanged = lp.flags != wantFlags
         val (tw, th) = iv.computeTargetSizePx(screenW, screenH)
@@ -824,7 +871,7 @@ class DynamicIslandController(private val ctx: Context) :
         try {
             readMetrics()
             refreshAnchor()
-            island?.setOrientationContext(anchor.orientationMode, anchor.edge)
+            island?.setOrientationContext(anchor.orientationMode, anchor.edge, anchor.ratioAlongEdge)
             evaluateMediaState()
             syncIslandVisibility()
         } finally {
@@ -872,11 +919,21 @@ class DynamicIslandController(private val ctx: Context) :
     private fun registerDisplayListener() {
         val mgr = dm ?: return
         val listener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = Unit
-            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayAdded(displayId: Int) {
+                if (!shown) return
+                refreshMirrorIndicator()
+            }
+            override fun onDisplayRemoved(displayId: Int) {
+                if (!shown) return
+                refreshMirrorIndicator()
+            }
             override fun onDisplayChanged(displayId: Int) {
-                if (displayId != Display.DEFAULT_DISPLAY || !shown) return
-                scheduleOrientationSync()
+                if (!shown) return
+                if (displayId == Display.DEFAULT_DISPLAY) {
+                    scheduleOrientationSync()
+                } else {
+                    refreshMirrorIndicator()
+                }
             }
         }
         displayListener = listener

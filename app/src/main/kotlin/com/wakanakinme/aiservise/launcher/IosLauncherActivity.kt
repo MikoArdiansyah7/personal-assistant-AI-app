@@ -2098,8 +2098,15 @@ private fun IosLauncherScreen(
                             IosLauncherManager.launchApp(context, app)
                         },
                     )
+                    val freeformSpec = remember(activeAppMenu) {
+                        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.computeBounds(context)
+                    }
+                    val freeformPresetLabel = remember(activeAppMenu) {
+                        val idx = com.wakanakinme.aiservise.data.Prefs.get(context).freeformPreset()
+                        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.PRESET_LABELS.getOrElse(idx) { "Kecil" }
+                    }
                     WakanaButton(
-                        text = "Buka Jendela Mengambang (Freeform)",
+                        text = "Jendela Mengambang ($freeformPresetLabel · ${freeformSpec.widthDp}×${freeformSpec.heightDp}dp)",
                         primary = false,
                         onClick = {
                             activeAppMenu = null

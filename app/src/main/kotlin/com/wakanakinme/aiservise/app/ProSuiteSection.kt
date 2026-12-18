@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,14 +58,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -97,6 +102,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -1443,8 +1449,10 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
     val prefs = remember { Prefs.get(context) }
 
     var preset by remember { mutableIntStateOf(prefs.freeformPreset()) }
-    var customWText by remember { mutableStateOf(prefs.freeformWidthDp().toString()) }
-    var customHText by remember { mutableStateOf(prefs.freeformHeightDp().toString()) }
+    var customWDp by remember { mutableIntStateOf(prefs.freeformWidthDp()) }
+    var customHDp by remember { mutableIntStateOf(prefs.freeformHeightDp()) }
+    var customWText by remember { mutableStateOf(customWDp.toString()) }
+    var customHText by remember { mutableStateOf(customHDp.toString()) }
     var anchor by remember { mutableIntStateOf(prefs.freeformAnchor()) }
     var multiTask by remember { mutableStateOf(prefs.freeformMultipleTask()) }
     var freeformReady by remember { mutableStateOf(FreeformWindowLauncher.isSystemFreeformEnabled(context)) }
@@ -1478,15 +1486,38 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    val boundsSpec = remember(preset, customWText, customHText, anchor) {
+    val boundsSpec = remember(preset, customWDp, customHDp, anchor) {
         FreeformWindowLauncher.computeBounds(context)
+    }
+    val deckPreviewSpecs = remember(preset, customWDp, customHDp, deckEntries.size) {
+        val count = deckEntries.size
+        if (count <= 1) {
+            emptyList()
+        } else {
+            List(count) { idx -> FreeformWindowLauncher.computeDeckBounds(context, idx, count) }
+        }
+    }
+
+    val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+    val screenMaxWDp = max(360, (boundsSpec.screenWidthPx / density).roundToInt() - 20)
+    val screenMaxHDp = max(520, (boundsSpec.screenHeightPx / density).roundToInt() - 56)
+
+    fun applyCustomSize(wDp: Int, hDp: Int) {
+        val clampedW = wDp.coerceIn(FreeformWindowLauncher.MIN_CUSTOM_WIDTH_DP, screenMaxWDp)
+        val clampedH = hDp.coerceIn(FreeformWindowLauncher.MIN_CUSTOM_HEIGHT_DP, screenMaxHDp)
+        customWDp = clampedW
+        customHDp = clampedH
+        customWText = clampedW.toString()
+        customHText = clampedH.toString()
+        prefs.setFreeformWidthDp(clampedW)
+        prefs.setFreeformHeightDp(clampedH)
     }
 
     WakanaCard {
         WakanaSectionTitle("Jendela Mengambang (Freeform · Hingga 5 Apk)")
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Buka hingga 5 aplikasi sekaligus sebagai jendela mengambang (pop-up Freeform murni, bukan split layar) dengan ukuran & posisi kustom memakai ActivityOptions.",
+            text = "Buka hingga 5 aplikasi sekaligus sebagai jendela mengambang (pop-up Freeform murni, bukan split layar) dengan ukuran ringkas hingga kustom ${FreeformWindowLauncher.MIN_CUSTOM_WIDTH_DP}×${FreeformWindowLauncher.MIN_CUSTOM_HEIGHT_DP} dp.",
             style = MaterialTheme.typography.bodySmall,
             color = WakanaPalette.Mist,
         )
@@ -1497,18 +1528,104 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
             color = WakanaPalette.Silver,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        WakanaSegmented(
-            options = FreeformWindowLauncher.PRESET_LABELS,
-            selectedIndex = preset,
-            onSelected = { idx ->
-                preset = idx
-                prefs.setFreeformPreset(idx)
-            },
-            testTagPrefix = "freeform_preset",
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0x16FFFFFF))
+                .border(1.dp, WakanaPalette.Line, RoundedCornerShape(18.dp)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+            ) {
+                FreeformWindowLauncher.PRESET_LABELS.forEachIndexed { idx, label ->
+                    val selected = preset == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) Color(0xFFF3F5F8) else Color.Transparent)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    preset = idx
+                                    prefs.setFreeformPreset(idx)
+                                },
+                            )
+                            .testTag("freeform_preset_$idx")
+                            .padding(horizontal = 3.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = if (selected) WakanaPalette.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
 
-        if (preset == 3) {
+        if (preset == 4) {
             Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    Triple("Saku 140×200", 140, 200),
+                    Triple("Ringkas 180×260", 180, 260),
+                    Triple("Sedang 240×340", 240, 340),
+                ).forEachIndexed { i, (label, qw, qh) ->
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x1EFFFFFF))
+                            .border(1.dp, WakanaPalette.Line, RoundedCornerShape(14.dp))
+                            .clickable { applyCustomSize(qw, qh) }
+                            .testTag("freeform_quick_chip_$i")
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WakanaPalette.White,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            WakanaSliderRow(
+                label = "Lebar",
+                value = customWDp,
+                min = FreeformWindowLauncher.MIN_CUSTOM_WIDTH_DP,
+                max = screenMaxWDp,
+                unit = "dp",
+                onValueChange = { v -> applyCustomSize(v, customHDp) },
+                sliderTestTag = "freeform_custom_width_slider",
+            )
+            WakanaSliderRow(
+                label = "Tinggi",
+                value = customHDp,
+                min = FreeformWindowLauncher.MIN_CUSTOM_HEIGHT_DP,
+                max = screenMaxHDp,
+                unit = "dp",
+                onValueChange = { v -> applyCustomSize(customWDp, v) },
+                sliderTestTag = "freeform_custom_height_slider",
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1518,7 +1635,13 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
                     onValueChange = { raw ->
                         val digits = raw.filter { it.isDigit() }.take(4)
                         customWText = digits
-                        digits.toIntOrNull()?.let { prefs.setFreeformWidthDp(it) }
+                        digits.toIntOrNull()?.let { v ->
+                            if (v >= FreeformWindowLauncher.MIN_CUSTOM_WIDTH_DP) {
+                                val clamped = v.coerceIn(FreeformWindowLauncher.MIN_CUSTOM_WIDTH_DP, 1200)
+                                customWDp = clamped
+                                prefs.setFreeformWidthDp(clamped)
+                            }
+                        }
                     },
                     label = { Text("Lebar (dp)") },
                     singleLine = true,
@@ -1531,7 +1654,13 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
                     onValueChange = { raw ->
                         val digits = raw.filter { it.isDigit() }.take(4)
                         customHText = digits
-                        digits.toIntOrNull()?.let { prefs.setFreeformHeightDp(it) }
+                        digits.toIntOrNull()?.let { v ->
+                            if (v >= FreeformWindowLauncher.MIN_CUSTOM_HEIGHT_DP) {
+                                val clamped = v.coerceIn(FreeformWindowLauncher.MIN_CUSTOM_HEIGHT_DP, 1600)
+                                customHDp = clamped
+                                prefs.setFreeformHeightDp(clamped)
+                            }
+                        }
                     },
                     label = { Text("Tinggi (dp)") },
                     singleLine = true,
@@ -1579,12 +1708,89 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Pratinjau batas: ${boundsSpec.widthDp}×${boundsSpec.heightDp} dp (${boundsSpec.rect.width()}×${boundsSpec.rect.height()} px) · (${boundsSpec.rect.left}, ${boundsSpec.rect.top})",
-            style = MaterialTheme.typography.bodySmall,
-            color = WakanaPalette.Silver,
-        )
+        Spacer(modifier = Modifier.height(10.dp))
+        val isLandscape = boundsSpec.screenWidthPx > boundsSpec.screenHeightPx
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0x16FFFFFF))
+                .border(1.dp, WakanaPalette.Line, RoundedCornerShape(14.dp))
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Canvas(
+                modifier = if (isLandscape) {
+                    Modifier.size(width = 88.dp, height = 52.dp)
+                } else {
+                    Modifier.size(width = 52.dp, height = 96.dp)
+                },
+            ) {
+                val r = 6.dp.toPx()
+                drawRoundRect(
+                    color = Color(0xFF0A0D14),
+                    cornerRadius = CornerRadius(r, r),
+                )
+                drawRoundRect(
+                    color = Color(0x55FFFFFF),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = 1.2.dp.toPx()),
+                )
+                val sw = boundsSpec.screenWidthPx.coerceAtLeast(1).toFloat()
+                val sh = boundsSpec.screenHeightPx.coerceAtLeast(1).toFloat()
+                val rects = if (deckPreviewSpecs.isNotEmpty()) {
+                    deckPreviewSpecs.map { it.rect }
+                } else {
+                    listOf(boundsSpec.rect)
+                }
+                rects.forEachIndexed { idx, rect ->
+                    val rx = (rect.left / sw) * size.width
+                    val ry = (rect.top / sh) * size.height
+                    val rw = (rect.width() / sw) * size.width
+                    val rh = (rect.height() / sh) * size.height
+                    val fillAlpha = if (idx == rects.lastIndex) 0.42f else 0.24f
+                    val boxColor = if (idx % 2 == 0) Color(0xFF7FD0FF) else Color(0xFFFF9CE3)
+                    drawRoundRect(
+                        color = boxColor.copy(alpha = fillAlpha),
+                        topLeft = Offset(rx, ry),
+                        size = Size(rw, rh),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = Color(0xDDF0F6FF),
+                        topLeft = Offset(rx, ry),
+                        size = Size(rw, rh),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                val presetName = FreeformWindowLauncher.PRESET_LABELS.getOrElse(preset) { "Kustom" }
+                Text(
+                    text = "Pratinjau $presetName · ${boundsSpec.widthDp}×${boundsSpec.heightDp} dp",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = WakanaPalette.White,
+                )
+                Text(
+                    text = "Resolusi jendela: ${boundsSpec.rect.width()}×${boundsSpec.rect.height()} px · Posisi (${boundsSpec.rect.left}, ${boundsSpec.rect.top})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WakanaPalette.Silver,
+                )
+                if (deckPreviewSpecs.isNotEmpty()) {
+                    val dSpec = deckPreviewSpecs.first()
+                    Text(
+                        text = "Mode multi (${deckPreviewSpecs.size} apk): ${dSpec.widthDp}×${dSpec.heightDp} dp per jendela",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF7FD0FF),
+                    )
+                }
+            }
+        }
 
         WakanaSwitchRow(
             title = "Mode Multi-Task Mengambang Terpisah",

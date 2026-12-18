@@ -1,5 +1,20 @@
 # Riwayat perubahan
 
+## 1.9.26 - 2026-12-18
+Penambahan deteksi otomatis **Mirroring, Cast, & Share Screen** pada titik indikator **Dynamic Island** (gaya iPhone):
+- **Deteksi Otomatis 3 Lapis (`ScreenMirrorDetector`, `DynamicIslandController`, `WakanaNotificationService`):** Titik indikator kini otomatis menyala (baik mode Berdiri, Miring Kiri, maupun Miring Kanan) saat layar di-mirror lewat **Miracast / Wi-Fi Display / HDMI / Smart View / Chromecast**, saat ada **notifikasi aktif berbagi layar / perekam layar** (tanpa membaca atau menampilkan isi pesan), maupun lewat callback resmi **Android 15+ (`DETECT_SCREEN_RECORDING`)** dengan 0% polling.
+- **Status Hub Diperjelas (`DynamicIslandView`, `OverlaySettingsActivity`):** Panel expanded menampilkan baris status *"Mirroring / share layar aktif"* saat mirroring/share screen berlangsung tanpa menampilkan tombol Stop perekam internal.
+
+## 1.9.25 - 2026-12-18
+Perbaikan **Dynamic Island saat mode Horizontal (Landscape)** ketika menerima notifikasi:
+- **Tetap di Posisi Kamera (`DynamicIslandController`, `DynamicIslandView`):** Menghapus loncatan kapsul notifikasi ke tengah atas saat HP miring kiri/kanan. Tompel kini selalu tetap menempel rapi di tepi posisi kamera depan (`ROTATION_90` kiri / `ROTATION_270` kanan) ketika ada notifikasi masuk.
+- **Logo Aplikasi Tegak & Bersih Mengikuti Orientasi HP (`DynamicIslandView`):** Saat notifikasi muncul dalam mode horizontal, logo aplikasi ditampilkan **tegak lurus mengikuti arah horizontal HP** (tanpa teks pesan) pada sisi kapsul yang bebas dari lensa kamera maupun titik indikator rekam.
+
+## 1.9.24 - 2026-12-18
+Pembaruan ukuran **Jendela Mengambang (Freeform)** agar tampil jauh lebih ringkas dan tidak memenuhi layar:
+- **Preset Baru `Mini` & Skala Ringkas (`FreeformWindowLauncher`, `Prefs`, `ProSuiteSection`):** Menambahkan mode **Mini** (`~38% × 30%` pada layar berdiri / `~26% × 46%` saat landscape game) serta memperkecil bawaan **Kecil** menjadi `~48% × 40%` (jauh lebih ringkas dibanding skala lama `75% × 66%`), lengkap untuk peluncuran tunggal maupun mode dek hingga 5 aplikasi sekaligus.
+- **Batas Minimum `120 × 150 dp`, Slider & Pratinjau Visual (`ProSuiteSection`, `IosLauncherActivity`):** Batas bawah ukuran kustom diturunkan dari `200×220 dp` menjadi **`120×150 dp`** (`110×140 dp` untuk dek multi-jendela), dilengkapi tombol cepat **Saku / Ringkas / Sedang**, **slider lebar & tinggi** secara langsung, **miniatur pratinjau proporsi layar** real-time, serta label ukuran aktif di menu pintasan launcher.
+
 ## 1.9.23 - 2026-12-17
 Penambahan fitur **Auto Tap Otomatis Berurutan (`1–20` titik)** yang dapat diaktifkan langsung dari tab **Kecerahan / Layar** pada menu bola FPS, lengkap dengan pengatur kecepatan **`ms`** dan **Auto-Stop 2 detik saat layar tersentuh tangan manusia**:
 - **Auto Tap Berurutan `1 → 20 → 1` (`AutoTapOverlay`, `AutoTapFeature`, `WakanaAccessibilityService`):** Tambah hingga **20 titik tap bernomor** yang dapat digeser bebas posisinya di layar; saat berjalan (`▶`), titik menjadi tembus sentuhan (*pass-through*) dan mengetuk berurutan terus-menerus `1 → N → 1` (otomatis menyala terang pada titik yang sedang diketuk, tahan titik untuk menghapus & merapikan urutan).
