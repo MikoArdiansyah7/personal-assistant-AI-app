@@ -33,10 +33,9 @@ class AudioBoostFeature : Feature() {
         val c = host.context()
         val prefs = Prefs.get(c)
         val col = Kit.vbox(c)
-        col.addView(Kit.hairline(c))
 
         val swRow = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 4f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 4f))
         }
         swRow.addView(
             IconView(c, Icons.WAVE, Ui.SILVER),

@@ -22,8 +22,8 @@ class LowLatencyFeature : Feature() {
     override fun description(): String =
         "Mengunci chip Wi-Fi pada mode latensi rendah (WIFI_MODE_FULL_LOW_LATENCY) agar sinyal stabil tanpa mode hemat daya yang memicu lonjakan ping, lengkap dengan angka sinyal (dBm) dan Jitter (±ms)."
 
-    override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 23
+    override fun menuPage(): Int = PAGE_TOOLS
+    override fun menuOrder(): Int = 20
 
     override fun status(c: Context): Status {
         val p = Prefs.get(c)
@@ -46,7 +46,7 @@ class LowLatencyFeature : Feature() {
         val p = Prefs.get(c)
         val sig = WifiLowLatencyEngine.readSignalInfo(c)
         val row = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 2f))
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = Ui.text(c, "Wi-Fi Low-Latency", 11.5f, Ui.SILVER, Ui.MEDIUM)

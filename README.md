@@ -2,9 +2,9 @@
 
 Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
 
-> **Versi saat ini:** `1.9.30` (`versionCode 10930`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.9.33` (`versionCode 10933`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.9.30)
+## 1. Fitur Utama (hingga v1.9.33)
 
 ### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
 - **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
@@ -18,11 +18,12 @@ Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan mo
 
 ### Bola Melayang & Menu AssistiveTouch
 - **Bola FPS + Ring Baterai:** Lingkaran Hitam / Putih / Perak (36–96 dp, transparansi 30–100%), ring baterai berkode warna (pink, ungu, hijau, kuning, merah) lengkap dengan kedipan suhu tinggi dan pengisian daya, serta bintang RGB berputar perlahan saat merekam layar.
-- **Menu bola 3x3:**
-  - **Aksi:** Tangkapan layar, Menu daya, Senter / Notifikasi, Panel cepat, Kunci layar / Kembali, Beranda, Terbaru.
-  - **Layar:** Kecerahan (+ otomatis), **Overlay 1: Monitor Hardware (CPU/GPU/Baterai + ketuk Detail RAM/Swap, Core, FPS desimal, PWR)**, **Overlay 2: Grafik FPS, ms, PING, UP/DOWN + Sinyal dBm & Jitter ±ms**, **Wi-Fi Low-Latency (Cloud Game)**, **Auto Tap Otomatis (1–20 titik berurutan, pengatur ms, auto-stop 2 detik saat tersentuh tangan)**, **Istri AI Wakana (ON/OFF + Chat)**, **Terjemah Layar Game (JP/EN/CN/KR → ID via gelembung `文A`)**, Rotasi, Auto FPS, **Firewall**, Refresh Rate (Hz), Mode **StandBy OLED**.
+- **Menu bola 5 Tab (`Aksi`, `Layar`, `Alat`, `Suara`, `Info`) + Header FPS Live:**
+  - **Aksi (3×3 AssistiveTouch tetap):** Tangkapan layar, Menu daya, Senter / Notifikasi, Panel cepat, Kunci layar / Kembali, Beranda, Terbaru.
+  - **Layar:** Kecerahan (+ otomatis) & Refresh Rate (Hz) dalam kartu kaca, baris ikon cepat 1×4 simetris (`Rotasi`, `Auto FPS`, `Firewall`, `Rekam`), Night Shift, dan StandBy OLED.
+  - **Alat:** Kartu **Overlay HUD** (**Monitor Hardware**, **Grafik FPS & Net**) serta **Utilitas Game & AI** (**Wi-Fi Low-Latency**, **Auto Tap 1–20**, **Terjemah Game**, **Istri AI Wakana**).
   - **Suara:** Volume media (+ lepas batas aman headset), dering, notifikasi, alarm, Ring/Getar/Mute, **Penguat Suara (+0..+12 dB) & Bass Boost** berbasis DSP bawaan Android (0% beban CPU), serta pemutar suara latar fokus.
-  - **Info:** RAM, CPU, daya Watt, suhu baterai, **Bersihkan RAM**, Ping TCP & kecepatan jaringan real-time.
+  - **Info:** Kartu hero **Live FPS & Hz**, RAM, CPU, daya Watt, suhu baterai, **Bersihkan RAM**, Ping TCP & kecepatan jaringan real-time.
 - **Kontrol Visibilitas SS & Rekam:** Saklar On/Off terpisah untuk menampilkan atau menyembunyikan otomatis bola & Dynamic Island saat tangkap layar (SS) maupun saat perekaman layar.
 
 ### Suite iPhone 17 / 18 Pro Max (11 Fitur Terintegrasi)

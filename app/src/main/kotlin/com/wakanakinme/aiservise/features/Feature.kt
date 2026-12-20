@@ -45,7 +45,8 @@ abstract class Feature {
     companion object {
         const val PAGE_ACTIONS = 0
         const val PAGE_SCREEN = 1
-        const val PAGE_SOUND = 2
-        const val PAGE_INFO = 3
+        const val PAGE_TOOLS = 2
+        const val PAGE_SOUND = 3
+        const val PAGE_INFO = 4
     }
 }

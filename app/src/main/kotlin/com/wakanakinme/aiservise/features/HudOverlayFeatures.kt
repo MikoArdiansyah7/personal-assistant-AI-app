@@ -25,8 +25,8 @@ class HardwareHudFeature : Feature() {
     override fun description(): String =
         "Overlay mengambang CPU, GPU, baterai & suhu. Ketuk overlay untuk ganti antara tampilan ringkas dan detail (RAM & Swap, frekuensi cluster, beban core, FPS desimal, daya W)."
 
-    override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 21
+    override fun menuPage(): Int = PAGE_TOOLS
+    override fun menuOrder(): Int = 10
 
     override fun status(c: Context): Status {
         if (!Perms.canDrawOverlays(c)) {
@@ -50,7 +50,7 @@ class HardwareHudFeature : Feature() {
         val c = host.context()
         val p = Prefs.get(c)
         val row = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 2f))
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = Ui.text(c, "Monitor Hardware", 11.5f, Ui.SILVER, Ui.MEDIUM)
@@ -102,8 +102,8 @@ class NetFpsGraphFeature : Feature() {
     override fun description(): String =
         "Overlay terpisah berisi FPS desimal, frame time ms, PING, kecepatan UP/DOWN, dan grafik FPS real-time. Bebas digeser, diatur ukuran & transparansinya."
 
-    override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 22
+    override fun menuPage(): Int = PAGE_TOOLS
+    override fun menuOrder(): Int = 11
 
     override fun status(c: Context): Status {
         if (!Perms.canDrawOverlays(c)) {
@@ -126,7 +126,7 @@ class NetFpsGraphFeature : Feature() {
         val c = host.context()
         val p = Prefs.get(c)
         val row = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 2f))
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = Ui.text(c, "Grafik FPS & Net", 11.5f, Ui.SILVER, Ui.MEDIUM)

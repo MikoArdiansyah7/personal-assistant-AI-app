@@ -24,8 +24,8 @@ class GameTranslateFeature : Feature() {
     override fun description(): String =
         "Terjemahkan dialog game Jepang, Inggris, Mandarin, atau Korea ke Bahasa Indonesia lewat Liquid Glass Pink-Biru (mode Manual 1 ketukan atau Auto hemat kuota tiap ~2,7 detik)."
 
-    override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 26
+    override fun menuPage(): Int = PAGE_TOOLS
+    override fun menuOrder(): Int = 22
 
     override fun status(c: Context): Status {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -59,7 +59,7 @@ class GameTranslateFeature : Feature() {
         val c = host.context()
         val isOn = Prefs.get(c).gameTranslateOverlayEnabled()
         val row = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 2f))
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = Ui.text(c, "Terjemah Game", 11.5f, Ui.SILVER, Ui.MEDIUM)

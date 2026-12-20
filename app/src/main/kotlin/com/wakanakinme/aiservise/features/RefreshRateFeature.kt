@@ -26,7 +26,7 @@ class RefreshRateFeature : Feature() {
         "Menampilkan refresh rate layar dan meminta Auto, 60, 90, atau 120 Hz bila perangkat mendukung. Ini permintaan ke sistem, bukan paksaan, dan terpisah dari FPS game."
 
     override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 40
+    override fun menuOrder(): Int = 25
 
     override fun status(c: Context): Status {
         val r = rates(c)

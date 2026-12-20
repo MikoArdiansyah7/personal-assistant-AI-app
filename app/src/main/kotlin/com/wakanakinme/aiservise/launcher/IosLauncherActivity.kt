@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -357,6 +359,12 @@ private fun IosLauncherScreen(
     var wCores by remember { mutableStateOf(prefs.launcherWidgetCores()) }
     var wControls by remember { mutableStateOf(prefs.launcherWidgetControls()) }
     var wPhoto by remember { mutableStateOf(prefs.launcherWidgetPhoto()) }
+    var cleanPhotoItems by remember { mutableStateOf(CleanPhotoWidgetStore.load(context)) }
+    val cleanPhotoItemById = remember(cleanPhotoItems) { cleanPhotoItems.associateBy { it.id } }
+    var pendingCleanPhotoWidgetId by remember { mutableStateOf<String?>(null) }
+    var pendingWallpaperCropBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCleanPhotoCropBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var viewingCleanPhotoBmp by remember { mutableStateOf<Bitmap?>(null) }
     var wWeather by remember { mutableStateOf(prefs.launcherWidgetWeather()) }
     var wAssistant by remember { mutableStateOf(prefs.launcherWidgetAssistant()) }
     var widgetOrder by remember { mutableStateOf(prefs.launcherWidgetOrder()) }
@@ -395,19 +403,16 @@ private fun IosLauncherScreen(
     var moveWidgetTarget by remember { mutableStateOf<String?>(null) }
     var floatingDrag by remember { mutableStateOf<FloatingDragItem?>(null) }
 
-    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
+    var activeImageSourceTarget by remember { mutableStateOf<ImagePickTarget?>(null) }
+
+    val handleWallpaperUri: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    CustomImageStore.saveWallpaperFromUri(context, uri)
+                val bmp = withContext(Dispatchers.IO) {
+                    CustomImageStore.loadRawBitmapFromUri(context, uri, maxDim = 2048)
                 }
-                if (ok) {
-                    wallpaperIdx = 6
-                    prefs.setLauncherWallpaper(6)
-                    wallpaperVersion++
-                    Toast.makeText(context, "Wallpaper kustom diterapkan", Toast.LENGTH_SHORT).show()
+                if (bmp != null) {
+                    pendingWallpaperCropBmp = bmp
                 } else {
                     Toast.makeText(context, "Gagal memuat gambar wallpaper", Toast.LENGTH_SHORT).show()
                 }
@@ -415,9 +420,16 @@ private fun IosLauncherScreen(
         }
     }
 
-    val widgetPhotoPickerLauncher = rememberLauncherForActivityResult(
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
+        onResult = handleWallpaperUri,
+    )
+    val wallpaperFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+        onResult = handleWallpaperUri,
+    )
+
+    val handleWidgetPhotoUri: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
@@ -436,11 +448,122 @@ private fun IosLauncherScreen(
         }
     }
 
+    val widgetPhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+        onResult = handleWidgetPhotoUri,
+    )
+    val widgetPhotoFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+        onResult = handleWidgetPhotoUri,
+    )
+
+    val handleCleanPhotoUri: (Uri?) -> Unit = { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    CustomImageStore.loadRawBitmapFromUri(context, uri, maxDim = 2048)
+                }
+                if (bmp != null) {
+                    if (pendingCleanPhotoWidgetId == null) {
+                        val fallbackId = cleanPhotoItems.firstOrNull()?.id ?: "photo_clean"
+                        pendingCleanPhotoWidgetId = fallbackId
+                    }
+                    pendingCleanPhotoCropBmp = bmp
+                } else {
+                    Toast.makeText(context, "Gagal memuat foto widget", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val cleanPhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+        onResult = handleCleanPhotoUri,
+    )
+    val cleanPhotoFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+        onResult = handleCleanPhotoUri,
+    )
+
+    val addCleanPhotoWidget: () -> CleanPhotoWidgetItem? = {
+        if (cleanPhotoItems.size >= CLEAN_PHOTO_MAX_INSTANCES) {
+            Toast.makeText(context, "Maksimal $CLEAN_PHOTO_MAX_INSTANCES widget foto bersih", Toast.LENGTH_SHORT).show()
+            null
+        } else {
+            val newItem = CleanPhotoWidgetItem(
+                id = CleanPhotoWidgetStore.nextNewId(cleanPhotoItems),
+                aspect = 0,
+                scaleMode = 0,
+            )
+            val next = cleanPhotoItems + newItem
+            cleanPhotoItems = next
+            CleanPhotoWidgetStore.save(context, next)
+            newItem
+        }
+    }
+
+    val updateCleanPhotoItem: (CleanPhotoWidgetItem) -> Unit = { updated ->
+        val exists = cleanPhotoItems.any { it.id == updated.id }
+        val next = if (exists) {
+            cleanPhotoItems.map { if (it.id == updated.id) updated else it }
+        } else {
+            cleanPhotoItems + updated
+        }
+        cleanPhotoItems = next
+        CleanPhotoWidgetStore.save(context, next)
+    }
+
+    val deleteCleanPhotoWidget: (String) -> Unit = { targetId ->
+        val next = cleanPhotoItems.filterNot { it.id == targetId }
+        cleanPhotoItems = next
+        CleanPhotoWidgetStore.save(context, next)
+        prefs.setLauncherWidgetPage(targetId, null)
+        widgetPageMap = prefs.launcherWidgetPageMap()
+        widgetSlotMap = prefs.launcherWidgetSlotMap()
+        val slotKey = cleanPhotoSlotKey(targetId)
+        scope.launch {
+            withContext(Dispatchers.IO) { CustomImageStore.deleteCleanPhotoFiles(context, slotKey) }
+            photoVersion++
+        }
+        Toast.makeText(context, "${cleanPhotoDisplayLabel(targetId)} dihapus", Toast.LENGTH_SHORT).show()
+    }
+
+    val launchCleanPhotoPickerFor: (String) -> Unit = { targetId ->
+        pendingCleanPhotoWidgetId = targetId
+        activeImageSourceTarget = ImagePickTarget.CLEAN_PHOTO
+    }
+
+    val recropCleanPhotoFor: (String) -> Unit = { targetId ->
+        val slotKey = cleanPhotoSlotKey(targetId)
+        scope.launch {
+            val orig = withContext(Dispatchers.IO) {
+                CustomImageStore.loadCleanPhotoOrigBitmap(context, key = slotKey)
+            }
+            if (orig != null) {
+                pendingCleanPhotoWidgetId = targetId
+                pendingCleanPhotoCropBmp = orig
+            } else {
+                launchCleanPhotoPickerFor(targetId)
+            }
+        }
+    }
+
+    val recropWallpaper: () -> Unit = {
+        scope.launch {
+            val orig = withContext(Dispatchers.IO) {
+                CustomImageStore.loadWallpaperOrigBitmap(context)
+            }
+            if (orig != null) {
+                pendingWallpaperCropBmp = orig
+            } else {
+                Toast.makeText(context, "Belum ada wallpaper kustom untuk dicrop", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     LaunchedEffect(pickPhotoRequestId) {
         if (pickPhotoRequestId > 0) {
-            widgetPhotoPickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
+            activeImageSourceTarget = ImagePickTarget.WIDGET_PHOTO
         }
     }
 
@@ -465,6 +588,7 @@ private fun IosLauncherScreen(
                 wCores = prefs.launcherWidgetCores()
                 wControls = prefs.launcherWidgetControls()
                 wPhoto = prefs.launcherWidgetPhoto()
+                cleanPhotoItems = CleanPhotoWidgetStore.load(context)
                 wWeather = prefs.launcherWidgetWeather()
                 wAssistant = prefs.launcherWidgetAssistant()
                 widgetOrder = prefs.launcherWidgetOrder()
@@ -558,12 +682,13 @@ private fun IosLauncherScreen(
     }
 
     val enabledWidgetIds = remember(
-        wAssistant, wPhoto, wWeather, wWaifu, wTelemetry, specLayout,
+        wAssistant, wPhoto, cleanPhotoItems, wWeather, wWaifu, wTelemetry, specLayout,
         wAtAGlance, wClock, wNetwork, wCores, wControls, widgetOrder,
     ) {
         val activeSet = buildSet {
             if (wAssistant) add("assistant")
             if (wPhoto) add("photo")
+            cleanPhotoItems.forEach { add(it.id) }
             if (wWeather) add("weather")
             if (wWaifu) add("waifu")
             if (wTelemetry && (specLayout == 1 || specLayout == 2)) add("specs44")
@@ -578,43 +703,47 @@ private fun IosLauncherScreen(
     }
 
     val hideWidgetById: (String) -> Unit = { id ->
-        when (id) {
-            "assistant" -> { wAssistant = false; prefs.setLauncherWidgetAssistant(false) }
-            "photo" -> { wPhoto = false; prefs.setLauncherWidgetPhoto(false) }
-            "weather" -> { wWeather = false; prefs.setLauncherWidgetWeather(false) }
-            "waifu" -> { wWaifu = false; prefs.setLauncherWidgetWaifu(false) }
-            "specs44" -> {
-                if (specLayout == 2) {
-                    specLayout = 0
-                    prefs.setLauncherSpecLayout(0)
-                } else {
-                    wTelemetry = false
-                    prefs.setLauncherWidgetTelemetry(false)
+        if (isCleanPhotoWidgetId(id)) {
+            deleteCleanPhotoWidget(id)
+        } else {
+            when {
+                id == "assistant" -> { wAssistant = false; prefs.setLauncherWidgetAssistant(false) }
+                id == "photo" -> { wPhoto = false; prefs.setLauncherWidgetPhoto(false) }
+                id == "weather" -> { wWeather = false; prefs.setLauncherWidgetWeather(false) }
+                id == "waifu" -> { wWaifu = false; prefs.setLauncherWidgetWaifu(false) }
+                id == "specs44" -> {
+                    if (specLayout == 2) {
+                        specLayout = 0
+                        prefs.setLauncherSpecLayout(0)
+                    } else {
+                        wTelemetry = false
+                        prefs.setLauncherWidgetTelemetry(false)
+                    }
                 }
-            }
-            "rings" -> {
-                if (specLayout == 2) {
-                    specLayout = 1
-                    prefs.setLauncherSpecLayout(1)
-                } else {
-                    wTelemetry = false
-                    prefs.setLauncherWidgetTelemetry(false)
+                id == "rings" -> {
+                    if (specLayout == 2) {
+                        specLayout = 1
+                        prefs.setLauncherSpecLayout(1)
+                    } else {
+                        wTelemetry = false
+                        prefs.setLauncherWidgetTelemetry(false)
+                    }
                 }
-            }
-            "glance" -> { wAtAGlance = false; prefs.setLauncherWidgetAtAGlance(false) }
-            "clock_row" -> {
-                wClock = false
-                prefs.setLauncherWidgetClock(false)
-                if (wTelemetry && specLayout == 0) {
-                    wTelemetry = false
-                    prefs.setLauncherWidgetTelemetry(false)
+                id == "glance" -> { wAtAGlance = false; prefs.setLauncherWidgetAtAGlance(false) }
+                id == "clock_row" -> {
+                    wClock = false
+                    prefs.setLauncherWidgetClock(false)
+                    if (wTelemetry && specLayout == 0) {
+                        wTelemetry = false
+                        prefs.setLauncherWidgetTelemetry(false)
+                    }
                 }
+                id == "network" -> { wNetwork = false; prefs.setLauncherWidgetNetwork(false) }
+                id == "cores" -> { wCores = false; prefs.setLauncherWidgetCores(false) }
+                id == "controls" -> { wControls = false; prefs.setLauncherWidgetControls(false) }
             }
-            "network" -> { wNetwork = false; prefs.setLauncherWidgetNetwork(false) }
-            "cores" -> { wCores = false; prefs.setLauncherWidgetCores(false) }
-            "controls" -> { wControls = false; prefs.setLauncherWidgetControls(false) }
+            Toast.makeText(context, "${widgetDisplayTitle(id)} disembunyikan", Toast.LENGTH_SHORT).show()
         }
-        Toast.makeText(context, "${widgetDisplayTitle(id)} disembunyikan", Toast.LENGTH_SHORT).show()
     }
 
     val moveWidgetInOrder: (String, List<String>, Int) -> Unit = { id, pageWidgets, delta ->
@@ -661,11 +790,22 @@ private fun IosLauncherScreen(
         needWeather = wWeather,
         onOpenWakana = onOpenWakana,
         onPickWidgetPhoto = {
-            widgetPhotoPickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
+            activeImageSourceTarget = ImagePickTarget.WIDGET_PHOTO
         },
         onToast = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+        cleanPhotoAspect = cleanPhotoItems.firstOrNull()?.aspect ?: prefs.launcherCleanPhotoAspect(),
+        cleanPhotoScaleMode = cleanPhotoItems.firstOrNull()?.scaleMode ?: prefs.launcherCleanPhotoScaleMode(),
+        cleanPhotoItems = cleanPhotoItemById,
+        onViewCleanPhoto = { viewingCleanPhotoBmp = it },
+        onPickCleanPhoto = {
+            val targetId = cleanPhotoItems.firstOrNull()?.id ?: addCleanPhotoWidget()?.id ?: return@rememberLauncherWidgetRuntimeState
+            launchCleanPhotoPickerFor(targetId)
+        },
+        onPickCleanPhotoForId = launchCleanPhotoPickerFor,
+        onRecropCleanPhoto = recropCleanPhotoFor,
+        onUpdateCleanPhotoItem = updateCleanPhotoItem,
+        onAddCleanPhotoWidget = addCleanPhotoWidget,
+        onDeleteCleanPhotoWidget = deleteCleanPhotoWidget,
     )
 
     val bgLongPressInteraction = remember { MutableInteractionSource() }
@@ -695,9 +835,7 @@ private fun IosLauncherScreen(
                 },
                 onOpenWakana = onOpenWakana,
                 onPickGalleryWallpaper = {
-                    wallpaperPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
+                    activeImageSourceTarget = ImagePickTarget.WALLPAPER
                 },
                 onExitPreview = onExitPreview,
             )
@@ -805,7 +943,7 @@ private fun IosLauncherScreen(
 
                 val pageLayouts = remember(
                     nonDockApps, extraPages, appPageMap, appSlotMap,
-                    widgetPageMap, widgetSlotMap, enabledWidgetIds, photoAspect, coresCompact,
+                    widgetPageMap, widgetSlotMap, enabledWidgetIds, photoAspect, cleanPhotoItemById, coresCompact,
                 ) {
                     val maxPinnedAppPage = maxOf(
                         appPageMap.values.maxOrNull() ?: 0,
@@ -834,8 +972,18 @@ private fun IosLauncherScreen(
                             ),
                         )
                         for (wId in sortedWidgets) {
-                            val span = widgetRowSpan(wId, photoAspect, coresCompact).coerceIn(1, 5)
-                            val colSpan = widgetColSpan(wId, photoAspect).coerceIn(1, HOME_GRID_COLS)
+                            val cleanAspect = cleanPhotoItemById[wId]?.aspect ?: 0
+                            val span = widgetRowSpan(
+                                widgetId = wId,
+                                photoAspect = photoAspect,
+                                coresCompact = coresCompact,
+                                cleanPhotoAspect = cleanAspect,
+                            ).coerceIn(1, 6)
+                            val colSpan = widgetColSpan(
+                                widgetId = wId,
+                                photoAspect = photoAspect,
+                                cleanPhotoAspect = cleanAspect,
+                            ).coerceIn(1, HOME_GRID_COLS)
                             val slot = widgetSlotMap[wId]?.takeIf { it.page == p }
                             val chosen = findFreeWidgetSlot(occupied, span, colSpan, slot?.row, slot?.col)
                             if (chosen != null) {
@@ -966,6 +1114,12 @@ private fun IosLauncherScreen(
 
                 BackHandler {
                     when {
+                        viewingCleanPhotoBmp != null -> viewingCleanPhotoBmp = null
+                        pendingCleanPhotoCropBmp != null -> {
+                            pendingCleanPhotoCropBmp = null
+                            pendingCleanPhotoWidgetId = null
+                        }
+                        pendingWallpaperCropBmp != null -> pendingWallpaperCropBmp = null
                         dockGroupEditorTarget != null -> dockGroupEditorTarget = null
                         editingWidgets -> editingWidgets = false
                         searchOpen -> {
@@ -2581,6 +2735,7 @@ private fun IosLauncherScreen(
         val wPage = (widgetPageMap[wId] ?: 0).coerceIn(0, 20)
         val samePageWidgets = enabledWidgetIds.filter { (widgetPageMap[it] ?: 0).coerceIn(0, 20) == wPage }
         val localIdx = samePageWidgets.indexOf(wId)
+        val cleanCfg = if (isCleanPhotoWidgetId(wId)) cleanPhotoItemById[wId] ?: CleanPhotoWidgetItem(id = wId) else null
         AlertDialog(
             onDismissRequest = { activeWidgetMenu = null },
             containerColor = Color(0xEE10141C),
@@ -2588,10 +2743,70 @@ private fun IosLauncherScreen(
                 Text(text = widgetDisplayTitle(wId), color = WakanaPalette.White)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (cleanCfg != null) {
+                        WakanaButton(
+                            text = "Ganti Foto (Galeri + Crop)",
+                            primary = true,
+                            onClick = {
+                                activeWidgetMenu = null
+                                launchCleanPhotoPickerFor(wId)
+                            },
+                            modifier = Modifier.testTag("widget_menu_clean_pick"),
+                        )
+                        if (CustomImageStore.hasCustomCleanPhoto(context, key = cleanCfg.slotKey)) {
+                            WakanaButton(
+                                text = "Crop Ulang Foto Ini",
+                                primary = false,
+                                onClick = {
+                                    activeWidgetMenu = null
+                                    recropCleanPhotoFor(wId)
+                                },
+                                modifier = Modifier.testTag("widget_menu_clean_recrop"),
+                            )
+                        }
+                        Text(
+                            text = "Mode Tampil di Widget",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WakanaPalette.Mist,
+                        )
+                        WakanaSegmented(
+                            options = listOf("Crop Penuh", "Utuh Semua"),
+                            selectedIndex = cleanCfg.scaleMode.coerceIn(0, 1),
+                            onSelected = { mode -> updateCleanPhotoItem(cleanCfg.copy(scaleMode = mode)) },
+                            testTagPrefix = "widget_menu_clean_scale",
+                        )
+                        Text(
+                            text = "Ukuran Petak Widget",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WakanaPalette.Mist,
+                        )
+                        WakanaSegmented(
+                            options = CLEAN_PHOTO_ASPECT_LABELS,
+                            selectedIndex = cleanCfg.aspect.coerceIn(0, CLEAN_PHOTO_ASPECT_LABELS.lastIndex),
+                            onSelected = { idx -> updateCleanPhotoItem(cleanCfg.copy(aspect = idx)) },
+                            testTagPrefix = "widget_menu_clean_aspect",
+                        )
+                        WakanaButton(
+                            text = "+ Tambah Widget Foto Bersih Lain",
+                            primary = false,
+                            onClick = {
+                                val created = addCleanPhotoWidget()
+                                activeWidgetMenu = null
+                                if (created != null) {
+                                    launchCleanPhotoPickerFor(created.id)
+                                }
+                            },
+                            modifier = Modifier.testTag("widget_menu_clean_add_more"),
+                        )
+                        WakanaHairline()
+                    }
                     WakanaButton(
                         text = "Mode Pindah Bebas (Seret / Panah)",
-                        primary = true,
+                        primary = cleanCfg == null,
                         onClick = {
                             activeWidgetMenu = null
                             editingWidgets = true
@@ -2628,7 +2843,7 @@ private fun IosLauncherScreen(
                         )
                     }
                     WakanaButton(
-                        text = "Sembunyikan Widget",
+                        text = if (cleanCfg != null) "Hapus Widget Foto Ini" else "Sembunyikan Widget",
                         primary = false,
                         onClick = {
                             activeWidgetMenu = null
@@ -2903,9 +3118,7 @@ private fun IosLauncherScreen(
                                 .background(if (selected) Color(0xFFF3F5F8) else Color(0x1EFFFFFF))
                                 .clickable {
                                     if (idx == 6 && !CustomImageStore.hasCustomWallpaper(context)) {
-                                        wallpaperPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
+                                        activeImageSourceTarget = ImagePickTarget.WALLPAPER
                                     } else {
                                         wallpaperIdx = idx
                                         prefs.setLauncherWallpaper(idx)
@@ -2926,15 +3139,25 @@ private fun IosLauncherScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 WakanaButton(
-                    text = "Pilih Wallpaper dari Galeri",
+                    text = "Pilih Wallpaper (File / Galeri + Crop)",
                     primary = false,
                     onClick = {
-                        wallpaperPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        activeImageSourceTarget = ImagePickTarget.WALLPAPER
                     },
                     modifier = Modifier.testTag("launcher_sheet_pick_wallpaper"),
                 )
+                if (CustomImageStore.hasCustomWallpaper(context)) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaButton(
+                        text = "Crop Ulang Wallpaper Saat Ini",
+                        primary = false,
+                        onClick = {
+                            customizeOpen = false
+                            recropWallpaper()
+                        },
+                        modifier = Modifier.testTag("launcher_sheet_recrop_wallpaper"),
+                    )
+                }
 
                 WakanaHairline()
                 WakanaSectionTitle("Widget di Beranda Launcher")
@@ -3059,16 +3282,111 @@ private fun IosLauncherScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     WakanaButton(
-                        text = "Ganti Foto Widget dari Galeri",
+                        text = "Ganti Foto Widget (File / Galeri)",
                         primary = false,
                         onClick = {
-                            widgetPhotoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
+                            activeImageSourceTarget = ImagePickTarget.WIDGET_PHOTO
                         },
                         modifier = Modifier.testTag("launcher_sheet_pick_widget_photo"),
                     )
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                WakanaHairline()
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Widget Foto Bersih (Bisa Lebih Dari Satu)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WakanaPalette.White,
+                )
+                Text(
+                    text = "Tanpa teks atau tombol Ganti. Ketuk sekali untuk lihat penuh (ketuk bebas untuk kembali), tahan lama untuk atur ukuran 4×4, 4×6, 6×4, 2×2, atau Penuh.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WakanaPalette.Mist,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                cleanPhotoItems.forEach { item ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0x1EFFFFFF),
+                        border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${item.label} · ${CLEAN_PHOTO_ASPECT_LABELS.getOrElse(item.aspect) { "4×4" }}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WakanaPalette.White,
+                                )
+                                TextButton(onClick = { deleteCleanPhotoWidget(item.id) }) {
+                                    Text("Hapus", fontSize = 11.sp, color = Color(0xFFFF8F8F))
+                                }
+                            }
+                            WakanaSegmented(
+                                options = CLEAN_PHOTO_ASPECT_LABELS,
+                                selectedIndex = item.aspect.coerceIn(0, CLEAN_PHOTO_ASPECT_LABELS.lastIndex),
+                                onSelected = { idx -> updateCleanPhotoItem(item.copy(aspect = idx)) },
+                                testTagPrefix = "launcher_sheet_clean_aspect_${item.slotKey}",
+                            )
+                            WakanaSegmented(
+                                options = listOf("Crop Penuh", "Utuh Semua"),
+                                selectedIndex = item.scaleMode.coerceIn(0, 1),
+                                onSelected = { mode -> updateCleanPhotoItem(item.copy(scaleMode = mode)) },
+                                testTagPrefix = "launcher_sheet_clean_mode_${item.slotKey}",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                WakanaButton(
+                                    text = "Pilih Foto (+ Crop)",
+                                    primary = false,
+                                    onClick = {
+                                        customizeOpen = false
+                                        launchCleanPhotoPickerFor(item.id)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (CustomImageStore.hasCustomCleanPhoto(context, key = item.slotKey)) {
+                                    WakanaButton(
+                                        text = "Crop Ulang",
+                                        primary = false,
+                                        onClick = {
+                                            customizeOpen = false
+                                            recropCleanPhotoFor(item.id)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                WakanaButton(
+                    text = "+ Tambah Widget Foto Bersih (${cleanPhotoItems.size}/$CLEAN_PHOTO_MAX_INSTANCES)",
+                    primary = true,
+                    onClick = {
+                        val created = addCleanPhotoWidget()
+                        if (created != null) {
+                            customizeOpen = false
+                            launchCleanPhotoPickerFor(created.id)
+                        }
+                    },
+                    modifier = Modifier.testTag("launcher_sheet_add_clean_photo"),
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
                 WakanaButton(
@@ -3116,6 +3434,125 @@ private fun IosLauncherScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    // Root-level manual wallpaper crop dialog (works in both Mode HP and Mode DeX)
+    pendingWallpaperCropBmp?.let { srcBmp ->
+        ImageCropDialog(
+            sourceBitmap = srcBmp,
+            title = "Crop Manual Wallpaper",
+            aspectOptions = WALLPAPER_CROP_OPTIONS,
+            initialAspectIndex = if (dexModeEnabled) 1 else 0,
+            allowKeepFull = false,
+            onConfirmCrop = { cropped ->
+                pendingWallpaperCropBmp = null
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        val savedOrig = CustomImageStore.saveWallpaperOrigBitmap(context, srcBmp)
+                        val savedCrop = CustomImageStore.saveWallpaperBitmap(context, cropped)
+                        savedOrig && savedCrop
+                    }
+                    if (ok) {
+                        wallpaperIdx = 6
+                        prefs.setLauncherWallpaper(6)
+                        wallpaperVersion++
+                        Toast.makeText(context, "Wallpaper kustom diterapkan", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Gagal menyimpan wallpaper", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { pendingWallpaperCropBmp = null },
+        )
+    }
+
+    // Root-level manual crop dialog for any Clean Photo Widget instance
+    pendingCleanPhotoCropBmp?.let { srcBmp ->
+        val targetId = pendingCleanPhotoWidgetId ?: cleanPhotoItems.firstOrNull()?.id ?: "photo_clean"
+        val targetItem = cleanPhotoItemById[targetId] ?: CleanPhotoWidgetItem(id = targetId)
+        val initialAspectOpt = when (targetItem.aspect) {
+            1 -> 1 // 4x6
+            2 -> 2 // 6x4
+            else -> 0 // 4x4
+        }
+        ImageCropDialog(
+            sourceBitmap = srcBmp,
+            title = "Crop ${targetItem.label}",
+            aspectOptions = CLEAN_PHOTO_CROP_OPTIONS,
+            initialAspectIndex = initialAspectOpt,
+            allowKeepFull = true,
+            onConfirmCrop = { cropped ->
+                pendingCleanPhotoCropBmp = null
+                pendingCleanPhotoWidgetId = null
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        val savedOrig = CustomImageStore.saveCleanPhotoOrigBitmap(context, srcBmp, key = targetItem.slotKey)
+                        val savedCrop = CustomImageStore.saveCleanPhotoBitmap(context, cropped, key = targetItem.slotKey)
+                        savedOrig && savedCrop
+                    }
+                    if (ok) {
+                        updateCleanPhotoItem(targetItem.copy(scaleMode = 0))
+                        photoVersion++
+                        Toast.makeText(context, "${targetItem.label} diperbarui", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Gagal menyimpan foto widget", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onKeepFull = {
+                pendingCleanPhotoCropBmp = null
+                pendingCleanPhotoWidgetId = null
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        val savedOrig = CustomImageStore.saveCleanPhotoOrigBitmap(context, srcBmp, key = targetItem.slotKey)
+                        val savedCrop = CustomImageStore.saveCleanPhotoBitmap(context, srcBmp, key = targetItem.slotKey)
+                        savedOrig && savedCrop
+                    }
+                    if (ok) {
+                        updateCleanPhotoItem(targetItem.copy(scaleMode = 1))
+                        photoVersion++
+                        Toast.makeText(context, "${targetItem.label}: tampil utuh", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Gagal menyimpan foto widget", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = {
+                pendingCleanPhotoCropBmp = null
+                pendingCleanPhotoWidgetId = null
+            },
+        )
+    }
+
+    // Root-level clean full-screen photo viewer (tap anywhere to close)
+    viewingCleanPhotoBmp?.let { fullBmp ->
+        CleanPhotoFullViewerDialog(
+            bitmap = fullBmp,
+            onDismiss = { viewingCleanPhotoBmp = null },
+        )
+    }
+
+    // Root-level image source chooser: ALL device folders (OpenDocument) or Gallery (Photo Picker)
+    activeImageSourceTarget?.let { target ->
+        ImageSourcePickerDialog(
+            target = target,
+            onPickFromFiles = {
+                when (target) {
+                    ImagePickTarget.WALLPAPER -> wallpaperFileLauncher.launch(arrayOf("image/*"))
+                    ImagePickTarget.WIDGET_PHOTO -> widgetPhotoFileLauncher.launch(arrayOf("image/*"))
+                    ImagePickTarget.CLEAN_PHOTO -> cleanPhotoFileLauncher.launch(arrayOf("image/*"))
+                }
+            },
+            onPickFromGallery = {
+                val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                when (target) {
+                    ImagePickTarget.WALLPAPER -> wallpaperPickerLauncher.launch(req)
+                    ImagePickTarget.WIDGET_PHOTO -> widgetPhotoPickerLauncher.launch(req)
+                    ImagePickTarget.CLEAN_PHOTO -> cleanPhotoPickerLauncher.launch(req)
+                }
+            },
+            onDismiss = { activeImageSourceTarget = null },
+        )
     }
 }
 

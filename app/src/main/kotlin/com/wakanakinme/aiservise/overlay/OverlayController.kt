@@ -428,7 +428,8 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
         try {
             readMetrics()
             val s = (prefs.menuScale() / 100f).coerceIn(0.7f, 1.4f)
-            val baseW = Ui.dp(ctx, 244f)
+            val baseW = Ui.dp(ctx, 276f)
+            val headPx = Ui.dp(ctx, OverlayMenu.HEADER_DP.toFloat())
             val tabPx = Ui.dp(ctx, OverlayMenu.TAB_DP.toFloat())
             val hair = max(1, Ui.dp(ctx, 1f))
             val mX = Ui.dp(ctx, 8f)
@@ -437,10 +438,10 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
             val topM = statusBarPx() + Ui.dp(ctx, 8f)
             val availH = screenH - topM - botM
             val contentPx = min(
-                Ui.dp(ctx, 242f).toFloat(),
-                max(Ui.dp(ctx, 120f).toFloat(), availH / s - tabPx - hair)
+                Ui.dp(ctx, 260f).toFloat(),
+                max(Ui.dp(ctx, 120f).toFloat(), availH / s - headPx - tabPx - hair * 2)
             ).roundToInt()
-            val baseH = contentPx + hair + tabPx
+            val baseH = headPx + hair + contentPx + hair + tabPx
             val vw = baseW * s
             val vh = baseH * s
             val pos = MenuPlacement.compute(
@@ -589,6 +590,7 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
 
     override fun onFpsState(state: FpsState) {
         bubble?.setState(state)
+        menuHandle?.setFps(state)
     }
 
     override fun context(): Context = ctx

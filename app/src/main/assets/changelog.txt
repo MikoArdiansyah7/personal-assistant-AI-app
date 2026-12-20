@@ -1,5 +1,24 @@
 # Riwayat perubahan
 
+## 1.9.33 - 2026-12-20
+Pembaruan besar **Wallpaper & Widget Foto Bersih**, **Pemilih Semua File & Folder**, serta **Pintasan Workspace DeX**:
+- **Pintasan Workspace di Desktop & Taskbar DeX (`DesktopWorkspace`, `DesktopWorkspaceDialog`, `DesktopModeScreen`):** Sematkan preset Workspace ke **Desktop** maupun **Taskbar** DeX agar seluruh aplikasi terbuka dalam 1 ketukan tanpa membuka dialog.
+- **Crop Manual Wallpaper & Widget (`ImageCropDialog`, `CustomImageStore`):** Saat mengganti wallpaper (atau ketuk **Crop Ulang Wallpaper**), kini muncul editor crop manual dengan *pinch-to-zoom*, geser posisi, serta pilihan rasio `HP (9:19)`, `DeX (16:9)`, `Kotak`, dan `Asli`.
+- **Widget Foto Bersih — Bisa Banyak Sekaligus (`CleanPhotoWidgetStore`, `CleanPhotoGlassWidget`, `CleanPhotoViewerDialog`):** Tambah hingga **12 widget foto bersih** (tanpa teks atau tombol *Ganti*), masing-masing punya foto, crop, mode **Crop Penuh / Utuh Semua**, serta ukuran **4×4, 4×6, 6×4, 2×2, atau Penuh**. Ketuk sekali untuk melihat foto layar penuh (ketuk bebas untuk kembali, tekan ikon kecil di pojok untuk toggle Fit/Crop), tahan lama untuk mengatur/mengganti/crop ulang.
+- **Pemilih Semua File & Folder Tanpa Izin Penyimpanan (`ImageSourcePickerDialog`):** Saat memilih foto untuk wallpaper maupun widget foto, kini tersedia pilihan **Semua File & Folder (`OpenDocument`)** agar foto yang tidak masuk Galeri (misal folder Download, Telegram, Discord, `.nomedia`, SD card) tetap mudah dicari, di samping pilihan cepat **Galeri Foto**.
+
+## 1.9.32 - 2026-12-20
+Penambahan **Preset Workspace Multi-Jendela Mode DeX** (1 ketuk buka banyak aplikasi sekaligus dengan posisi rapi):
+- **Simpan & Buka 1–5 Aplikasi Sekaligus (`DesktopWorkspace`, `Prefs`):** Simpan hingga 12 preset kombinasi aplikasi (mis. *Nonton + Chat*, *Kerja*, *Riset*, *Gaming*) dengan pilihan tata letak **Kiri–Kanan**, **Fokus (65/35)**, **Tumpuk Rapi**, maupun **Kustom** (atur X, Y, Lebar, Tinggi tiap jendela tanpa menutupi taskbar DeX).
+- **Miniatur Pratinjau & Akses Cepat DeX (`DesktopWorkspaceDialog`, `DesktopModeScreen`):** Tersedia langsung dari ikon **Workspace** di taskbar DeX, menu Mulai, serta menu tekan-lama area desktop, lengkap dengan pratinjau visual susunan jendela dan tombol tukar urutan aplikasi utama.
+
+## 1.9.31 - 2026-12-20
+Perombakan **Dashboard Overlay FPS** agar lebih rapi, lapang, dan mudah dijangkau (tab **Aksi / Aksesibilitas** tetap utuh):
+- **Navbar Pill 5 Tab (`Feature`, `OverlayMenu`, `OverlayController`):** Memperbarui navigasi bawah menjadi 5 tab sejajar **`Aksi`**, **`Layar`**, **`Alat`**, **`Suara`**, dan **`Info`** dengan lebar menu diperlega (`276 dp`, target sentuh ≥ 55×52 dp).
+- **Header Ringkas Live FPS (`OverlayMenu`):** Menambahkan bilah atas dengan indikator FPS langsung (titik status + angka FPS), nama tab aktif, serta pintasan bulat **`App`** & **`Sembunyi`**.
+- **Tab `Layar` Lebih Bersih & Tab Baru `Alat` (`OverlayMenu`, `RefreshRateFeature`, `HudOverlayFeatures`, `LowLatencyFeature`, `AutoTapFeature`, `GameTranslateFeature`, `WakanaAssistantFeature`):** Memindahkan 6 alat overlay/gaming/AI ke tab **`Alat`** dalam grup kartu **Overlay HUD** dan **Utilitas Game & AI**, serta merapikan **`Layar`** menjadi kartu Kecerahan + Refresh Rate diikuti baris tombol cepat **1×4** simetris (`Rotasi`, `Auto FPS`, `Firewall`, `Rekam`), Night Shift, dan StandBy.
+- **Kartu Kaca `Suara` & Hero Live FPS `Info` (`AudioBoostFeature`, `InfoPanelView`):** Membungkus setiap kontrol suara dalam kartu Liquid Glass rapi dan menambahkan kartu hero FPS + badge Hz langsung di bagian atas tab **`Info`**.
+
 ## 1.9.30 - 2026-12-20
 Perbaikan menyeluruh **Perekam Layar** (performa/FPS, rotasi portrait→horizontal tajam), **Deteksi scrcpy/Mirroring**, dan fitur **Titik Indikator Rekam Selalu Aktif**:
 - **Anti Berat & FPS Stabil (`ScreenRecorder`, `CfrSurfacePacer`, `SegmentRotator`, `MediaSegmentSink`, `EncoderProbe`):** Menghentikan alokasi `ByteArray` per frame dengan `SamplePool` (mencegah lag GC), menambah prioritas encoder hardware real-time (`KEY_PRIORITY`, `KEY_OPERATING_RATE`), mengurangi `KEY_REPEAT_PREVIOUS_FRAME_AFTER` (100 ms → 1 detik), menaikkan prioritas thread video/audio, memangkas polling audio/SAF `freeBytes`, meranking encoder hardware terbaik, serta memperbaiki *busy-loop drift* dan penghematan wake-up idle di `CfrSurfacePacer`.

@@ -8,6 +8,8 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,6 +18,9 @@ import com.wakanakinme.aiservise.core.NetMath
 import com.wakanakinme.aiservise.core.PowerMath
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.RamCleaner
+import com.wakanakinme.aiservise.features.RefreshRateFeature
+import com.wakanakinme.aiservise.fps.FpsRepository
+import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.shizuku.ShellCommandRunner
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import com.wakanakinme.aiservise.ui.overlay.Kit
@@ -63,6 +68,10 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
     private val ctx = host.context()
     private val prefs = Prefs.get(ctx)
     private val h = Handler(Looper.getMainLooper())
+    private val fpsHeroDot = View(ctx)
+    private val fpsHeroValue: TextView
+    private val fpsHeroSub: TextView
+    private val fpsHeroHz: TextView
     private val ram = Card(ctx, "RAM")
     private val cpu = Card(ctx, "CPU")
     private val power = Card(ctx, "Daya")
@@ -78,6 +87,10 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
     private var cpuBusy = false
     private var cleaning = false
     private var lastCpu: LongArray? = null
+
+    private val fpsListener = FpsRepository.Listener { st ->
+        h.post { applyFpsHero(st) }
+    }
 
     private val pollTask = object : Runnable {
         override fun run() {
@@ -104,6 +117,45 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
 
     init {
         orientation = VERTICAL
+
+        // Compact live FPS hero banner
+        val fpsCard = Kit.hbox(ctx).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.glassBox(ctx, 0x30FFFFFF, 0x12FFFFFF, 16f, Ui.LINE_HI, 1f)
+            setPadding(Ui.dp(ctx, 11f), Ui.dp(ctx, 8f), Ui.dp(ctx, 11f), Ui.dp(ctx, 8f))
+        }
+        fpsHeroDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF8E95A2.toInt())
+        }
+        fpsCard.addView(
+            fpsHeroDot,
+            LayoutParams(Ui.dp(ctx, 8f), Ui.dp(ctx, 8f)).apply { rightMargin = Ui.dp(ctx, 8f) }
+        )
+        val fpsCol = Kit.vbox(ctx)
+        fpsHeroValue = Ui.text(ctx, "– FPS", 18.5f, Ui.WHITE, Ui.MEDIUM).apply {
+            isSingleLine = true
+        }
+        fpsHeroSub = Ui.text(ctx, "Memantau frame rate…", 9.5f, Ui.MIST, Ui.REGULAR).apply {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        fpsCol.addView(fpsHeroValue)
+        fpsCol.addView(fpsHeroSub)
+        fpsCard.addView(fpsCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        fpsHeroHz = Ui.text(ctx, "– Hz", 10.5f, Ui.SILVER, Ui.MEDIUM).apply {
+            background = Ui.box(ctx, 0x20FFFFFF, 10f, Ui.LINE, 0.8f)
+            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 4f), Ui.dp(ctx, 8f), Ui.dp(ctx, 4f))
+            isSingleLine = true
+        }
+        fpsCard.addView(fpsHeroHz)
+        addView(
+            fpsCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(ctx, 6f)
+            }
+        )
+
         addView(row(ram, cpu))
         val r2 = row(power, temp)
         (r2.layoutParams as LayoutParams).topMargin = Ui.dp(ctx, 6f)
@@ -136,7 +188,25 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
                 topMargin = Ui.dp(ctx, 6f)
             }
         )
+        applyFpsHero(FpsRepository.get())
         refreshFast()
+    }
+
+    private fun applyFpsHero(st: FpsState) {
+        val ok = st.ok()
+        (fpsHeroDot.background as? GradientDrawable)?.setColor(
+            if (ok) 0xFF30D158.toInt() else 0xFF8E95A2.toInt()
+        )
+        setTextIfChanged(fpsHeroValue, if (ok) "${st.fps.roundToInt()} FPS" else "– FPS")
+        val sub = when {
+            ok && st.source.isNotEmpty() -> st.source
+            ok -> "Frame rate real-time"
+            st.detail.isNotEmpty() -> st.detail
+            else -> "Standby (butuh Shizuku / Root)"
+        }
+        setTextIfChanged(fpsHeroSub, sub)
+        val hz = RefreshRateFeature.currentHz(ctx).roundToInt()
+        setTextIfChanged(fpsHeroHz, if (hz > 0) "$hz Hz" else "– Hz")
     }
 
     private fun netCell(label: String, labelView: TextView, divider: Boolean): TextView {
@@ -189,6 +259,8 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
         if (polling) return
         polling = true
         lastCpu = null
+        FpsRepository.addListener(fpsListener)
+        applyFpsHero(FpsRepository.get())
         h.post(pollTask)
         val wantNet = prefs.netInfoEnabled()
         val nextVis = if (wantNet) VISIBLE else GONE
@@ -205,6 +277,7 @@ class InfoPanelView(private val host: MenuHost) : LinearLayout(host.context()) {
     private fun stopPolling() {
         polling = false
         lastCpu = null
+        FpsRepository.removeListener(fpsListener)
         h.removeCallbacks(pollTask)
         net?.stop()
         net = null

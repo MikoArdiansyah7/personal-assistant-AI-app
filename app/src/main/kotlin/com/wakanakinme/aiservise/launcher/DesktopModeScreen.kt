@@ -66,9 +66,12 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
@@ -114,6 +117,7 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.pro.FreeformWindowLauncher
 import com.wakanakinme.aiservise.ui.components.WakanaButton
 import com.wakanakinme.aiservise.ui.components.WakanaHairline
+import com.wakanakinme.aiservise.ui.components.WakanaSegmented
 import com.wakanakinme.aiservise.ui.components.wakanaFieldColors
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import kotlinx.coroutines.delay
@@ -186,7 +190,10 @@ fun DesktopModeScreen(
     var addShortcutDialogOpen by remember { mutableStateOf(false) }
     var widgetPickerOpen by remember { mutableStateOf(false) }
     var liveWpDialogOpen by remember { mutableStateOf(false) }
+    var workspaceDialogOpen by remember { mutableStateOf(false) }
+    var workspacePresets by remember { mutableStateOf(DesktopWorkspaceStore.load(context)) }
     var activeAppMenu by remember { mutableStateOf<LauncherAppEntry?>(null) }
+    var activeCleanPhotoMenuId by remember { mutableStateOf<String?>(null) }
     var moveAppTarget by remember { mutableStateOf<LauncherAppEntry?>(null) }
     var editingWidgets by remember { mutableStateOf(false) }
 
@@ -210,6 +217,7 @@ fun DesktopModeScreen(
                 appPosMap = prefs.launcherDesktopAppPosMap()
                 desktopWidgets = prefs.launcherDesktopWidgets()
                 liveWpState = DesktopWallpaperState.fromPrefs(prefs)
+                workspacePresets = DesktopWorkspaceStore.load(context)
                 liveWpRefreshNonce++
                 recentPkgs = RecentAppsTracker.listRecent(context, iconStyle, tintIdx)
                     .map { it.first.packageName }
@@ -329,13 +337,16 @@ fun DesktopModeScreen(
     }
 
     val anyOverlayOpen = startMenuOpen || desktopMenuOpen || addShortcutDialogOpen ||
-        widgetPickerOpen || liveWpDialogOpen || activeAppMenu != null || moveAppTarget != null
+        widgetPickerOpen || liveWpDialogOpen || workspaceDialogOpen || activeAppMenu != null ||
+        activeCleanPhotoMenuId != null || moveAppTarget != null
 
     // Handle Android Back button cleanly inside Desktop Mode
     BackHandler(enabled = anyOverlayOpen || !isHomeMode) {
         when {
             moveAppTarget != null -> moveAppTarget = null
+            activeCleanPhotoMenuId != null -> activeCleanPhotoMenuId = null
             activeAppMenu != null -> activeAppMenu = null
+            workspaceDialogOpen -> workspaceDialogOpen = false
             liveWpDialogOpen -> liveWpDialogOpen = false
             widgetPickerOpen -> widgetPickerOpen = false
             addShortcutDialogOpen -> addShortcutDialogOpen = false
@@ -344,6 +355,31 @@ fun DesktopModeScreen(
             !isHomeMode -> onExitPreview()
         }
     }
+
+    val launchWorkspacePresetNow: (DesktopWorkspaceStore.WorkspacePreset) -> Unit = { preset ->
+        Toast.makeText(
+            context,
+            "Membuka Workspace \"${preset.name}\" (${preset.slots.size} jendela)…",
+            Toast.LENGTH_SHORT,
+        ).show()
+        DesktopWorkspaceStore.launchPreset(
+            ctx = context,
+            preset = preset,
+            appLookup = appByPkg,
+            onComplete = { launched, total ->
+                if (launched < total) {
+                    Toast.makeText(
+                        context,
+                        "Workspace \"${preset.name}\": $launched/$total jendela terbuka",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+    }
+
+    val pinnedDesktopWorkspaces = remember(workspacePresets) { workspacePresets.filter { it.pinnedDesktop } }
+    val pinnedTaskbarWorkspaces = remember(workspacePresets) { workspacePresets.filter { it.pinnedTaskbar } }
 
     val glassSurface = when (themeMode) {
         1 -> Color(0xCC111926)
@@ -433,10 +469,65 @@ fun DesktopModeScreen(
                             out
                         }
 
+                        val hasPinnedDeskBar = pinnedDesktopWorkspaces.isNotEmpty()
                         Column(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            if (hasPinnedDeskBar) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    pinnedDesktopWorkspaces.forEach { preset ->
+                                        Surface(
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = glassSurface.copy(alpha = 0.85f),
+                                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .heightIn(min = 38.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .combinedClickable(
+                                                    onClick = { launchWorkspacePresetNow(preset) },
+                                                    onLongClick = { workspaceDialogOpen = true },
+                                                )
+                                                .testTag("desktop_pinned_ws_${preset.id}"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ViewQuilt,
+                                                    contentDescription = "Buka Workspace ${preset.name}",
+                                                    tint = accentColor,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                                Text(
+                                                    text = preset.name,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = WakanaPalette.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "${preset.slots.size}",
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = accentColor,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             for (r in 0 until rows) {
                                 Row(
                                     modifier = Modifier
@@ -644,8 +735,22 @@ fun DesktopModeScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         itemsIndexed(desktopWidgets, key = { _, id -> id }) { idx, widgetId ->
-                                            val rowSpan = widgetRowSpan(widgetId, photoAspect, coresCompact = true)
+                                            val cleanItem = widgetRuntime.cleanPhotoItems[widgetId]
+                                            val cleanAspect = cleanItem?.aspect ?: widgetRuntime.cleanPhotoAspect
+                                            val rowSpan = widgetRowSpan(
+                                                widgetId = widgetId,
+                                                photoAspect = photoAspect,
+                                                coresCompact = true,
+                                                cleanPhotoAspect = cleanAspect,
+                                            )
                                             val cardHeight = when {
+                                                isCleanPhotoWidgetId(widgetId) -> when (cleanAspect) {
+                                                    1 -> 252.dp // 4x6 tall
+                                                    2 -> 168.dp // 6x4 wide
+                                                    3 -> 118.dp // 2x2 mini
+                                                    4 -> 260.dp // Penuh
+                                                    else -> 212.dp // 4x4
+                                                }
                                                 widgetId == "clock_row" -> 112.dp
                                                 rowSpan >= 4 -> 182.dp
                                                 rowSpan == 3 -> 158.dp
@@ -693,7 +798,13 @@ fun DesktopModeScreen(
                                                         onHideWidget = {
                                                             persistWidgets(desktopWidgets.filterNot { it == widgetId })
                                                         },
-                                                        onLongPressWidget = { editingWidgets = true },
+                                                        onLongPressWidget = { id ->
+                                                            if (isCleanPhotoWidgetId(id)) {
+                                                                activeCleanPhotoMenuId = id
+                                                            } else {
+                                                                editingWidgets = true
+                                                            }
+                                                        },
                                                         externalDragHandled = true,
                                                     )
                                                 }
@@ -842,6 +953,45 @@ fun DesktopModeScreen(
                                 )
                             }
 
+                            // Pinned Workspace 1-tap shortcuts on Taskbar
+                            pinnedTaskbarWorkspaces.forEach { preset ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = accentColor.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(38.dp)
+                                        .padding(horizontal = 2.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .combinedClickable(
+                                            onClick = { launchWorkspacePresetNow(preset) },
+                                            onLongClick = { workspaceDialogOpen = true },
+                                        )
+                                        .testTag("desktop_taskbar_ws_${preset.id}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ViewQuilt,
+                                            contentDescription = "Workspace ${preset.name}",
+                                            tint = accentColor,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = preset.name.take(10),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = WakanaPalette.White,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+
                             // Pinned taskbar apps
                             effectiveTaskbarApps.forEach { app ->
                                 val isActive = app.packageName in recentPkgs
@@ -936,6 +1086,21 @@ fun DesktopModeScreen(
                                         color = if (openAsFreeform) accentColor else WakanaPalette.White,
                                     )
                                 }
+                            }
+
+                            // Multi-Window Workspace presets shortcut
+                            IconButton(
+                                onClick = { workspaceDialogOpen = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("desktop_tray_workspace_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ViewQuilt,
+                                    contentDescription = "Workspace Multi-Jendela",
+                                    tint = if (workspacePresets.isNotEmpty()) accentColor else WakanaPalette.Mist,
+                                    modifier = Modifier.size(19.dp),
+                                )
                             }
 
                             // Live Wallpaper Eco shortcut
@@ -1175,6 +1340,19 @@ fun DesktopModeScreen(
                                 IconButton(
                                     onClick = {
                                         startMenuOpen = false
+                                        workspaceDialogOpen = true
+                                    },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ViewQuilt,
+                                        contentDescription = "Workspace Multi-Jendela",
+                                        tint = if (workspacePresets.isNotEmpty()) accentColor else WakanaPalette.Mist,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        startMenuOpen = false
                                         liveWpDialogOpen = true
                                     },
                                     modifier = Modifier.size(48.dp),
@@ -1231,6 +1409,14 @@ fun DesktopModeScreen(
                         onClick = {
                             desktopMenuOpen = false
                             addShortcutDialogOpen = true
+                        },
+                    )
+                    WakanaButton(
+                        text = "Workspace Multi-Jendela (${workspacePresets.size})",
+                        primary = false,
+                        onClick = {
+                            desktopMenuOpen = false
+                            workspaceDialogOpen = true
                         },
                     )
                     WakanaButton(
@@ -1453,6 +1639,7 @@ fun DesktopModeScreen(
 
     // Independent Desktop Widget picker dialog
     if (widgetPickerOpen) {
+        val cleanItemsList = widgetRuntime.cleanPhotoItems.values.toList()
         AlertDialog(
             onDismissRequest = { widgetPickerOpen = false },
             containerColor = Color(0xF510141C),
@@ -1460,7 +1647,7 @@ fun DesktopModeScreen(
             text = {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 380.dp)
+                        .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Text(
@@ -1499,11 +1686,164 @@ fun DesktopModeScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WakanaHairline()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Widget Foto Bersih (Bisa Lebih Dari Satu)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor,
+                    )
+                    cleanItemsList.forEach { item ->
+                        val checked = item.id in desktopWidgets
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val next = if (checked) {
+                                        desktopWidgets.filterNot { it == item.id }
+                                    } else {
+                                        desktopWidgets + item.id
+                                    }
+                                    persistWidgets(next)
+                                }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(checkedColor = accentColor),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${item.label} · ${CLEAN_PHOTO_ASPECT_LABELS.getOrElse(item.aspect) { "4×4" }}",
+                                color = WakanaPalette.White,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaButton(
+                        text = "+ Tambah Foto Bersih Baru",
+                        primary = true,
+                        onClick = {
+                            val created = widgetRuntime.onAddCleanPhotoWidget()
+                            if (created != null) {
+                                persistWidgets(desktopWidgets + created.id)
+                                widgetPickerOpen = false
+                                widgetRuntime.onPickCleanPhotoForId(created.id)
+                            }
+                        },
+                        modifier = Modifier.testTag("desktop_add_clean_photo_btn"),
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = { widgetPickerOpen = false }) {
                     Text("Selesai", color = WakanaPalette.White)
+                }
+            },
+        )
+    }
+
+    // Long-press Clean Photo Widget menu inside DeX
+    activeCleanPhotoMenuId?.let { targetId ->
+        val item = widgetRuntime.cleanPhotoItems[targetId] ?: CleanPhotoWidgetItem(id = targetId)
+        AlertDialog(
+            onDismissRequest = { activeCleanPhotoMenuId = null },
+            containerColor = Color(0xF510141C),
+            title = { Text(item.label, color = WakanaPalette.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WakanaButton(
+                        text = "Ganti Foto (Galeri + Crop)",
+                        primary = true,
+                        onClick = {
+                            activeCleanPhotoMenuId = null
+                            widgetRuntime.onPickCleanPhotoForId(targetId)
+                        },
+                    )
+                    if (CustomImageStore.hasCustomCleanPhoto(context, key = item.slotKey)) {
+                        WakanaButton(
+                            text = "Crop Ulang Foto",
+                            primary = false,
+                            onClick = {
+                                activeCleanPhotoMenuId = null
+                                widgetRuntime.onRecropCleanPhoto(targetId)
+                            },
+                        )
+                    }
+                    Text(
+                        text = "Mode Tampil di Widget",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    WakanaSegmented(
+                        options = listOf("Crop Penuh", "Utuh Semua"),
+                        selectedIndex = item.scaleMode.coerceIn(0, 1),
+                        onSelected = { mode ->
+                            widgetRuntime.onUpdateCleanPhotoItem(item.copy(scaleMode = mode))
+                        },
+                        testTagPrefix = "dex_clean_photo_mode",
+                    )
+                    Text(
+                        text = "Ukuran Widget Foto",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    WakanaSegmented(
+                        options = CLEAN_PHOTO_ASPECT_LABELS,
+                        selectedIndex = item.aspect.coerceIn(0, CLEAN_PHOTO_ASPECT_LABELS.lastIndex),
+                        onSelected = { idx ->
+                            widgetRuntime.onUpdateCleanPhotoItem(item.copy(aspect = idx))
+                        },
+                        testTagPrefix = "dex_clean_photo_aspect",
+                    )
+                    WakanaButton(
+                        text = "+ Tambah Widget Foto Bersih Lain",
+                        primary = false,
+                        onClick = {
+                            val created = widgetRuntime.onAddCleanPhotoWidget()
+                            activeCleanPhotoMenuId = null
+                            if (created != null) {
+                                persistWidgets(desktopWidgets + created.id)
+                                widgetRuntime.onPickCleanPhotoForId(created.id)
+                            }
+                        },
+                    )
+                    WakanaButton(
+                        text = "Atur Urutan Widget",
+                        primary = false,
+                        onClick = {
+                            activeCleanPhotoMenuId = null
+                            editingWidgets = true
+                        },
+                    )
+                    WakanaButton(
+                        text = "Sembunyikan dari Desktop",
+                        primary = false,
+                        onClick = {
+                            activeCleanPhotoMenuId = null
+                            persistWidgets(desktopWidgets.filterNot { it == targetId })
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { activeCleanPhotoMenuId = null }) {
+                    Text("Tutup", color = WakanaPalette.Mist)
                 }
             },
         )
@@ -1518,6 +1858,18 @@ fun DesktopModeScreen(
             onStateChanged = { liveWpState = it },
             onRefreshFolder = { liveWpRefreshNonce++ },
             onDismiss = { liveWpDialogOpen = false },
+        )
+    }
+
+    // Multi-Window Workspace presets dialog
+    if (workspaceDialogOpen) {
+        DesktopWorkspaceDialog(
+            allApps = allApps,
+            accentColor = accentColor,
+            presets = workspacePresets,
+            onPresetsChanged = { workspacePresets = it },
+            onLaunchPreset = launchWorkspacePresetNow,
+            onDismiss = { workspaceDialogOpen = false },
         )
     }
 }

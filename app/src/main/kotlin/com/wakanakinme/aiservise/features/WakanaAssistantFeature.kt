@@ -24,8 +24,8 @@ class WakanaAssistantFeature : Feature() {
     override fun description(): String =
         "Mode teks & pop-up chat transparan memanggil \"Anata\": obrolan suara berlanjut otomatis, panggil \"Wakana…\" tanpa klik ulang, serta otomasi YouTube & WhatsApp."
 
-    override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 25
+    override fun menuPage(): Int = PAGE_TOOLS
+    override fun menuOrder(): Int = 23
 
     override fun status(c: Context): Status {
         val on = Prefs.get(c).wakanaAiAssistantEnabled()
@@ -45,7 +45,7 @@ class WakanaAssistantFeature : Feature() {
         val c = host.context()
         val isOn = Prefs.get(c).wakanaAiAssistantEnabled() && WakanaVoiceService.running
         val row = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 2f))
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = Ui.text(c, "Istri AI Wakana", 11.5f, Ui.SILVER, Ui.MEDIUM)

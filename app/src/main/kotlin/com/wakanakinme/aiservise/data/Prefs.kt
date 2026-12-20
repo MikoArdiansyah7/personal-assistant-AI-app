@@ -457,6 +457,8 @@ class Prefs private constructor(context: Context) {
     fun setLauncherWidgetControls(v: Boolean) = setBool("launcher_w_controls", v)
     fun launcherWidgetPhoto(): Boolean = bool("launcher_w_photo", false)
     fun setLauncherWidgetPhoto(v: Boolean) = setBool("launcher_w_photo", v)
+    fun launcherWidgetPhotoClean(): Boolean = bool("launcher_w_photo_clean", false)
+    fun setLauncherWidgetPhotoClean(v: Boolean) = setBool("launcher_w_photo_clean", v)
     fun launcherWidgetWeather(): Boolean = bool("launcher_w_weather", true)
     fun setLauncherWidgetWeather(v: Boolean) = setBool("launcher_w_weather", v)
     fun launcherWidgetAssistant(): Boolean = bool("launcher_w_assistant", true)
@@ -494,6 +496,22 @@ class Prefs private constructor(context: Context) {
     /** 0 = 4x4, 1 = 6x4 (lebar), 2 = 4x6 (tinggi) */
     fun launcherPhotoAspect(): Int = integer("launcher_photo_aspect", 0).coerceIn(0, 2)
     fun setLauncherPhotoAspect(v: Int) = setInt("launcher_photo_aspect", v.coerceIn(0, 2))
+
+    /** Clean Photo Widget grid size: 0 = 4x4, 1 = 4x6 (tinggi), 2 = 6x4 (lebar), 3 = 2x2 (mini), 4 = Penuh */
+    fun launcherCleanPhotoAspect(): Int = integer("launcher_clean_photo_aspect", 0).coerceIn(0, 4)
+    fun setLauncherCleanPhotoAspect(v: Int) = setInt("launcher_clean_photo_aspect", v.coerceIn(0, 4))
+
+    /** 0 = Crop Penuh (Isi petak), 1 = Utuh (Tampilkan semua foto) */
+    fun launcherCleanPhotoScaleMode(): Int = integer("launcher_clean_photo_scale_mode", 0).coerceIn(0, 1)
+    fun setLauncherCleanPhotoScaleMode(v: Int) = setInt("launcher_clean_photo_scale_mode", v.coerceIn(0, 1))
+
+    /** Full-screen viewer default mode: 0 = Utuh (Semua foto terlihat), 1 = Crop penuh layar */
+    fun launcherCleanPhotoViewerMode(): Int = integer("launcher_clean_photo_viewer_mode", 0).coerceIn(0, 1)
+    fun setLauncherCleanPhotoViewerMode(v: Int) = setInt("launcher_clean_photo_viewer_mode", v.coerceIn(0, 1))
+
+    /** JSON list of multiple independent Clean Photo Widget instances */
+    fun launcherCleanPhotoItemsJson(): String = str("launcher_clean_photo_items_json", "")
+    fun setLauncherCleanPhotoItemsJson(json: String) = setStr("launcher_clean_photo_items_json", json)
 
     fun waifuQuoteOffset(): Int = integer("launcher_waifu_quote_offset", 0)
     fun setWaifuQuoteOffset(v: Int) = setInt("launcher_waifu_quote_offset", v)
@@ -666,6 +684,7 @@ class Prefs private constructor(context: Context) {
         val defaults = listOf(
             "assistant",
             "photo",
+            "photo_clean",
             "weather",
             "waifu",
             "specs44",
@@ -678,7 +697,7 @@ class Prefs private constructor(context: Context) {
         )
         val raw = str("launcher_widget_order", "")
         if (raw.isBlank()) return defaults
-        val parsed = raw.split(",").map { it.trim() }.filter { it in defaults }
+        val parsed = raw.split(",").map { it.trim() }.filter { it in defaults || it.startsWith("photo_clean:") }
         return (parsed + defaults.filter { it !in parsed }).distinct()
     }
 
@@ -863,6 +882,9 @@ class Prefs private constructor(context: Context) {
         setBool("launcher_desktop_widgets_custom", true)
         setStr("launcher_desktop_widgets", ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
     }
+
+    fun desktopWorkspacesJson(): String = str("desktop_workspace_presets_json", "")
+    fun setDesktopWorkspacesJson(json: String) = setStr("desktop_workspace_presets_json", json)
 
     fun resetLauncherDesktopLayout() {
         sp.edit()

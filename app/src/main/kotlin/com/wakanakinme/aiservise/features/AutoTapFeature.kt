@@ -25,8 +25,8 @@ class AutoTapFeature : Feature() {
     override fun description(): String =
         "Ketuk otomatis berurutan hingga 20 titik (1 → 20 → 1 terus menerus) dengan jeda ms yang bisa diatur, dan otomatis berhenti 2 detik saat layar tersentuh tangan manusia agar mudah dihentikan."
 
-    override fun menuPage(): Int = PAGE_SCREEN
-    override fun menuOrder(): Int = 24
+    override fun menuPage(): Int = PAGE_TOOLS
+    override fun menuOrder(): Int = 21
 
     override fun status(c: Context): Status {
         if (!Perms.canDrawOverlays(c)) {
@@ -59,7 +59,7 @@ class AutoTapFeature : Feature() {
         val c = host.context()
         val p = Prefs.get(c)
         val row = Kit.hbox(c).apply {
-            setPadding(0, Ui.dp(c, 8f), 0, Ui.dp(c, 2f))
+            setPadding(0, Ui.dp(c, 2f), 0, Ui.dp(c, 2f))
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = Ui.text(c, "Auto Tap (1–20)", 11.5f, Ui.SILVER, Ui.MEDIUM)

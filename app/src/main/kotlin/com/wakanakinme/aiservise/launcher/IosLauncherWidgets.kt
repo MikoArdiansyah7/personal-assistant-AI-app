@@ -475,18 +475,21 @@ fun LauncherSystemIconBar(
     }
 }
 
-fun widgetDisplayTitle(id: String): String = when (id) {
-    "assistant" -> "Istri AI Wakana Kinme (ON/OFF)"
-    "photo" -> "Foto Liquid Glass"
-    "weather" -> "Cuaca Indonesia & Atami"
-    "waifu" -> "Waifu Companion"
-    "specs44" -> "Info Spesifikasi 4×4"
-    "rings" -> "Ring Sistem HP"
-    "glance" -> "Android 17/18 At-a-Glance"
-    "clock_row" -> "Jam & Detail Baterai"
-    "network" -> "Jaringan & RAM"
-    "cores" -> "CPU & GPU Tiap Core"
-    "controls" -> "Kontrol Cepat Pro"
+val CLEAN_PHOTO_ASPECT_LABELS = listOf("4×4", "4×6", "6×4", "2×2", "Penuh")
+
+fun widgetDisplayTitle(id: String): String = when {
+    isCleanPhotoWidgetId(id) -> "${cleanPhotoDisplayLabel(id)} (Tanpa Teks)"
+    id == "assistant" -> "Istri AI Wakana Kinme (ON/OFF)"
+    id == "photo" -> "Foto Liquid Glass"
+    id == "weather" -> "Cuaca Indonesia & Atami"
+    id == "waifu" -> "Waifu Companion"
+    id == "specs44" -> "Info Spesifikasi 4×4"
+    id == "rings" -> "Ring Sistem HP"
+    id == "glance" -> "Android 17/18 At-a-Glance"
+    id == "clock_row" -> "Jam & Detail Baterai"
+    id == "network" -> "Jaringan & RAM"
+    id == "cores" -> "CPU & GPU Tiap Core"
+    id == "controls" -> "Kontrol Cepat Pro"
     else -> "Widget"
 }
 
@@ -528,6 +531,16 @@ class LauncherWidgetRuntimeState(
     val onRefreshWeather: () -> Unit,
     val onOpenWakana: () -> Unit,
     val onPickWidgetPhoto: () -> Unit,
+    val cleanPhotoAspect: Int = 0,
+    val cleanPhotoScaleMode: Int = 0,
+    val cleanPhotoItems: Map<String, CleanPhotoWidgetItem> = emptyMap(),
+    val onViewCleanPhoto: (Bitmap) -> Unit = {},
+    val onPickCleanPhoto: () -> Unit = {},
+    val onPickCleanPhotoForId: (String) -> Unit = {},
+    val onRecropCleanPhoto: (String) -> Unit = {},
+    val onUpdateCleanPhotoItem: (CleanPhotoWidgetItem) -> Unit = {},
+    val onAddCleanPhotoWidget: () -> CleanPhotoWidgetItem? = { null },
+    val onDeleteCleanPhotoWidget: (String) -> Unit = {},
 )
 
 @Composable
@@ -543,6 +556,16 @@ fun rememberLauncherWidgetRuntimeState(
     onOpenWakana: () -> Unit,
     onPickWidgetPhoto: () -> Unit,
     onToast: (String) -> Unit,
+    cleanPhotoAspect: Int = 0,
+    cleanPhotoScaleMode: Int = 0,
+    cleanPhotoItems: Map<String, CleanPhotoWidgetItem> = emptyMap(),
+    onViewCleanPhoto: (Bitmap) -> Unit = {},
+    onPickCleanPhoto: () -> Unit = {},
+    onPickCleanPhotoForId: (String) -> Unit = {},
+    onRecropCleanPhoto: (String) -> Unit = {},
+    onUpdateCleanPhotoItem: (CleanPhotoWidgetItem) -> Unit = {},
+    onAddCleanPhotoWidget: () -> CleanPhotoWidgetItem? = { null },
+    onDeleteCleanPhotoWidget: (String) -> Unit = {},
 ): LauncherWidgetRuntimeState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1046,6 +1069,16 @@ fun rememberLauncherWidgetRuntimeState(
         onRefreshWeather = { weatherRefreshTick++ },
         onOpenWakana = onOpenWakana,
         onPickWidgetPhoto = onPickWidgetPhoto,
+        cleanPhotoAspect = cleanPhotoAspect,
+        cleanPhotoScaleMode = cleanPhotoScaleMode,
+        cleanPhotoItems = cleanPhotoItems,
+        onViewCleanPhoto = onViewCleanPhoto,
+        onPickCleanPhoto = onPickCleanPhoto,
+        onPickCleanPhotoForId = onPickCleanPhotoForId,
+        onRecropCleanPhoto = onRecropCleanPhoto,
+        onUpdateCleanPhotoItem = onUpdateCleanPhotoItem,
+        onAddCleanPhotoWidget = onAddCleanPhotoWidget,
+        onDeleteCleanPhotoWidget = onDeleteCleanPhotoWidget,
     )
 }
 
@@ -1053,16 +1086,30 @@ fun widgetRowSpan(
     widgetId: String,
     photoAspect: Int = 0,
     coresCompact: Boolean = false,
-): Int = when (widgetId) {
-    "clock_row", "network", "controls", "waifu", "glance", "assistant", "rings" -> 2
-    "cores" -> if (coresCompact) 2 else 3
-    "photo" -> if (photoAspect == 2) 4 else 3
-    "weather", "specs44" -> 3
+    cleanPhotoAspect: Int = 0,
+): Int = when {
+    isCleanPhotoWidgetId(widgetId) -> when (cleanPhotoAspect) {
+        1, 4 -> 6 // 4x6 tall & full
+        3 -> 2    // 2x2 mini
+        else -> 4 // 4x4 & 6x4
+    }
+    widgetId == "cores" -> if (coresCompact) 2 else 3
+    widgetId == "photo" -> if (photoAspect == 2) 4 else 3
+    widgetId == "weather" || widgetId == "specs44" -> 3
     else -> 2
 }
 
-fun widgetColSpan(widgetId: String, photoAspect: Int = 0): Int = when (widgetId) {
-    "photo" -> if (photoAspect == 1) 5 else 2
+fun widgetColSpan(
+    widgetId: String,
+    photoAspect: Int = 0,
+    cleanPhotoAspect: Int = 0,
+): Int = when {
+    isCleanPhotoWidgetId(widgetId) -> when (cleanPhotoAspect) {
+        2, 4 -> 5 // 6x4 wide & full (5-col grid max)
+        3 -> 2    // 2x2 mini
+        else -> 4 // 4x4 & 4x6
+    }
+    widgetId == "photo" -> if (photoAspect == 1) 5 else 2
     else -> 5
 }
 
@@ -1183,6 +1230,18 @@ fun SingleLauncherWidgetItem(
                 onClick = runtime.onPickWidgetPhoto,
                 onLongClick = longClickHandler,
             )
+
+            else -> if (isCleanPhotoWidgetId(widgetId)) {
+                val itemCfg = runtime.cleanPhotoItems[widgetId]
+                CleanPhotoGlassWidget(
+                    widgetId = widgetId,
+                    photoVersion = photoVersion,
+                    scaleMode = itemCfg?.scaleMode ?: runtime.cleanPhotoScaleMode,
+                    onViewFull = runtime.onViewCleanPhoto,
+                    onPickPhoto = { runtime.onPickCleanPhotoForId(widgetId) },
+                    onLongClick = longClickHandler,
+                )
+            } else when (widgetId) {
 
             "weather" -> WeatherDualGlassWidget(
                 themeMode = themeMode,
@@ -1334,6 +1393,7 @@ fun SingleLauncherWidgetItem(
                 onStandBy = runtime.onStandBy,
                 onLongClick = longClickHandler,
             )
+            }
         }
 
         if (editingWidgets) {
@@ -1750,6 +1810,78 @@ private fun PhotoGlassWidget(
                 color = WakanaPalette.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Pure, text-free photo widget (supports multiple independent instances).
+ * - Zero overlay labels, zero "Ganti" button clutter.
+ * - Single tap opens the full-screen clean photo viewer (tap anywhere to return).
+ * - Long press opens edit / pick / manual crop / Fit-vs-Crop / size menu (4x4, 4x6, 6x4, 2x2, Penuh).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CleanPhotoGlassWidget(
+    widgetId: String,
+    photoVersion: Int,
+    scaleMode: Int,
+    onViewFull: (Bitmap) -> Unit,
+    onPickPhoto: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val slotKey = remember(widgetId) { cleanPhotoSlotKey(widgetId) }
+    var cleanBmp by remember(slotKey) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(slotKey, photoVersion) {
+        cleanBmp = withContext(Dispatchers.IO) {
+            CustomImageStore.loadCleanPhotoBitmap(context, key = slotKey, maxDim = 1400)
+        }
+    }
+
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(shape)
+            .background(Color(0xFF0A0D14))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0x55FFFFFF), Color(0x1AFFFFFF)),
+                ),
+                shape = shape,
+            )
+            .combinedClickable(
+                onClick = {
+                    val bmp = cleanBmp
+                    if (bmp != null) {
+                        onViewFull(bmp)
+                    } else {
+                        onPickPhoto()
+                    }
+                },
+                onLongClick = onLongClick,
+            )
+            .testTag("launcher_widget_$widgetId"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bmp = cleanBmp
+        if (bmp != null) {
+            Image(
+                bitmap = remember(bmp) { bmp.asImageBitmap() },
+                contentDescription = cleanPhotoDisplayLabel(widgetId),
+                contentScale = if (scaleMode == 1) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.PhotoLibrary,
+                contentDescription = "Pilih foto untuk ${cleanPhotoDisplayLabel(widgetId)}",
+                tint = Color(0x88FFFFFF),
+                modifier = Modifier.size(30.dp),
             )
         }
     }
