@@ -177,6 +177,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
 
     var islandRecDotColor by remember { mutableIntStateOf(prefs.islandRecDotColor()) }
     var islandShowRecorderDot by remember { mutableStateOf(prefs.islandShowRecorderDot()) }
+    var islandRecDotAlwaysOn by remember { mutableStateOf(prefs.islandRecDotAlwaysOn()) }
     var islandShowMedia by remember { mutableStateOf(prefs.islandShowMedia()) }
     var islandMediaVideoApps by remember { mutableStateOf(prefs.islandMediaVideoApps()) }
     var islandShowNotif by remember { mutableStateOf(prefs.islandShowNotif()) }
@@ -977,7 +978,7 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                     WakanaHairline()
                     WakanaSwitchRow(
                         title = "Titik indikator rekam & mirroring / share layar",
-                        subtitle = "Otomatis menyala saat merekam layar, mirroring (Miracast/HDMI/Cast), atau share screen — mirip indikator iPhone.",
+                        subtitle = "Otomatis menyala saat merekam layar, mirroring (scrcpy/Miracast/HDMI/Cast), atau share screen — mirip indikator iPhone.",
                         checked = islandShowRecorderDot,
                         onCheckedChange = {
                             islandShowRecorderDot = it
@@ -986,6 +987,19 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         switchTestTag = "island_rec_dot_switch",
                     )
+                    if (islandShowRecorderDot) {
+                        WakanaSwitchRow(
+                            title = "Titik rekam selalu aktif",
+                            subtitle = "Biarkan titik indikator terus menyala di Island meski sedang tidak merekam layar atau mirroring.",
+                            checked = islandRecDotAlwaysOn,
+                            onCheckedChange = {
+                                islandRecDotAlwaysOn = it
+                                prefs.setIslandRecDotAlwaysOn(it)
+                                OverlayService.applyNow()
+                            },
+                            switchTestTag = "island_rec_dot_always_on_switch",
+                        )
+                    }
                     WakanaSwitchRow(
                         title = "Kontrol musik & visualizer",
                         subtitle = "Gelombang suara & tombol Putar/Jeda/Lanjut saat pemutar musik aktif.",

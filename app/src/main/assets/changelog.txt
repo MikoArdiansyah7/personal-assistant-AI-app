@@ -1,5 +1,29 @@
 # Riwayat perubahan
 
+## 1.9.30 - 2026-12-20
+Perbaikan menyeluruh **Perekam Layar** (performa/FPS, rotasi portrait→horizontal tajam), **Deteksi scrcpy/Mirroring**, dan fitur **Titik Indikator Rekam Selalu Aktif**:
+- **Anti Berat & FPS Stabil (`ScreenRecorder`, `CfrSurfacePacer`, `SegmentRotator`, `MediaSegmentSink`, `EncoderProbe`):** Menghentikan alokasi `ByteArray` per frame dengan `SamplePool` (mencegah lag GC), menambah prioritas encoder hardware real-time (`KEY_PRIORITY`, `KEY_OPERATING_RATE`), mengurangi `KEY_REPEAT_PREVIOUS_FRAME_AFTER` (100 ms → 1 detik), menaikkan prioritas thread video/audio, memangkas polling audio/SAF `freeBytes`, meranking encoder hardware terbaik, serta memperbaiki *busy-loop drift* dan penghematan wake-up idle di `CfrSurfacePacer`.
+- **Rotasi Portrait ↔ Horizontal Tajam Tanpa Burik (`ScreenRecorder`, `MediaSegmentSink`, `AvSync`):** Menggunakan alignment encoder asli (tidak memotong paksa `1080 → 1072`) dan otomatis mengubah ukuran `VirtualDisplay` + mengganti segmen encoder dengan `AvSync` baru saat HP diputar berdiri ↔ mendatar (bekerja di Android 8–16 termasuk aturan 1 `VirtualDisplay` di Android 14+).
+- **Titik Indikator Rekam Selalu Aktif (`Prefs`, `DynamicIslandView`, `OverlaySettingsActivity`):** Opsi baru agar titik indikator di Dynamic Island bisa terus menyala meski tidak sedang merekam atau mirroring.
+- **Deteksi `scrcpy` & Script Mirroring (`ScreenMirrorDetector`, `DynamicIslandController`):** Menambahkan pemeriksaan kategori layar presentasi serta deteksi ringan lewat Shizuku/Root (`ps` + `dumpsys display` + `dumpsys media_projection`) khusus saat Dynamic Island aktif di **Mode HP**.
+
+## 1.9.29 - 2026-12-18
+Perbaikan **Wajib Horizontal Semua Aplikasi** & **Anti-Zoom Jendela Mengambang (Freeform)**:
+- **Wajib Horizontal (`FreeformWindowLauncher`, `Prefs`, `IosLauncherActivity`):** Semua aplikasi & game yang dibuka lewat Jendela Mengambang kini dipaksa mendatar (**horizontal / landscape**), serta saat masuk **Mode DeX** otomatis menerapkan `wm set-ignore-orientation-request true` lewat Shizuku/Root (dan otomatis dikembalikan ke `false` saat kembali ke **Mode HP**).
+- **Ukuran Anti-Zoom Tampil Utuh (`FreeformWindowLauncher`, `ProSuiteSection`):** Memperbesar proporsi *viewport* horizontal (`~56–80% W` di Mode DeX / `~86–97% W` di layar berdiri) agar Android tidak mengecilkan *area layout* di bawah DPI sistem—isi aplikasi tampil utuh tanpa terlihat ter-zoom/terpotong sambil tetap mengambang rapi.
+
+## 1.9.28 - 2026-12-18
+Perbaikan **Jendela Mengambang (Freeform)** agar otomatis menyesuaikan rasio vertikal/horizontal & dilengkapi bilah kontrol ala Windows:
+- **Deteksi Otomatis Apk Vertikal vs Game Horizontal (`FreeformWindowLauncher`, `Prefs`):** Membaca orientasi `ActivityInfo.screenOrientation` serta kategori game (`CATEGORY_GAME`). Aplikasi biasa tampil ramping **vertikal**, sedangkan game/video horizontal otomatis membuka jendela lebar **16:9** yang tetap ringkas dan tidak memakan layar (bisa diubah manual lewat tombol **`⇄`** per aplikasi).
+- **Bilah Kontrol Geser ala Windows (`FreeformControlBarOverlay`):** Bilah melayang ringan yang bisa digeser berisi **`⇄`** (ubah bentuk Vertikal ↔ Horizontal), **`—`** (perkecil & tetap jalan di latar belakang lewat chip pemulih), **`□` / `❐`** (layar penuh ↔ mengambang), dan **`✕`** (tutup aplikasi).
+- **Dynamic Island Khusus Mode HP (`DynamicIslandController`):** Dynamic Island iPhone kini hanya berjalan saat di **Mode HP** dan otomatis disembunyikan serta dijeda (hemat CPU & baterai) selama **Mode DeX** aktif.
+
+## 1.9.27 - 2026-12-18
+Penambahan **Mode Desktop Horizontal (ala Samsung DeX / Windows 11)** dan **Live Wallpaper Folder Hemat Daya (RAM/CPU/Baterai)** di dalam Launcher:
+- **Mode DeX & Mode HP dengan 1 Tombol (`DesktopModeScreen`, `IosLauncherActivity`, `Prefs`):** Aktif/nonaktif kini murni memakai tombol langsung tanpa auto-rotasi — tekan tombol **`DeX`** di Beranda Launcher untuk masuk Desktop Horizontal, dan tekan tombol **`Mode HP`** di taskbar DeX untuk kembali berdiri. Semua pintasan ikon, posisi kotak, aplikasi Taskbar, dan daftar/urutan Widget DeX disimpan **terpisah 100%** dari Mode HP.
+- **Taskbar & Start Menu Liquid Glass:** Dilengkapi pilihan perataan ikon Taskbar (`Tengah (Win 11)` / `Kiri (DeX)`), tombol cepat `WIN/FULL` untuk membuka aplikasi sebagai jendela mengambang (Freeform), panel widget kanan yang bisa disembunyikan, indikator jam/tanggal/baterai, serta menu Mulai dengan pencarian aplikasi.
+- **Live Wallpaper Folder Hemat RAM, CPU & Baterai (`DesktopLiveWallpaper`, `DesktopLiveWallpaperDialog`):** Baca koleksi foto/video langsung dari folder pilihan lewat **SAF (`OpenDocumentTree`, tanpa izin penyimpanan penuh)**. Mode **Hemat Ekstra** mendekode gambar `RGB_565` (≤1280px, RAM 50% lebih ringan) tanpa overdraw transisi, video diputar tanpa audio memakai hardware decoder `MediaPlayer` yang otomatis dijeda/dilepas saat di latar belakang, saat menu terbuka, atau saat mode Hemat Daya / baterai ≤15%.
+
 ## 1.9.26 - 2026-12-18
 Penambahan deteksi otomatis **Mirroring, Cast, & Share Screen** pada titik indikator **Dynamic Island** (gaya iPhone):
 - **Deteksi Otomatis 3 Lapis (`ScreenMirrorDetector`, `DynamicIslandController`, `WakanaNotificationService`):** Titik indikator kini otomatis menyala (baik mode Berdiri, Miring Kiri, maupun Miring Kanan) saat layar di-mirror lewat **Miracast / Wi-Fi Display / HDMI / Smart View / Chromecast**, saat ada **notifikasi aktif berbagi layar / perekam layar** (tanpa membaca atau menampilkan isi pesan), maupun lewat callback resmi **Android 15+ (`DETECT_SCREEN_RECORDING`)** dengan 0% polling.

@@ -6,6 +6,8 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.view.Display
+import com.wakanakinme.aiservise.shizuku.ShellCommandRunner
+import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import java.util.Locale
 
 /**
@@ -76,6 +78,22 @@ object ScreenMirrorDetector {
         "transmisi layar",
     )
 
+    private val MIRROR_DISPLAY_KEYWORDS = arrayOf(
+        "scrcpy",
+        "vysor",
+        "airplay",
+        "apower",
+        "letsview",
+        "deskreen",
+        "qtscrcpy",
+        "mirror",
+        "cast",
+        "wireless",
+        "smart view",
+        "hdmi",
+        "presentation",
+    )
+
     /**
      * Checks whether any active non-default display (Miracast, Wi-Fi Display, HDMI/USB-C mirror,
      * Chromecast/Presentation display, or public virtual display) is currently attached.
@@ -84,12 +102,57 @@ object ScreenMirrorDetector {
     fun hasActiveMirrorDisplay(dm: DisplayManager?): Boolean {
         if (dm == null) return false
         return try {
-            val displays = dm.displays ?: return false
-            displays.any { d ->
-                if (d == null || d.displayId == Display.DEFAULT_DISPLAY) return@any false
+            val checkList = ArrayList<Display>()
+            dm.displays?.let { checkList.addAll(it) }
+            try {
+                dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.let { checkList.addAll(it) }
+            } catch (_: Throwable) {
+            }
+            checkList.any { d ->
+                if (d.displayId == Display.DEFAULT_DISPLAY) return@any false
                 if (d.state == Display.STATE_OFF) return@any false
                 val name = d.name.orEmpty().lowercase(Locale.ROOT)
-                !name.contains("wakana")
+                if (name.contains("wakana")) return@any false
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Detects active scrcpy / ADB mirroring scripts and hidden private virtual displays
+     * (which Android 12–15 hide from DisplayManager.getDisplays() and which post no ongoing
+     * notification). Runs ONLY when Shizuku/Root shell access is available, using a fast
+     * read-only query with a short timeout.
+     */
+    fun hasActiveScrcpyOrMirrorViaShell(ctx: Context, ownPkg: String): Boolean {
+        if (!ShizukuManager.hasShellAccess(ctx)) return false
+        return try {
+            val res = ShellCommandRunner.runShell(
+                """
+                (ps -A -o ARGS 2>/dev/null || ps -o ARGS 2>/dev/null || ps 2>/dev/null) | grep -iE 'com\.genymobile\.scrcpy|scrcpy-server|qtscrcpy|sndcpy|app_process.*scrcpy' | grep -v grep | head -n 1
+                dumpsys display 2>/dev/null | grep -iE 'DisplayDeviceInfo\{"[^"]*(scrcpy|vysor|mirror|cast|letsview|apower|deskreen)|mUniqueId="virtual:[^"]*(scrcpy|vysor|mirror|letsview|apower)|mDisplayName="[^"]*scrcpy' | grep -iv wakana | head -n 1
+                dumpsys media_projection 2>/dev/null | grep -iE 'mProjection=|Active|Record|Virtual' | grep -iv 'null' | grep -iv "$ownPkg" | head -n 1
+                """.trimIndent(),
+                1200L,
+            )
+            if (!res.ok()) return false
+            val lines = res.out.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
+            if (lines.isEmpty()) return false
+            lines.any { line ->
+                val l = line.lowercase(Locale.ROOT)
+                when {
+                    l.contains("wakana") || l.contains(ownPkg.lowercase(Locale.ROOT)) -> false
+                    l.contains("scrcpy") || l.contains("sndcpy") || l.contains("vysor") -> true
+                    l.contains("displaydeviceinfo") || l.contains("muniqueid=\"virtual:") || l.contains("mdisplayname=") ->
+                        MIRROR_DISPLAY_KEYWORDS.any { l.contains(it) }
+                    l.contains("mprojection=") -> !l.contains("mprojection=null")
+                    else -> false
+                }
             }
         } catch (_: Throwable) {
             false

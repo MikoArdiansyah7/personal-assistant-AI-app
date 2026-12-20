@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
@@ -70,6 +71,35 @@ internal class ScreenRecorder(
         val ptsUs: Long
     )
 
+    /** Lightweight bounded ByteArray pool to prevent per-frame GC pauses at 60-120 fps. */
+    private class SamplePool(private val maxPooled: Int = 24) {
+        private val buckets = ArrayDeque<ByteArray>()
+
+        @Synchronized
+        fun acquire(minSize: Int): ByteArray {
+            for (i in buckets.indices) {
+                val b = buckets[i]
+                if (b.size >= minSize) {
+                    buckets.removeAt(i)
+                    return b
+                }
+            }
+            val alloc = if (minSize <= 4096) 4096 else ((minSize + 4095) and 4095.inv())
+            return ByteArray(alloc)
+        }
+
+        @Synchronized
+        fun release(buf: ByteArray) {
+            if (buf.size > 4 * 1024 * 1024 || buckets.size >= maxPooled) return
+            buckets.addLast(buf)
+        }
+
+        @Synchronized
+        fun clear() {
+            buckets.clear()
+        }
+    }
+
     private class RecSource(private val rec: AudioRecord) : ChunkPacer.Source {
         override fun read(dst: ShortArray, offShorts: Int, lenShorts: Int): Int = try {
             rec.read(dst, offShorts, lenShorts, AudioRecord.READ_NON_BLOCKING)
@@ -90,11 +120,11 @@ internal class ScreenRecorder(
     private val names = ConcurrentHashMap<Int, String>()
     private val clock = SegmentRotator.Clock { SystemClock.elapsedRealtime() }
 
-    private var vEnc: MediaCodec? = null
-    private var aEnc: MediaCodec? = null
-    private var inSurface: Surface? = null
-    private var captureSurface: Surface? = null
-    private var cfrPacer: CfrSurfacePacer? = null
+    @Volatile private var vEnc: MediaCodec? = null
+    @Volatile private var aEnc: MediaCodec? = null
+    @Volatile private var inSurface: Surface? = null
+    @Volatile private var captureSurface: Surface? = null
+    @Volatile private var cfrPacer: CfrSurfacePacer? = null
     @Volatile
     private var vd: VirtualDisplay? = null
     @Volatile
@@ -102,17 +132,24 @@ internal class ScreenRecorder(
     @Volatile
     private var lastRecreateMs = 0L
     private val resuming = AtomicBoolean(false)
+    private val orientationSwitching = AtomicBoolean(false)
     private var resumeCount = 0
     private var recreateCount = 0
+    private var rotationCount = 0
     private var displayEvents = 0
-    private var dpi = 0
+    @Volatile private var dpi = 0
+    @Volatile private var currentIsLandscape = false
     private var displayListener: DisplayManager.DisplayListener? = null
 
     @Volatile
     private var internalRec: AudioRecord? = null
     private var micRec: AudioRecord? = null
-    private var rot: SegmentRotator? = null
-    private var sink: MediaSegmentSink? = null
+    @Volatile private var rot: SegmentRotator? = null
+    @Volatile private var sink: MediaSegmentSink? = null
+    @Volatile private var cachedAudioFormat: MediaFormat? = null
+    @Volatile private var audioActive = false
+    private var segIndexOffset = 0
+    private val samplePool = SamplePool(28)
     private var vThread: Thread? = null
     private var aThread: Thread? = null
     private var monitor: HandlerThread? = null
@@ -130,16 +167,18 @@ internal class ScreenRecorder(
     private var startedElapsed = 0L
     @Volatile
     private var summaryText = ""
-    private var outW = 0
-    private var outH = 0
-    private var outFps = 0
-    private var outCodec = 0
+    @Volatile private var outW = 0
+    @Volatile private var outH = 0
+    @Volatile private var outFps = 0
+    @Volatile private var outCodec = 0
     private val avSync = AvSync()
     private val warnings = ArrayList<String>()
     @Volatile
     private var videoSamples = 0L
     @Volatile
     private var audioChunks = 0L
+    @Volatile
+    private var lastFreeCheckMs = 0L
     @Volatile
     private var pacerRef: ChunkPacer? = null
     private var encoderLine = ""
@@ -149,6 +188,8 @@ internal class ScreenRecorder(
     @Volatile
     private var micWanted = false
     private val pendingAudio = ArrayList<PendingAudioSample>()
+    @Volatile
+    private var hasPendingAudio = false
 
     fun failureReport(): String = failReport
     fun summary(): String = summaryText
@@ -183,6 +224,8 @@ internal class ScreenRecorder(
             }
 
             startVideo(dm.widthPixels, dm.heightPixels)
+            currentIsLandscape = outW > outH
+            lastFreeCheckMs = startedElapsed
 
             var audio = false
             if (cfg.audioOn) {
@@ -208,7 +251,8 @@ internal class ScreenRecorder(
                 audio,
                 limit,
                 RecorderMath.rotateMargin(cfg.bytesPerSecond()),
-                RecorderMath.HARD_CAP_BYTES
+                RecorderMath.HARD_CAP_BYTES,
+                recycler = { buf -> samplePool.release(buf) },
             )
 
             val ht = HandlerThread("wk-rec-mon").apply { start() }
@@ -230,9 +274,11 @@ internal class ScreenRecorder(
 
             if (audio) {
                 audio = createAudioSources()
+                audioActive = audio
                 if (audio) {
                     aThread = Thread(audioLoop, "wk-rec-audio").apply { start() }
                 } else {
+                    cachedAudioFormat = null
                     segSink.setAudioFormat(null)
                     rot?.dropAudio()
                     try {
@@ -243,10 +289,7 @@ internal class ScreenRecorder(
                 }
             }
 
-            val modeTag = if (cfrPacer != null) " (CFR GL)" else " (Langsung)"
-            summaryText = "$outW×$outH · $outFps fps$modeTag · ${RecorderMath.codecName(outCodec)} · " +
-                "${cfg.videoKbps / 1000} Mbps" +
-                if (audio) " · ${audioLabel()}" else " · tanpa audio"
+            updateSummaryText(audio)
             Dbg.d(
                 TAG,
                 "mulai: $summaryText" + if (cfg.splitOn) " · potong tiap ${cfg.splitMb} MB" else ""
@@ -340,7 +383,14 @@ internal class ScreenRecorder(
         return if (internalRec != null) "audio internal" else "audio mik"
     }
 
-    private fun startVideo(nativeW: Int, nativeH: Int) {
+    private fun updateSummaryText(hasAudio: Boolean) {
+        val modeTag = if (cfrPacer != null) " (CFR GL)" else " (Langsung)"
+        summaryText = "$outW×$outH · $outFps fps$modeTag · ${RecorderMath.codecName(outCodec)} · " +
+            "${cfg.videoKbps / 1000} Mbps" +
+            if (hasAudio) " · ${audioLabel()}" else " · tanpa audio"
+    }
+
+    private fun startVideo(nativeW: Int, nativeH: Int, silentWarnings: Boolean = false) {
         val order = if (cfg.codec == RecorderMath.CODEC_H264) {
             intArrayOf(RecorderMath.CODEC_H264)
         } else {
@@ -353,75 +403,86 @@ internal class ScreenRecorder(
                 lastErr = "${RecorderMath.codecName(codec)} tidak didukung HP ini"
                 continue
             }
-            var fps = cfg.fps
-            val aw = max(16, info.alignW)
-            val ah = max(16, info.alignH)
-            var sz = RecorderMath.planSize(
-                nativeW, nativeH, cfg.sizeMode, cfg.sizeShort, cfg.customW, cfg.customH,
-                aw, ah, info.minW, info.maxW, info.minH, info.maxH
-            )
-            val wanted = sz
-            while (!info.sizeAndRate(sz.w, sz.h, fps) && fps > min(30, cfg.fps)) {
-                fps = lowerFps(fps)
+            // Prefer the encoder's real alignment (often 2 or 4 px) to avoid softening 1080->1072.
+            val alignCandidates = if (max(info.alignW, info.alignH) < 16) {
+                intArrayOf(max(2, info.alignW), 16)
+            } else {
+                intArrayOf(max(16, info.alignW))
             }
-            var steps = 0
-            while (!info.sizeAndRate(sz.w, sz.h, fps) && steps++ < 10) {
-                val shorter = (min(sz.w, sz.h) * 0.8).toInt()
-                if (shorter < 240) break
-                sz = RecorderMath.planSize(
-                    nativeW, nativeH, RecorderMath.SIZE_PRESET, shorter, 0, 0,
+            for ((alignIdx, alignBase) in alignCandidates.withIndex()) {
+                var fps = cfg.fps
+                val aw = max(alignBase, info.alignW)
+                val ah = max(alignBase, info.alignH)
+                var sz = RecorderMath.planSize(
+                    nativeW, nativeH, cfg.sizeMode, cfg.sizeShort, cfg.customW, cfg.customH,
                     aw, ah, info.minW, info.maxW, info.minH, info.maxH
                 )
-            }
-            while (!info.sizeAndRate(sz.w, sz.h, fps) && fps > 15) {
-                fps = lowerFps(fps)
-            }
-            for (level in 2 downTo 0) {
-                val err = tryVideo(info, codec, sz, fps, level)
-                if (err == null) {
-                    outW = sz.w
-                    outH = sz.h
-                    outFps = fps
-                    outCodec = codec
-                    val rawSurface = inSurface
-                    if (rawSurface != null) {
-                        if (cfg.cfrGlEnabled) {
-                            val pacer = CfrSurfacePacer(
-                                encoderSurface = rawSurface,
-                                width = sz.w,
-                                height = sz.h,
-                                targetFps = fps,
-                                onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
-                            )
-                            if (pacer.start() && pacer.inputSurface != null) {
-                                cfrPacer = pacer
-                                captureSurface = pacer.inputSurface
-                                encoderLine += " [CFR GL $fps fps]"
-                                Dbg.d(TAG, "CFR GL aktif: $fps fps (${sz.w}x${sz.h})")
+                val wanted = sz
+                while (!info.sizeAndRate(sz.w, sz.h, fps) && fps > min(30, cfg.fps)) {
+                    fps = lowerFps(fps)
+                }
+                var steps = 0
+                while (!info.sizeAndRate(sz.w, sz.h, fps) && steps++ < 10) {
+                    val shorter = (min(sz.w, sz.h) * 0.8).toInt()
+                    if (shorter < 240) break
+                    sz = RecorderMath.planSize(
+                        nativeW, nativeH, RecorderMath.SIZE_PRESET, shorter, 0, 0,
+                        aw, ah, info.minW, info.maxW, info.minH, info.maxH
+                    )
+                }
+                while (!info.sizeAndRate(sz.w, sz.h, fps) && fps > 15) {
+                    fps = lowerFps(fps)
+                }
+                val startLevel = if (alignIdx == 0) 2 else 1
+                for (level in startLevel downTo 0) {
+                    val err = tryVideo(info, codec, sz, fps, level)
+                    if (err == null) {
+                        outW = sz.w
+                        outH = sz.h
+                        outFps = fps
+                        outCodec = codec
+                        val rawSurface = inSurface
+                        if (rawSurface != null) {
+                            if (cfg.cfrGlEnabled) {
+                                val pacer = CfrSurfacePacer(
+                                    encoderSurface = rawSurface,
+                                    width = sz.w,
+                                    height = sz.h,
+                                    targetFps = fps,
+                                    onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
+                                )
+                                if (pacer.start() && pacer.inputSurface != null) {
+                                    cfrPacer = pacer
+                                    captureSurface = pacer.inputSurface
+                                    encoderLine += " [CFR GL $fps fps]"
+                                    Dbg.d(TAG, "CFR GL aktif: $fps fps (${sz.w}x${sz.h})")
+                                } else {
+                                    cfrPacer = null
+                                    captureSurface = rawSurface
+                                    Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
+                                }
                             } else {
                                 cfrPacer = null
                                 captureSurface = rawSurface
-                                Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
+                                encoderLine += " [Langsung tanpa GL]"
+                                Dbg.d(TAG, "Mode langsung zero-copy aktif: $fps fps (${sz.w}x${sz.h})")
                             }
-                        } else {
-                            cfrPacer = null
-                            captureSurface = rawSurface
-                            encoderLine += " [Langsung tanpa GL]"
-                            Dbg.d(TAG, "Mode langsung zero-copy aktif: $fps fps (${sz.w}x${sz.h})")
                         }
+                        if (!silentWarnings) {
+                            if (codec != cfg.codec) {
+                                warn("${RecorderMath.codecName(cfg.codec)} tidak bisa dipakai, memakai H.264")
+                            }
+                            if (fps != cfg.fps) {
+                                warn("Frame rate diturunkan ke $fps fps (batas encoder untuk ukuran ini)")
+                            }
+                            if (sz.w != wanted.w || sz.h != wanted.h) {
+                                warn("Ukuran video diperkecil ke $sz (batas encoder)")
+                            }
+                        }
+                        return
                     }
-                    if (codec != cfg.codec) {
-                        warn("${RecorderMath.codecName(cfg.codec)} tidak bisa dipakai, memakai H.264")
-                    }
-                    if (fps != cfg.fps) {
-                        warn("Frame rate diturunkan ke $fps fps (batas encoder untuk ukuran ini)")
-                    }
-                    if (sz.w != wanted.w || sz.h != wanted.h) {
-                        warn("Ukuran video diperkecil ke $sz (batas encoder)")
-                    }
-                    return
+                    lastErr = err
                 }
-                lastErr = err
             }
         }
         throw IOException("Encoder video gagal dibuat: $lastErr")
@@ -447,13 +508,21 @@ internal class ScreenRecorder(
                     f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
                 }
                 if (!cfg.cfrGlEnabled) {
-                    f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+                    // Use 1s idle repeat instead of 100ms so static frames don't burn GPU/CPU.
+                    f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L)
                 }
                 if (info.vbr) {
                     f.setInteger(
                         MediaFormat.KEY_BITRATE_MODE,
                         MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
                     )
+                }
+            }
+            if (level >= 2) {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    // Realtime encoder priority + matching operating rate prevents FPS drops during games.
+                    f.setInteger(MediaFormat.KEY_PRIORITY, 0)
+                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
                 }
             }
             enc = MediaCodec.createByCodecName(info.name)
@@ -593,16 +662,25 @@ internal class ScreenRecorder(
     }
 
     private val videoLoop = Runnable {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE)
+        } catch (_: Throwable) {
+        }
         val bi = MediaCodec.BufferInfo()
         val enc = vEnc ?: return@Runnable
         val r = rot ?: return@Runnable
         val s = sink ?: return@Runnable
+        var lastTickMs = SystemClock.elapsedRealtime()
         try {
             while (true) {
                 val i = enc.dequeueOutputBuffer(bi, 25000)
                 if (i == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                    r.tick()
-                    if (SystemClock.elapsedRealtime() > videoEosDeadline) break
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastTickMs >= 400L) {
+                        lastTickMs = now
+                        r.tick()
+                    }
+                    if (now > videoEosDeadline) break
                     continue
                 }
                 if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -616,18 +694,18 @@ internal class ScreenRecorder(
                 if ((bi.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && bi.size > 0 && out != null) {
                     out.position(bi.offset)
                     out.limit(bi.offset + bi.size)
-                    val copy = ByteArray(bi.size)
-                    out.get(copy)
+                    val pooled = samplePool.acquire(bi.size)
+                    out.get(pooled, 0, bi.size)
                     videoSamples++
                     lastFrameMs = SystemClock.elapsedRealtime()
                     if (!avSync.known()) avSync.onFirstVideo(bi.presentationTimeUs, System.nanoTime() / 1000)
-                    r.video(copy, bi.size, bi.presentationTimeUs, bi.flags)
+                    r.video(pooled, bi.size, bi.presentationTimeUs, bi.flags)
                 }
                 enc.releaseOutputBuffer(i, false)
                 if (eos) break
             }
         } catch (t: Throwable) {
-            if (!stopping.get()) {
+            if (!stopping.get() && !orientationSwitching.get()) {
                 Dbg.d(TAG, "video loop: $t")
                 stop("Encoder video berhenti: ${t.message}", true)
             }
@@ -637,12 +715,17 @@ internal class ScreenRecorder(
     }
 
     private val audioLoop = Runnable {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+        } catch (_: Throwable) {
+        }
         val ch = cfg.channels
         val rate = cfg.sampleRate
         val bytes = ByteArray(ChunkPacer.CHUNK_FRAMES * ch * 2)
         val bi = MediaCodec.BufferInfo()
         var lastPts = 0L
         val chunkUs = ChunkPacer.CHUNK_FRAMES * 1_000_000L / rate
+        var lastTickMs = SystemClock.elapsedRealtime()
         val pacer = ChunkPacer(
             rate,
             ch,
@@ -668,10 +751,14 @@ internal class ScreenRecorder(
             while (!audioStop) {
                 pacer.poll(System.nanoTime() / 1000, pacerSink)
                 drainAudio(bi)
-                flushPendingAudio()
-                rot?.tick()
+                if (hasPendingAudio) flushPendingAudio()
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastTickMs >= 500L) {
+                    lastTickMs = now
+                    rot?.tick()
+                }
                 try {
-                    Thread.sleep(10)
+                    Thread.sleep(16)
                 } catch (_: InterruptedException) {
                 }
             }
@@ -680,18 +767,20 @@ internal class ScreenRecorder(
             val deadline = SystemClock.elapsedRealtime() + 2000
             while (!audioEos && SystemClock.elapsedRealtime() < deadline) {
                 drainAudio(bi)
-                flushPendingAudio()
+                if (hasPendingAudio) flushPendingAudio()
                 try {
                     Thread.sleep(8)
                 } catch (_: InterruptedException) {
                 }
             }
             drainAudio(bi)
-            flushPendingAudio()
+            if (hasPendingAudio) flushPendingAudio()
         } catch (t: Throwable) {
             if (!stopping.get()) {
                 Dbg.d(TAG, "audio loop: $t")
                 warn("Audio berhenti (${t.message}), video dilanjutkan")
+                audioActive = false
+                cachedAudioFormat = null
                 sink?.setAudioFormat(null)
                 rot?.dropAudio()
             }
@@ -725,7 +814,9 @@ internal class ScreenRecorder(
             val i = enc.dequeueOutputBuffer(bi, 0)
             if (i == MediaCodec.INFO_TRY_AGAIN_LATER) return
             if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                sink?.setAudioFormat(enc.outputFormat)
+                val fmt = enc.outputFormat
+                cachedAudioFormat = fmt
+                sink?.setAudioFormat(fmt)
                 rot?.audioFormatReady()
                 continue
             }
@@ -734,10 +825,11 @@ internal class ScreenRecorder(
             if ((bi.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && bi.size > 0 && out != null) {
                 out.position(bi.offset)
                 out.limit(bi.offset + bi.size)
-                val copy = ByteArray(bi.size)
-                out.get(copy)
+                val pooled = samplePool.acquire(bi.size)
+                out.get(pooled, 0, bi.size)
                 synchronized(pendingAudio) {
-                    pendingAudio.add(PendingAudioSample(copy, bi.size, bi.presentationTimeUs))
+                    pendingAudio.add(PendingAudioSample(pooled, bi.size, bi.presentationTimeUs))
+                    hasPendingAudio = true
                 }
             }
             if ((bi.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) audioEos = true
@@ -746,10 +838,18 @@ internal class ScreenRecorder(
     }
 
     private fun flushPendingAudio() {
+        if (orientationSwitching.get()) return
         val r = rot ?: return
         synchronized(pendingAudio) {
+            if (pendingAudio.isEmpty()) {
+                hasPendingAudio = false
+                return
+            }
             if (!avSync.known()) {
-                while (pendingAudio.size > 250) pendingAudio.removeAt(0)
+                while (pendingAudio.size > 250) {
+                    samplePool.release(pendingAudio.removeAt(0).data)
+                }
+                hasPendingAudio = pendingAudio.isNotEmpty()
                 return
             }
             val shift = avSync.shiftUs()
@@ -757,22 +857,38 @@ internal class ScreenRecorder(
                 r.audio(a.data, a.size, a.ptsUs + shift, 0)
             }
             pendingAudio.clear()
+            hasPendingAudio = false
+        }
+    }
+
+    private fun clearPendingAudio() {
+        synchronized(pendingAudio) {
+            for (a in pendingAudio) {
+                samplePool.release(a.data)
+            }
+            pendingAudio.clear()
+            hasPendingAudio = false
         }
     }
 
     private val monitorTask = object : Runnable {
         override fun run() {
             if (stopping.get()) return
-            val free = StorageTarget.freeBytes(ctx, cfg.folderUri)
-            if (free >= 0 && free < 120L * RecorderMath.MIB) {
-                stop("Penyimpanan hampir penuh. Rekaman dihentikan dan disimpan.", false)
-                return
+            val now = SystemClock.elapsedRealtime()
+            // Avoid hammering slow SAF/StatFs binder IPC every 5s during gameplay.
+            if (now - lastFreeCheckMs >= 20_000L) {
+                lastFreeCheckMs = now
+                val free = StorageTarget.freeBytes(ctx, cfg.folderUri)
+                if (free >= 0 && free < 120L * RecorderMath.MIB) {
+                    stop("Penyimpanan hampir penuh. Rekaman dihentikan dan disimpan.", false)
+                    return
+                }
             }
-            if (!firstSegment && SystemClock.elapsedRealtime() - startedElapsed > 10000) {
+            if (!firstSegment && !orientationSwitching.get() && now - startedElapsed > 10000) {
                 stop("Encoder tidak menghasilkan gambar. Coba ganti pengodean video atau ukuran.", true)
                 return
             }
-            monH?.postDelayed(this, 5000)
+            monH?.postDelayed(this, 4000)
         }
     }
 
@@ -781,7 +897,11 @@ internal class ScreenRecorder(
             if (stopping.get()) return
             val now = SystemClock.elapsedRealtime()
             val idleStallMs = if (firstSegment) 12000L else 5000L
-            if (now - lastFrameMs > idleStallMs && now - lastRecreateMs > idleStallMs && !resuming.get()) {
+            if (!orientationSwitching.get() &&
+                now - lastFrameMs > idleStallMs &&
+                now - lastRecreateMs > idleStallMs &&
+                !resuming.get()
+            ) {
                 lastRecreateMs = now
                 recreateDisplay()
             }
@@ -890,6 +1010,147 @@ internal class ScreenRecorder(
         projLog("audio internal disambung ulang")
     }
 
+    private val orientationCheckTask = Runnable {
+        if (stopping.get() || orientationSwitching.get() || resuming.get()) return@Runnable
+        val vDisplay = vd ?: return@Runnable
+        if (projection == null) return@Runnable
+        @Suppress("DEPRECATION")
+        val dm = DisplayMetrics()
+        try {
+            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+        } catch (_: Throwable) {
+            return@Runnable
+        }
+        val newW = dm.widthPixels
+        val newH = dm.heightPixels
+        val newDpi = dm.densityDpi
+        if (newW <= 0 || newH <= 0) return@Runnable
+        val newLand = newW > newH
+        val curLand = outW > outH
+        if (newLand == curLand && newLand == currentIsLandscape) return@Runnable
+        if (newLand == curLand) {
+            currentIsLandscape = newLand
+            return@Runnable
+        }
+        switchOrientation(vDisplay, newW, newH, newDpi)
+    }
+
+    /**
+     * Seamlessly switches portrait <-> landscape capture resolution so rotating mid-recording
+     * produces crisp native-orientation video instead of a blurry letterboxed image.
+     * Reuses the active MediaProjection & VirtualDisplay via resize() + setSurface() so it
+     * works reliably on Android 8 through Android 16 (including API 34+ single-VD rules).
+     */
+    private fun switchOrientation(vDisplay: VirtualDisplay, newW: Int, newH: Int, newDpi: Int) {
+        if (stopping.get() || !orientationSwitching.compareAndSet(false, true)) return
+        val oldW = outW
+        val oldH = outH
+        try {
+            projLog("rotasi orientasi: ${oldW}x${oldH} -> ${newW}x${newH}")
+            // Detach VirtualDisplay momentarily without releasing it (keeps MediaProjection alive).
+            try {
+                vDisplay.surface = null
+            } catch (_: Throwable) {
+            }
+
+            val oldPacer = cfrPacer
+            cfrPacer = null
+            try { oldPacer?.stop() } catch (_: Throwable) {}
+
+            val oldEnc = vEnc
+            val oldIn = inSurface
+            val oldCap = captureSurface
+            val oldRot = rot
+            val oldVThread = vThread
+
+            // Drain and finish the previous orientation segment cleanly.
+            videoEosDeadline = SystemClock.elapsedRealtime() + 1800L
+            try { oldEnc?.signalEndOfInputStream() } catch (_: Throwable) {}
+            joinThread(oldVThread, 2200L)
+
+            val prevSegIdx = oldRot?.segmentIndex() ?: 0
+            try {
+                oldRot?.finish(8000L)
+            } catch (t: Throwable) {
+                Dbg.d(TAG, "rotasi finish lama: $t")
+            }
+            segIndexOffset += prevSegIdx + 1
+
+            try { oldEnc?.stop() } catch (_: Throwable) {}
+            try { oldEnc?.release() } catch (_: Throwable) {}
+            vEnc = null
+            if (oldCap != null && oldCap !== oldIn) {
+                try { oldCap.release() } catch (_: Throwable) {}
+            }
+            captureSurface = null
+            try { oldIn?.release() } catch (_: Throwable) {}
+            inSurface = null
+
+            if (stopping.get()) return
+
+            // Reset A/V sync timeline for the new video encoder instance.
+            avSync.reset()
+            clearPendingAudio()
+
+            // Create fresh hardware encoder + surface sized for the new orientation.
+            startVideo(newW, newH, silentWarnings = true)
+            dpi = newDpi
+            currentIsLandscape = outW > outH
+
+            val keepAudio = audioActive && aEnc != null && cachedAudioFormat != null
+            val limit = if (cfg.splitOn) RecorderMath.splitBytes(cfg.splitMb) else 0L
+            val newSink = MediaSegmentSink(
+                ctx = ctx,
+                folderUri = cfg.folderUri,
+                split = cfg.splitOn,
+                sessionStartMs = startedMs,
+                notes = this,
+                indexOffset = segIndexOffset,
+                forcePartSuffix = true,
+            )
+            if (keepAudio) {
+                newSink.setAudioFormat(cachedAudioFormat)
+            }
+            val newRot = SegmentRotator(
+                newSink,
+                this,
+                clock,
+                bg,
+                keepAudio,
+                limit,
+                RecorderMath.rotateMargin(cfg.bytesPerSecond()),
+                RecorderMath.HARD_CAP_BYTES,
+                recycler = { buf -> samplePool.release(buf) },
+            )
+            if (keepAudio) {
+                newRot.audioFormatReady()
+            }
+            sink = newSink
+            rot = newRot
+            videoEosDeadline = Long.MAX_VALUE
+            vThread = Thread(videoLoop, "wk-rec-video").apply { start() }
+
+            val targetSurface = captureSurface ?: inSurface
+            vDisplay.resize(outW, outH, newDpi)
+            vDisplay.surface = targetSurface
+            lastFrameMs = SystemClock.elapsedRealtime()
+            rotationCount++
+            updateSummaryText(keepAudio)
+            requestSyncFrame()
+            projLog("rotasi selesai -> ${outW}x${outH} (bagian #${segIndexOffset + 1})")
+        } catch (t: Throwable) {
+            Dbg.d(TAG, "rotasi orientasi gagal: $t")
+            projLog("rotasi orientasi gagal: $t")
+            if (!stopping.get()) {
+                stop("Gagal menyesuaikan orientasi layar saat merekam: ${t.message}", true)
+            }
+        } finally {
+            orientationSwitching.set(false)
+        }
+    }
+
     private fun watchDisplay() {
         try {
             val dmgr = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
@@ -897,14 +1158,20 @@ internal class ScreenRecorder(
                 override fun onDisplayAdded(id: Int) {}
                 override fun onDisplayRemoved(id: Int) {}
                 override fun onDisplayChanged(id: Int) {
-                    if (id != Display.DEFAULT_DISPLAY || displayEvents >= 12) return
-                    displayEvents++
-                    try {
-                        val d = dmgr.getDisplay(id)
-                        projLog(
-                            "layar berubah: rotasi ${d.rotation}, ${String.format(Locale.US, "%.0f", d.refreshRate)} Hz"
-                        )
-                    } catch (_: Throwable) {
+                    if (id != Display.DEFAULT_DISPLAY || stopping.get()) return
+                    monH?.let { h ->
+                        h.removeCallbacks(orientationCheckTask)
+                        h.postDelayed(orientationCheckTask, 350L)
+                    }
+                    if (displayEvents < 12) {
+                        displayEvents++
+                        try {
+                            val d = dmgr.getDisplay(id)
+                            projLog(
+                                "layar berubah: rotasi ${d.rotation}, ${String.format(Locale.US, "%.0f", d.refreshRate)} Hz"
+                            )
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
             }
@@ -924,8 +1191,9 @@ internal class ScreenRecorder(
     }
 
     override fun onSegmentStarted(index: Int) {
-        if (index == 0) firstSegment = true
-        listener.onSegment(index, names[index] ?: "")
+        val globalIdx = segIndexOffset + index
+        if (globalIdx == 0) firstSegment = true
+        listener.onSegment(globalIdx, names[globalIdx] ?: "")
     }
 
     override fun onSizeCap() {
@@ -1002,6 +1270,8 @@ internal class ScreenRecorder(
         projection = null
         try { pj?.stop() } catch (_: Throwable) {}
         try { monitor?.quit() } catch (_: Throwable) {}
+        clearPendingAudio()
+        samplePool.clear()
         bg.shutdown()
         val rep = buildReport(reason, error)
         Dbg.d(TAG, rep.replace('\n', '|'))
@@ -1091,7 +1361,8 @@ internal class ScreenRecorder(
         }
         append("Layanan: ").append(listener.foregroundSnapshot()).append('\n')
         append("Pemulihan: dilanjutkan ").append(resumeCount)
-            .append(" kali, layar virtual dibuat ulang ").append(recreateCount).append(" kali\n")
+            .append(" kali, layar virtual dibuat ulang ").append(recreateCount)
+            .append(" kali, adaptasi rotasi ").append(rotationCount).append(" kali\n")
         append("Encoder video: ").append(encoderLine.ifEmpty { "belum dibuat" }).append('\n')
         append("Audio: ").append(audioReportLine()).append('\n')
         append("Durasi sekitar ").append(secs).append(" detik; sampel video ").append(videoSamples).append('\n')

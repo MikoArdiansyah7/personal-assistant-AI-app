@@ -84,8 +84,11 @@ class DynamicIslandView(
     private var anchorRatio = 0.5f
     private var showFps = true
     private var showRecDot = true
+    private var recDotAlwaysOn = false
     private var showMedia = true
     private var showNotif = true
+
+    private fun isRecDotVisible(): Boolean = showRecDot && (recording || screenMirroring || recDotAlwaysOn)
 
     private val isVertical: Boolean
         get() = mode != MODE_EXPANDED && edgeSide != CutoutDetector.EDGE_TOP
@@ -429,6 +432,7 @@ class DynamicIslandView(
         recDotColor = recDotColorValue(prefs.islandRecDotColor())
         showFps = prefs.islandShowFps()
         showRecDot = prefs.islandShowRecorderDot()
+        recDotAlwaysOn = prefs.islandRecDotAlwaysOn()
         showMedia = prefs.islandShowMedia()
         showNotif = prefs.islandShowNotif()
         (expRecDot.background as? GradientDrawable)?.setColor(recDotColor)
@@ -653,7 +657,7 @@ class DynamicIslandView(
             val placeIconAtBottom = when {
                 anchorRatio < 0.42f -> true // Camera near top of edge -> place logo in bottom wing
                 anchorRatio > 0.58f -> false // Camera near bottom of edge -> place logo in top wing
-                (recording || screenMirroring) && showRecDot && dotPos < 50 -> true // Keep clear of upper indicator dot
+                isRecDotVisible() && dotPos < 50 -> true // Keep clear of upper indicator dot
                 else -> false // Center punch-hole -> crisp upright logo in top wing away from camera
             }
             notifRow.gravity = (if (placeIconAtBottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
@@ -687,7 +691,7 @@ class DynamicIslandView(
             }
             MODE_NOTIF -> {
                 if (vert) {
-                    val recActive = (recording || screenMirroring) && showRecDot
+                    val recActive = isRecDotVisible()
                     val topPad = if (recActive && dotPos <= 22) dp(16f) else dp(8f)
                     val botPad = if (recActive && dotPos >= 78) dp(16f) else dp(8f)
                     setPadding(0, topPad, 0, botPad)
@@ -726,7 +730,7 @@ class DynamicIslandView(
     private fun updateDynamicTexts() {
         val fpsText = if (fpsState.ok()) "${min(999, fpsState.fps.roundToInt())}" else "–"
         val vert = isVertical
-        val recDotActive = (recording || screenMirroring) && showRecDot
+        val recDotActive = isRecDotVisible()
 
         val dotLead = if (recDotActive && dotPos <= 22) dp(15f) else 0
         val dotTrail = if (recDotActive && dotPos >= 78) dp(15f) else 0
@@ -809,7 +813,7 @@ class DynamicIslandView(
                     if (expRecStopBtn.visibility != VISIBLE) expRecStopBtn.visibility = VISIBLE
                     if (expRecRow.visibility != VISIBLE) expRecRow.visibility = VISIBLE
                 } else if (screenMirroring) {
-                    setTextIfChanged(expRecTimer, "Mirroring / share layar aktif")
+                    setTextIfChanged(expRecTimer, "Mirroring / scrcpy / share layar aktif")
                     if (expRecStopBtn.visibility != GONE) expRecStopBtn.visibility = GONE
                     if (expRecRow.visibility != VISIBLE) expRecRow.visibility = VISIBLE
                 } else if (expRecRow.visibility != GONE) {
@@ -956,8 +960,8 @@ class DynamicIslandView(
         val d = density
         val vert = isVertical
 
-        // Draw static indicator dot when recording OR screen mirroring / sharing
-        if (mode != MODE_EXPANDED && (recording || screenMirroring) && showRecDot) {
+        // Draw static indicator dot when recording, mirroring/scrcpy, or always-on dot is enabled
+        if (mode != MODE_EXPANDED && isRecDotVisible()) {
             val dotR = dp(2.0f).toFloat()
             val dotX: Float
             val dotY: Float
@@ -988,7 +992,7 @@ class DynamicIslandView(
             eqPaint.color = 0xFFE5E9F0.toInt()
 
             if (!vert) {
-                val rightAnchor = w - (if ((recording || screenMirroring) && showRecDot && dotPos >= 72) dp(22f) else dp(10f)).toFloat()
+                val rightAnchor = w - (if (isRecDotVisible() && dotPos >= 72) dp(22f) else dp(10f)).toFloat()
                 val totalW = bars * barT + (bars - 1) * gap
                 if (rightAnchor > totalW + dp(40f)) {
                     val maxBarH = h * 0.46f

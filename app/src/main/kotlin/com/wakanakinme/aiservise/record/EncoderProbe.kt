@@ -49,15 +49,27 @@ object EncoderProbe {
         val mime = RecorderMath.mime(codec)
         try {
             var best: MediaCodecInfo? = null
+            var bestScore = Long.MIN_VALUE
             for (ci in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
                 if (!ci.isEncoder) continue
                 if (!ci.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
                 val cc = ci.getCapabilitiesForType(mime)
+                val vc = cc.videoCapabilities ?: continue
                 val surface = cc.colorFormats.any {
                     it == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
                 }
-                if (!surface || cc.videoCapabilities == null) continue
-                if (best == null || (isHardware(ci) && !isHardware(best))) best = ci
+                if (!surface) continue
+                val lower = ci.name.lowercase(Locale.ROOT)
+                val hw = isHardware(ci)
+                val lowPowerPenalty = if (lower.contains("low_power") || lower.contains(".lp.")) -1L else 0L
+                val maxPixels = vc.supportedWidths.upper.toLong() * vc.supportedHeights.upper.toLong()
+                val score = (if (hw) 1_000_000_000_000L else 0L) +
+                    lowPowerPenalty * 100_000_000_000L +
+                    (maxPixels.coerceAtMost(99_999_999_999L))
+                if (best == null || score > bestScore) {
+                    best = ci
+                    bestScore = score
+                }
             }
             if (best != null) {
                 val cc = best.getCapabilitiesForType(mime)

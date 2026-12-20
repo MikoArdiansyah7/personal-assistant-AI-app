@@ -79,6 +79,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.launcher.CustomImageStore
+import com.wakanakinme.aiservise.launcher.DesktopLiveWallpaperDialog
+import com.wakanakinme.aiservise.launcher.DesktopWallpaperState
 import com.wakanakinme.aiservise.launcher.IosIconRenderer
 import com.wakanakinme.aiservise.launcher.IosLauncherManager
 import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
@@ -190,6 +192,11 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
     var iconStyle by remember { mutableIntStateOf(prefs.launcherIconStyle()) }
     var tintIdx by remember { mutableIntStateOf(prefs.launcherTintIndex()) }
     var photoAspect by remember { mutableIntStateOf(prefs.launcherPhotoAspect()) }
+    var desktopMode by remember { mutableIntStateOf(prefs.launcherDesktopMode()) }
+    var desktopTaskbarAlign by remember { mutableIntStateOf(prefs.launcherDesktopTaskbarAlign()) }
+    var desktopFreeform by remember { mutableStateOf(prefs.launcherDesktopOpenAsFreeform()) }
+    var liveWpState by remember { mutableStateOf(DesktopWallpaperState.fromPrefs(prefs)) }
+    var showLiveWpDialog by remember { mutableStateOf(false) }
     var showShortcutPicker by remember { mutableStateOf(false) }
     var showLauncherGuide by remember { mutableStateOf(false) }
 
@@ -243,6 +250,10 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
                 iconStyle = prefs.launcherIconStyle()
                 tintIdx = prefs.launcherTintIndex()
                 photoAspect = prefs.launcherPhotoAspect()
+                desktopMode = prefs.launcherDesktopMode()
+                desktopTaskbarAlign = prefs.launcherDesktopTaskbarAlign()
+                desktopFreeform = prefs.launcherDesktopOpenAsFreeform()
+                liveWpState = DesktopWallpaperState.fromPrefs(prefs)
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -317,6 +328,92 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
                 primary = false,
                 onClick = { IosLauncherManager.openHomeSettings(context) },
                 modifier = Modifier.testTag("pro_ios_launcher_choose_button"),
+            )
+        }
+
+        WakanaHairline()
+        Text(
+            text = "Mode DeX / Desktop Horizontal (ala Samsung DeX / Windows 11)",
+            style = MaterialTheme.typography.titleSmall,
+            color = WakanaPalette.White,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Tata letak ikon, taskbar, widget & live wallpaper DeX terpisah dari Mode HP. Aktif/nonaktif cukup tekan tombol DeX di Beranda Launcher dan tombol Mode HP di taskbar DeX.",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        WakanaSwitchRow(
+            title = "Mode DeX Aktif",
+            subtitle = if (desktopMode == 1) {
+                "Saat ini Launcher berada di Mode DeX (Horizontal)."
+            } else {
+                "Saat ini Launcher berada di Mode HP (Berdiri)."
+            },
+            checked = desktopMode == 1,
+            onCheckedChange = { on ->
+                desktopMode = if (on) 1 else 0
+                prefs.setLauncherDexModeEnabled(on)
+                OverlayService.applyNow()
+                onToast(if (on) "Mode DeX diaktifkan (Dynamic Island disembunyikan)" else "Kembali ke Mode HP (Dynamic Island aktif)")
+            },
+            switchTestTag = "pro_desktop_mode_switch",
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        WakanaButton(
+            text = if (liveWpState.enabled && liveWpState.folderUri.isNotBlank()) {
+                "Live Wallpaper Folder: ${liveWpState.folderName.ifBlank { "Aktif" }} (Hemat)"
+            } else {
+                "Atur Live Wallpaper Folder (Hemat RAM/CPU/Baterai)"
+            },
+            primary = false,
+            onClick = { showLiveWpDialog = true },
+            modifier = Modifier.testTag("pro_desktop_live_wp_btn"),
+        )
+        WakanaSwitchRow(
+            title = "Buka aplikasi sebagai jendela Freeform",
+            subtitle = "Default di Mode Desktop: ikon & taskbar membuka jendela mengambang ala Windows/DeX.",
+            checked = desktopFreeform,
+            onCheckedChange = { on ->
+                desktopFreeform = on
+                prefs.setLauncherDesktopOpenAsFreeform(on)
+            },
+            switchTestTag = "pro_desktop_freeform_switch",
+        )
+        Text(
+            text = "Posisi Ikon Taskbar Desktop",
+            style = MaterialTheme.typography.bodySmall,
+            color = WakanaPalette.Mist,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        WakanaSegmented(
+            options = listOf("Tengah (Win 11)", "Kiri (DeX)"),
+            selectedIndex = desktopTaskbarAlign,
+            onSelected = { idx ->
+                desktopTaskbarAlign = idx
+                prefs.setLauncherDesktopTaskbarAlign(idx)
+            },
+            testTagPrefix = "pro_desktop_taskbar_align",
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        WakanaButton(
+            text = "Reset Tata Letak Desktop Saja",
+            primary = false,
+            onClick = {
+                prefs.resetLauncherDesktopLayout()
+                onToast("Tata letak Desktop direset (mode berdiri tidak berubah)")
+            },
+            modifier = Modifier.testTag("pro_desktop_reset_layout_btn"),
+        )
+
+        if (showLiveWpDialog) {
+            DesktopLiveWallpaperDialog(
+                state = liveWpState,
+                mediaCount = null,
+                ecoPauseReason = null,
+                onStateChanged = { liveWpState = it },
+                onRefreshFolder = {},
+                onDismiss = { showLiveWpDialog = false },
             )
         }
 
@@ -1455,6 +1552,9 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
     var customHText by remember { mutableStateOf(customHDp.toString()) }
     var anchor by remember { mutableIntStateOf(prefs.freeformAnchor()) }
     var multiTask by remember { mutableStateOf(prefs.freeformMultipleTask()) }
+    var autoOrient by remember { mutableStateOf(prefs.freeformAutoOrient()) }
+    var forceAllHorizontal by remember { mutableStateOf(prefs.freeformForceAllHorizontal()) }
+    var controlBarEnabled by remember { mutableStateOf(prefs.freeformControlBarEnabled()) }
     var freeformReady by remember { mutableStateOf(FreeformWindowLauncher.isSystemFreeformEnabled(context)) }
     var hasShell by remember { mutableStateOf(ShizukuManager.hasShellAccess(context)) }
     var deckPkgs by remember { mutableStateOf(prefs.freeformDeckPackages()) }
@@ -1486,15 +1586,26 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    val boundsSpec = remember(preset, customWDp, customHDp, anchor) {
-        FreeformWindowLauncher.computeBounds(context)
+    val boundsSpec = remember(preset, customWDp, customHDp, anchor, autoOrient, forceAllHorizontal) {
+        FreeformWindowLauncher.computeBounds(
+            context,
+            if (forceAllHorizontal) FreeformWindowLauncher.AppOrientation.LANDSCAPE else FreeformWindowLauncher.AppOrientation.PORTRAIT,
+        )
     }
-    val deckPreviewSpecs = remember(preset, customWDp, customHDp, deckEntries.size) {
+    val landscapeBoundsSpec = remember(preset, customWDp, customHDp, anchor, autoOrient, forceAllHorizontal) {
+        FreeformWindowLauncher.computeBounds(
+            context,
+            if (forceAllHorizontal || autoOrient) FreeformWindowLauncher.AppOrientation.LANDSCAPE else FreeformWindowLauncher.AppOrientation.PORTRAIT,
+        )
+    }
+    val deckPreviewSpecs = remember(preset, customWDp, customHDp, autoOrient, deckEntries) {
         val count = deckEntries.size
         if (count <= 1) {
             emptyList()
         } else {
-            List(count) { idx -> FreeformWindowLauncher.computeDeckBounds(context, idx, count) }
+            deckEntries.mapIndexed { idx, app ->
+                FreeformWindowLauncher.computeDeckBounds(context, idx, count, app.packageName, app.activityName)
+            }
         }
     }
 
@@ -1741,8 +1852,10 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
                 val sh = boundsSpec.screenHeightPx.coerceAtLeast(1).toFloat()
                 val rects = if (deckPreviewSpecs.isNotEmpty()) {
                     deckPreviewSpecs.map { it.rect }
+                } else if (!forceAllHorizontal && autoOrient && preset != 4) {
+                    listOf(boundsSpec.rect, landscapeBoundsSpec.rect)
                 } else {
-                    listOf(boundsSpec.rect)
+                    listOf(landscapeBoundsSpec.rect)
                 }
                 rects.forEachIndexed { idx, rect ->
                     val rx = (rect.left / sw) * size.width
@@ -1772,25 +1885,71 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
             ) {
                 val presetName = FreeformWindowLauncher.PRESET_LABELS.getOrElse(preset) { "Kustom" }
                 Text(
-                    text = "Pratinjau $presetName · ${boundsSpec.widthDp}×${boundsSpec.heightDp} dp",
+                    text = if (forceAllHorizontal) {
+                        "Pratinjau $presetName · Horizontal ${landscapeBoundsSpec.widthDp}×${landscapeBoundsSpec.heightDp} dp"
+                    } else {
+                        "Pratinjau $presetName · V ${boundsSpec.widthDp}×${boundsSpec.heightDp} / H ${landscapeBoundsSpec.widthDp}×${landscapeBoundsSpec.heightDp} dp"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = WakanaPalette.White,
                 )
                 Text(
-                    text = "Resolusi jendela: ${boundsSpec.rect.width()}×${boundsSpec.rect.height()} px · Posisi (${boundsSpec.rect.left}, ${boundsSpec.rect.top})",
+                    text = "Ukuran anti-zoom: lebar cukup agar isi apk tampil utuh, bukan terpotong.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF7FD0FF),
+                )
+                Text(
+                    text = "Bilah kontrol: — (latar belakang) · □ (penuh) · ✕ (tutup)",
                     style = MaterialTheme.typography.bodySmall,
                     color = WakanaPalette.Silver,
                 )
                 if (deckPreviewSpecs.isNotEmpty()) {
-                    val dSpec = deckPreviewSpecs.first()
                     Text(
-                        text = "Mode multi (${deckPreviewSpecs.size} apk): ${dSpec.widthDp}×${dSpec.heightDp} dp per jendela",
+                        text = "Mode multi (${deckPreviewSpecs.size} apk) tampil horizontal utuh",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF7FD0FF),
+                        color = WakanaPalette.Mist,
                     )
                 }
             }
         }
+
+        WakanaSwitchRow(
+            title = "Wajib Horizontal untuk Semua Aplikasi",
+            subtitle = "Paksa semua apk & game terbuka mendatar (landscape). Saat Shizuku/Root aktif, Mode DeX ikut mengabaikan kunci potret apk.",
+            checked = forceAllHorizontal,
+            onCheckedChange = { on ->
+                forceAllHorizontal = on
+                prefs.setFreeformForceAllHorizontal(on)
+                if (prefs.launcherDexModeEnabled()) {
+                    FreeformWindowLauncher.applyDexOrientationShellAsync(context, on)
+                }
+            },
+            switchTestTag = "freeform_force_horizontal_switch",
+        )
+
+        if (!forceAllHorizontal) {
+            WakanaSwitchRow(
+                title = "Sesuaikan Bentuk Otomatis (Vertikal / Game Horizontal)",
+                subtitle = "Apk biasa tampil memanjang vertikal; game/video landscape otomatis membuka jendela lebar 16:9.",
+                checked = autoOrient,
+                onCheckedChange = { on ->
+                    autoOrient = on
+                    prefs.setFreeformAutoOrient(on)
+                },
+                switchTestTag = "freeform_auto_orient_switch",
+            )
+        }
+
+        WakanaSwitchRow(
+            title = "Bilah Kontrol ala Windows (— · □ · ✕)",
+            subtitle = "Menampilkan bilah geser kecil berisi ubah bentuk (⇄), perkecil ke latar belakang (—), layar penuh (□), & tutup (✕).",
+            checked = controlBarEnabled,
+            onCheckedChange = { on ->
+                controlBarEnabled = on
+                prefs.setFreeformControlBarEnabled(on)
+            },
+            switchTestTag = "freeform_control_bar_switch",
+        )
 
         WakanaSwitchRow(
             title = "Mode Multi-Task Mengambang Terpisah",

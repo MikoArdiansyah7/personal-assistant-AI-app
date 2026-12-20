@@ -118,6 +118,17 @@ object IosLauncherManager {
         }
     }
 
+    fun openDesktopLauncher(ctx: Context) {
+        try {
+            val i = Intent(ctx, IosLauncherActivity::class.java)
+                .putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)
+                .putExtra(IosLauncherActivity.EXTRA_FORCE_DESKTOP, true)
+            if (ctx !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+        } catch (_: Throwable) {
+        }
+    }
+
     /**
      * Returns true only when [pkg] is installed, enabled, and NOT frozen/suspended/disabled/archived.
      * Covers system/OEM Freezers (`pm suspend`, `pm disable-user`, `pm hide`, component disable, Android 15 archive).

@@ -19,7 +19,8 @@ class SegmentRotator(
     private var hasAudio: Boolean,
     private val limit: Long,
     private val margin: Long,
-    private val hardCap: Long
+    private val hardCap: Long,
+    private val recycler: ((ByteArray) -> Unit)? = null,
 ) {
     interface Segment {
         @Throws(IOException::class)
@@ -107,7 +108,7 @@ class SegmentRotator(
     fun dropAudio() {
         if (!hasAudio) return
         hasAudio = false
-        aq.clear()
+        clearQueue(aq)
         pump()
     }
 
@@ -138,7 +139,7 @@ class SegmentRotator(
         ) {
             hooks.onWarning("Audio tidak menghasilkan suara, rekaman dilanjutkan tanpa audio")
             hasAudio = false
-            aq.clear()
+            clearQueue(aq)
         }
         if (syncRequested && now - lastSyncMs >= RESYNC_MS) {
             lastSyncMs = now
@@ -165,13 +166,15 @@ class SegmentRotator(
             if (!opened && !failed && videoReady && vq.isNotEmpty()) {
                 if (hasAudio && !audioReady) {
                     hasAudio = false
-                    aq.clear()
+                    clearQueue(aq)
                 }
                 pump()
             }
             if (opened && !failed) drain(true)
         } finally {
             closed = true
+            clearQueue(vq)
+            clearQueue(aq)
         }
         discardNext()
         current?.let { s ->
@@ -229,8 +232,20 @@ class SegmentRotator(
                 pick = audio
             }
             if (pick.video) vq.removeFirst() else aq.removeFirst()
-            if (!process(pick)) return
+            val ok = process(pick)
+            recycle(pick.data)
+            if (!ok) return
         }
+    }
+
+    private fun clearQueue(q: ArrayDeque<Sample>) {
+        while (q.isNotEmpty()) {
+            recycle(q.removeFirst().data)
+        }
+    }
+
+    private fun recycle(data: ByteArray) {
+        recycler?.invoke(data)
     }
 
     private fun process(s: Sample): Boolean {

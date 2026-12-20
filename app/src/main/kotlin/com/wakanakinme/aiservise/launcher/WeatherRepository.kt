@@ -257,7 +257,7 @@ object WeatherRepository {
                 connectTimeout = 7000
                 readTimeout = 7000
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "WakanaKinme/1.9.26")
+                setRequestProperty("User-Agent", "WakanaKinme/1.9.30")
             }
             if (conn.responseCode !in 200..299) return null
             val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }

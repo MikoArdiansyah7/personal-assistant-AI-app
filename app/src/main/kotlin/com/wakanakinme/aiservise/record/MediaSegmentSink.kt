@@ -14,7 +14,9 @@ internal class MediaSegmentSink(
     private val folderUri: String,
     private val split: Boolean,
     private val sessionStartMs: Long,
-    private val notes: Notes
+    private val notes: Notes,
+    private val indexOffset: Int = 0,
+    private val forcePartSuffix: Boolean = false,
 ) : SegmentRotator.Sink {
 
     interface Notes {
@@ -39,10 +41,12 @@ internal class MediaSegmentSink(
     @Throws(IOException::class)
     override fun open(index: Int): SegmentRotator.Segment {
         val vf = videoFormat ?: throw IOException("format video belum ada")
-        val name = RecorderMath.fileName(sessionStartMs, index + 1, split)
+        val globalIdx = indexOffset + index
+        val usePart = split || forcePartSuffix || globalIdx > 0
+        val name = RecorderMath.fileName(sessionStartMs, globalIdx + 1, usePart)
         val af = audioFormat
         val (doc, m, vt, at) = createMuxer(name, vf, af)
-        notes.onFileName(index, name)
+        notes.onFileName(globalIdx, name)
         return Seg(name, vf, doc, m, vt, at)
     }
 
@@ -127,7 +131,7 @@ internal class MediaSegmentSink(
                 return
             }
 
-            pending.add(BufferedSample(video, data, size, relPtsUs, flags))
+            pending.add(BufferedSample(video, data.copyOf(size), size, relPtsUs, flags))
             if (video) pendingVideoCount++ else pendingHasAudio = true
 
             if (pendingVideoCount > 0 && pendingHasAudio) {

@@ -20,6 +20,12 @@ class AvSync {
         known = true
     }
 
+    @Synchronized
+    fun reset() {
+        known = false
+        shiftUs = 0L
+    }
+
     companion object {
         private const val SAME_CLOCK_US = 3_000_000L
         private const val VIDEO_LATENCY_US = 100_000L

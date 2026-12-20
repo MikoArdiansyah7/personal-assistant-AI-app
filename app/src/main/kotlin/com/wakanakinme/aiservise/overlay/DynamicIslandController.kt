@@ -104,6 +104,9 @@ class DynamicIslandController(private val ctx: Context) :
     private var displayMirroring = false
     private var notifMirroring = false
     private var osRecordingActive = false
+    @Volatile private var shellMirroring = false
+    @Volatile private var shellMirrorChecking = false
+    private var lastShellMirrorCheckMs = 0L
 
     private var tDownX = 0f
     private var tDownY = 0f
@@ -159,10 +162,16 @@ class DynamicIslandController(private val ctx: Context) :
     private val statsTick = object : Runnable {
         override fun run() {
             if (!shown) return
+            if (previewModeOverride == null && prefs.launcherDexModeEnabled()) {
+                syncIslandVisibility()
+                main.postDelayed(this, 2400L)
+                return
+            }
             val iv = island
             val isExp = iv?.mode == DynamicIslandView.MODE_EXPANDED
             pushSystemStats(measureRam = isExp)
             evaluateMediaState()
+            maybeCheckShellMirroring()
             main.postDelayed(this, if (isExp) 900L else 1600L)
         }
     }
@@ -287,8 +296,9 @@ class DynamicIslandController(private val ctx: Context) :
 
     private fun syncIslandVisibility() {
         val iv = island ?: return
+        val hiddenForDex = (previewModeOverride == null) && prefs.launcherDexModeEnabled()
         val modeEnabled = (previewModeOverride != null) || isModeEnabled(anchor.orientationMode)
-        val shouldHide = !modeEnabled || hiddenForShot || hiddenForCapture || (RecorderService.running && !prefs.showOverlayOnRecord())
+        val shouldHide = hiddenForDex || !modeEnabled || hiddenForShot || hiddenForCapture || (RecorderService.running && !prefs.showOverlayOnRecord())
         if (shouldHide) {
             if (iv.mode == DynamicIslandView.MODE_EXPANDED && !hiddenForCapture) onCollapse()
             if (iv.visibility != View.GONE) iv.visibility = View.GONE
@@ -469,11 +479,49 @@ class DynamicIslandController(private val ctx: Context) :
     private fun refreshMirrorIndicator() {
         displayMirroring = ScreenMirrorDetector.hasActiveMirrorDisplay(dm)
         notifMirroring = WakanaNotificationService.Bridge.screenShareActive
+        maybeCheckShellMirroring(force = true)
         syncMirrorStateToView()
     }
 
+    private fun maybeCheckShellMirroring(force: Boolean = false) {
+        if (!shown || !prefs.islandShowRecorderDot() || prefs.launcherDexModeEnabled()) {
+            if (shellMirroring) {
+                shellMirroring = false
+                syncMirrorStateToView()
+            }
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastShellMirrorCheckMs < 4000L) return
+        if (shellMirrorChecking) return
+        lastShellMirrorCheckMs = now
+        shellMirrorChecking = true
+        val appCtx = ctx.applicationContext
+        val ownPkg = appCtx.packageName
+        Thread({
+            val active = try {
+                ScreenMirrorDetector.hasActiveScrcpyOrMirrorViaShell(appCtx, ownPkg)
+            } catch (_: Throwable) {
+                false
+            } finally {
+                shellMirrorChecking = false
+            }
+            main.post {
+                if (!shown) return@post
+                if (shellMirroring != active) {
+                    shellMirroring = active
+                    syncMirrorStateToView()
+                }
+            }
+        }, "wk-mirror-check").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+            start()
+        }
+    }
+
     private fun syncMirrorStateToView() {
-        island?.setScreenMirroring(displayMirroring || notifMirroring || osRecordingActive)
+        island?.setScreenMirroring(displayMirroring || notifMirroring || osRecordingActive || shellMirroring)
     }
 
     private fun registerOsScreenRecordingCallback() {

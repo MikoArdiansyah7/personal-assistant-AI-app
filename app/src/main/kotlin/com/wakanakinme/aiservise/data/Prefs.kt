@@ -295,6 +295,8 @@ class Prefs private constructor(context: Context) {
     fun setIslandMediaVideoApps(v: Boolean) = setBool("island_media_video_apps", v)
     fun islandShowRecorderDot(): Boolean = bool("island_show_recorder_dot", true)
     fun setIslandShowRecorderDot(v: Boolean) = setBool("island_show_recorder_dot", v)
+    fun islandRecDotAlwaysOn(): Boolean = bool("island_rec_dot_always_on", false)
+    fun setIslandRecDotAlwaysOn(v: Boolean) = setBool("island_rec_dot_always_on", v)
     fun islandShowFps(): Boolean = bool("island_show_fps", true)
     fun setIslandShowFps(v: Boolean) = setBool("island_show_fps", v)
 
@@ -769,6 +771,157 @@ class Prefs private constructor(context: Context) {
         setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
     }
 
+    // ---- horizontal desktop mode (Samsung DeX / Windows style, independent from vertical) ----
+    /** Manual toggle only: 0 = Mode HP (Berdiri, default), 1 = Mode DeX (Desktop Horizontal) */
+    fun launcherDesktopMode(): Int = if (integer("launcher_desktop_mode", 0) == 1) 1 else 0
+    fun setLauncherDesktopMode(v: Int) = setInt("launcher_desktop_mode", if (v == 1) 1 else 0)
+
+    fun launcherDexModeEnabled(): Boolean = launcherDesktopMode() == 1
+    fun setLauncherDexModeEnabled(enabled: Boolean) = setLauncherDesktopMode(if (enabled) 1 else 0)
+
+    /** 0 = Tengah (Windows 11), 1 = Kiri (Samsung DeX) */
+    fun launcherDesktopTaskbarAlign(): Int = integer("launcher_desktop_taskbar_align", 0).coerceIn(0, 1)
+    fun setLauncherDesktopTaskbarAlign(v: Int) = setInt("launcher_desktop_taskbar_align", v.coerceIn(0, 1))
+
+    fun launcherDesktopOpenAsFreeform(): Boolean = bool("launcher_desktop_open_freeform", true)
+    fun setLauncherDesktopOpenAsFreeform(v: Boolean) = setBool("launcher_desktop_open_freeform", v)
+
+    fun launcherDesktopShowWidgetPane(): Boolean = bool("launcher_desktop_show_widget_pane", true)
+    fun setLauncherDesktopShowWidgetPane(v: Boolean) = setBool("launcher_desktop_show_widget_pane", v)
+
+    fun launcherDesktopPinnedCustomized(): Boolean = bool("launcher_desktop_pinned_custom", false)
+    fun launcherDesktopPinnedApps(): List<String> =
+        str("launcher_desktop_pinned_pkgs", "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(30)
+
+    fun setLauncherDesktopPinnedApps(pkgs: List<String>) {
+        setBool("launcher_desktop_pinned_custom", true)
+        setStr(
+            "launcher_desktop_pinned_pkgs",
+            pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(30).joinToString(","),
+        )
+    }
+
+    fun launcherDesktopTaskbarCustomized(): Boolean = bool("launcher_desktop_taskbar_custom", false)
+    fun launcherDesktopTaskbarApps(): List<String> =
+        str("launcher_desktop_taskbar_pkgs", "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(8)
+
+    fun setLauncherDesktopTaskbarApps(pkgs: List<String>) {
+        setBool("launcher_desktop_taskbar_custom", true)
+        setStr(
+            "launcher_desktop_taskbar_pkgs",
+            pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8).joinToString(","),
+        )
+    }
+
+    fun launcherDesktopAppPosMap(): Map<String, Pair<Int, Int>> {
+        val raw = str("launcher_desktop_app_pos_map", "")
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Pair<Int, Int>>()
+        for (item in raw.split(",")) {
+            val eq = item.indexOf('=')
+            if (eq <= 0 || eq == item.lastIndex) continue
+            val pkg = item.substring(0, eq).trim()
+            val parts = item.substring(eq + 1).split(":")
+            if (pkg.isEmpty() || parts.size != 2) continue
+            val col = parts[0].toIntOrNull()?.coerceIn(0, 11) ?: continue
+            val row = parts[1].toIntOrNull()?.coerceIn(0, 7) ?: continue
+            out[pkg] = col to row
+        }
+        return out
+    }
+
+    fun saveLauncherDesktopAppPosMap(map: Map<String, Pair<Int, Int>>) {
+        setStr(
+            "launcher_desktop_app_pos_map",
+            map.entries.joinToString(",") { (pkg, pos) ->
+                "$pkg=${pos.first.coerceIn(0, 11)}:${pos.second.coerceIn(0, 7)}"
+            },
+        )
+    }
+
+    fun launcherDesktopWidgetsCustomized(): Boolean = bool("launcher_desktop_widgets_custom", false)
+    fun launcherDesktopWidgets(): List<String> {
+        if (!launcherDesktopWidgetsCustomized()) {
+            return listOf("clock_row", "weather", "specs44", "waifu")
+        }
+        val raw = str("launcher_desktop_widgets", "")
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    fun setLauncherDesktopWidgets(ids: List<String>) {
+        setBool("launcher_desktop_widgets_custom", true)
+        setStr("launcher_desktop_widgets", ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
+    }
+
+    fun resetLauncherDesktopLayout() {
+        sp.edit()
+            .remove("launcher_desktop_pinned_custom")
+            .remove("launcher_desktop_pinned_pkgs")
+            .remove("launcher_desktop_taskbar_custom")
+            .remove("launcher_desktop_taskbar_pkgs")
+            .remove("launcher_desktop_app_pos_map")
+            .remove("launcher_desktop_widgets_custom")
+            .remove("launcher_desktop_widgets")
+            .putBoolean("launcher_desktop_show_widget_pane", true)
+            .apply()
+    }
+
+    // ---- desktop live wallpaper (folder via SAF, eco RAM/CPU/battery) ----
+    fun desktopLiveWpEnabled(): Boolean = bool("desktop_live_wp_enabled", false)
+    fun setDesktopLiveWpEnabled(v: Boolean) = setBool("desktop_live_wp_enabled", v)
+
+    fun desktopLiveWpFolderUri(): String = str("desktop_live_wp_folder_uri", "")
+    fun setDesktopLiveWpFolderUri(v: String) = setStr("desktop_live_wp_folder_uri", v)
+
+    fun desktopLiveWpFolderName(): String = str("desktop_live_wp_folder_name", "")
+    fun setDesktopLiveWpFolderName(v: String) = setStr("desktop_live_wp_folder_name", v)
+
+    /** 0 = Hemat Ekstra (RGB_565, <=1280px, no motion, strict auto-pause), 1 = Seimbang (<=1920px, smooth fade) */
+    fun desktopLiveWpEcoMode(): Int = integer("desktop_live_wp_eco_mode", 0).coerceIn(0, 1)
+    fun setDesktopLiveWpEcoMode(v: Int) = setInt("desktop_live_wp_eco_mode", v.coerceIn(0, 1))
+
+    /** 0 = Semua (Foto & Video), 1 = Foto Saja, 2 = Video Saja */
+    fun desktopLiveWpMediaFilter(): Int = integer("desktop_live_wp_media_filter", 0).coerceIn(0, 2)
+    fun setDesktopLiveWpMediaFilter(v: Int) = setInt("desktop_live_wp_media_filter", v.coerceIn(0, 2))
+
+    /** Slideshow interval in seconds (images only). Allowed: 8..300 */
+    fun desktopLiveWpIntervalSec(): Int = integer("desktop_live_wp_interval_sec", 20).coerceIn(8, 300)
+    fun setDesktopLiveWpIntervalSec(v: Int) = setInt("desktop_live_wp_interval_sec", v.coerceIn(8, 300))
+
+    fun desktopLiveWpShuffle(): Boolean = bool("desktop_live_wp_shuffle", false)
+    fun setDesktopLiveWpShuffle(v: Boolean) = setBool("desktop_live_wp_shuffle", v)
+
+    /** Pause live video / slideshow when battery saver is on or battery <= 15% unplugged */
+    fun desktopLiveWpPauseLowPower(): Boolean = bool("desktop_live_wp_pause_low_power", true)
+    fun setDesktopLiveWpPauseLowPower(v: Boolean) = setBool("desktop_live_wp_pause_low_power", v)
+
+    /** Pause video decoding when Start Menu or dialogs cover the Desktop */
+    fun desktopLiveWpPauseOnMenu(): Boolean = bool("desktop_live_wp_pause_on_menu", true)
+    fun setDesktopLiveWpPauseOnMenu(v: Boolean) = setBool("desktop_live_wp_pause_on_menu", v)
+
+    /** Subtle dark scrim opacity (0..70 %) for desktop icon readability */
+    fun desktopLiveWpScrimPct(): Int = integer("desktop_live_wp_scrim_pct", 34).coerceIn(0, 70)
+    fun setDesktopLiveWpScrimPct(v: Int) = setInt("desktop_live_wp_scrim_pct", v.coerceIn(0, 70))
+
+    fun clearDesktopLiveWpFolder() {
+        sp.edit()
+            .remove("desktop_live_wp_folder_uri")
+            .remove("desktop_live_wp_folder_name")
+            .putBoolean("desktop_live_wp_enabled", false)
+            .apply()
+    }
+
     // ---- freeform floating window launcher ----
     /** 0 = Mini, 1 = Kecil (default), 2 = Sedang, 3 = Besar, 4 = Kustom dp */
     fun freeformPreset(): Int {
@@ -810,6 +963,46 @@ class Prefs private constructor(context: Context) {
         setStr(
             "freeform_deck_packages",
             pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5).joinToString(","),
+        )
+    }
+
+    /** Automatically match portrait apps (tall) vs landscape games (wide 16:9) in Freeform windows */
+    fun freeformAutoOrient(): Boolean = bool("freeform_auto_orient", true)
+    fun setFreeformAutoOrient(v: Boolean) = setBool("freeform_auto_orient", v)
+
+    /** Force ALL apps launched in Freeform & Mode DeX into horizontal landscape orientation */
+    fun freeformForceAllHorizontal(): Boolean = bool("freeform_force_all_horizontal", true)
+    fun setFreeformForceAllHorizontal(v: Boolean) = setBool("freeform_force_all_horizontal", v)
+
+    /** Show draggable Windows-style (_, □, ✕) floating control bar for Freeform windows */
+    fun freeformControlBarEnabled(): Boolean = bool("freeform_control_bar", true)
+    fun setFreeformControlBarEnabled(v: Boolean) = setBool("freeform_control_bar", v)
+
+    /** Per-app Freeform orientation override: 0 = Auto, 1 = Vertikal, 2 = Horizontal */
+    fun freeformAppOrientOverrideMap(): Map<String, Int> {
+        val raw = str("freeform_app_orient_map", "")
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for (item in raw.split(",")) {
+            val eq = item.indexOf('=')
+            if (eq <= 0 || eq == item.lastIndex) continue
+            val pkg = item.substring(0, eq).trim()
+            val mode = item.substring(eq + 1).trim().toIntOrNull()?.coerceIn(0, 2) ?: continue
+            if (pkg.isNotEmpty() && mode != 0) out[pkg] = mode
+        }
+        return out
+    }
+
+    fun freeformAppOrientOverride(pkg: String): Int =
+        freeformAppOrientOverrideMap()[pkg] ?: 0
+
+    fun setFreeformAppOrientOverride(pkg: String, mode: Int) {
+        val next = LinkedHashMap(freeformAppOrientOverrideMap())
+        val clamped = mode.coerceIn(0, 2)
+        if (clamped == 0) next.remove(pkg) else next[pkg] = clamped
+        setStr(
+            "freeform_app_orient_map",
+            next.entries.joinToString(",") { "${it.key}=${it.value}" },
         )
     }
 

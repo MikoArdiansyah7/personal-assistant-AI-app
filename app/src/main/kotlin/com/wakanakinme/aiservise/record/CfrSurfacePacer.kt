@@ -20,7 +20,7 @@ import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.locks.LockSupport
+import kotlin.math.max
 
 /**
  * Enforces strict Constant Frame Rate (CFR) screen capture using an EGL14 + GLES20 pipeline.
@@ -54,6 +54,7 @@ internal class CfrSurfacePacer(
 
     private val running = AtomicBoolean(false)
     private val frameAvailable = AtomicBoolean(false)
+    private val frameSignal = Object()
     private val initReady = CountDownLatch(1)
 
     @Volatile
@@ -88,6 +89,9 @@ internal class CfrSurfacePacer(
 
     fun stop() {
         running.set(false)
+        synchronized(frameSignal) {
+            frameSignal.notifyAll()
+        }
         val t = glThread
         glThread = null
         if (t != null) {
@@ -169,7 +173,12 @@ internal class CfrSurfacePacer(
 
             val st = SurfaceTexture(texId).apply {
                 setDefaultBufferSize(width, height)
-                setOnFrameAvailableListener({ frameAvailable.set(true) }, cbHandler)
+                setOnFrameAvailableListener({
+                    frameAvailable.set(true)
+                    synchronized(frameSignal) {
+                        frameSignal.notifyAll()
+                    }
+                }, cbHandler)
             }
             surfaceTexture = st
             inputSurface = Surface(st)
@@ -202,19 +211,47 @@ internal class CfrSurfacePacer(
             initReady.countDown()
 
             val intervalNs = 1_000_000_000L / targetFps
-            val idleKeepaliveNs = 120_000_000L
-            val startNs = System.nanoTime()
-            var frameIndex = 0L
+            val idleKeepaliveNs = 250_000_000L
+            var nextTickNs = System.nanoTime()
             var gotFirstFrame = false
             var lastDrawNs = 0L
+            var lastPtsNs = 0L
 
             while (running.get()) {
-                val targetTimeNs = startNs + frameIndex * intervalNs
-                val waitNs = targetTimeNs - System.nanoTime()
-                if (waitNs > 250_000L) {
-                    LockSupport.parkNanos(waitNs)
+                val nowNs = System.nanoTime()
+                val hasPending = frameAvailable.get()
+                if (!hasPending && gotFirstFrame) {
+                    val sinceDrawNs = nowNs - lastDrawNs
+                    val remainingIdleNs = idleKeepaliveNs - sinceDrawNs
+                    if (remainingIdleNs > 1_000_000L) {
+                        val ms = remainingIdleNs / 1_000_000L
+                        val ns = (remainingIdleNs % 1_000_000L).toInt()
+                        synchronized(frameSignal) {
+                            if (running.get() && !frameAvailable.get()) {
+                                try {
+                                    frameSignal.wait(ms, ns)
+                                } catch (_: InterruptedException) {
+                                }
+                            }
+                        }
+                        if (!running.get()) break
+                    }
+                } else {
+                    val waitNs = nextTickNs - nowNs
+                    if (waitNs > 500_000L) {
+                        val ms = waitNs / 1_000_000L
+                        val ns = (waitNs % 1_000_000L).toInt()
+                        synchronized(frameSignal) {
+                            if (running.get()) {
+                                try {
+                                    frameSignal.wait(ms, ns)
+                                } catch (_: InterruptedException) {
+                                }
+                            }
+                        }
+                        if (!running.get()) break
+                    }
                 }
-                if (!running.get()) break
 
                 val hasNewFrame = frameAvailable.getAndSet(false)
                 if (hasNewFrame) {
@@ -227,17 +264,20 @@ internal class CfrSurfacePacer(
                     }
                 }
 
-                // Swap every CFR tick while screen content changes, and throttle to ~8fps keepalive on idle screens.
-                val elapsedSinceDraw = targetTimeNs - lastDrawNs
+                val renderNowNs = System.nanoTime()
+                val elapsedSinceDraw = renderNowNs - lastDrawNs
                 if (gotFirstFrame && (hasNewFrame || lastDrawNs == 0L || elapsedSinceDraw >= idleKeepaliveNs)) {
+                    val ptsNs = if (lastPtsNs == 0L) renderNowNs else max(lastPtsNs + 1_000_000L, renderNowNs)
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-                    EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, targetTimeNs)
+                    EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsNs)
                     EGL14.eglSwapBuffers(eglDisplay, eglSurface)
-                    lastDrawNs = targetTimeNs
+                    lastPtsNs = ptsNs
+                    lastDrawNs = renderNowNs
                     renderedFrames++
                     onFramePaced?.invoke()
                 }
-                frameIndex++
+                // Snap nextTickNs forward so slow frames never cause a 100%-CPU catch-up spin burst.
+                nextTickNs = max(nextTickNs + intervalNs, System.nanoTime())
             }
         } catch (t: Throwable) {
             initError = t

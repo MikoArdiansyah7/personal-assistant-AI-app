@@ -4,6 +4,8 @@ import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
@@ -26,18 +28,25 @@ import kotlin.math.roundToInt
 
 /**
  * Launches up to 5 installed active apps simultaneously in Android Freeform (floating pop-up window)
- * mode with customizable bounds and staggered placements using ActivityOptions + Intent.
+ * mode with smart per-app orientation sizing (tall for vertical apps, wide 16:9 for horizontal games)
+ * and optional Windows-style floating controls (_, □, ✕, ⇄).
  * Never sets FLAG_ACTIVITY_LAUNCH_ADJACENT so OEMs launch floating pop-ups rather than split screen.
  */
 object FreeformWindowLauncher {
+    const val WINDOWING_MODE_FULLSCREEN = 1
     const val WINDOWING_MODE_FREEFORM = 5
     const val MAX_MULTI_APPS = 5
 
     const val MIN_CUSTOM_WIDTH_DP = 120
-    const val MIN_CUSTOM_HEIGHT_DP = 150
+    const val MIN_CUSTOM_HEIGHT_DP = 140
 
     val PRESET_LABELS = listOf("Mini", "Kecil", "Sedang", "Besar", "Kustom")
     val ANCHOR_LABELS = listOf("Tengah", "Kiri Atas", "Kanan Atas", "Kiri Bawah", "Kanan Bawah")
+
+    enum class AppOrientation {
+        PORTRAIT,
+        LANDSCAPE,
+    }
 
     data class BoundsSpec(
         val rect: Rect,
@@ -45,6 +54,7 @@ object FreeformWindowLauncher {
         val screenHeightPx: Int,
         val widthDp: Int,
         val heightDp: Int,
+        val orientation: AppOrientation = AppOrientation.PORTRAIT,
     )
 
     data class LaunchOutcome(
@@ -66,45 +76,153 @@ object FreeformWindowLauncher {
         }
     }
 
-    fun computeBounds(ctx: Context): BoundsSpec {
+    /**
+     * Detects whether a target app/game naturally runs in horizontal (landscape) or vertical (portrait).
+     * Order: user per-app override -> ActivityInfo.screenOrientation -> ApplicationInfo game category.
+     */
+    @Suppress("DEPRECATION")
+    fun detectAppOrientation(
+        ctx: Context,
+        packageName: String,
+        activityName: String = "",
+    ): AppOrientation {
+        val prefs = Prefs.get(ctx)
+        // Respect explicit per-app manual override (e.g. from the ⇄ button) first
+        when (prefs.freeformAppOrientOverride(packageName)) {
+            1 -> return AppOrientation.PORTRAIT
+            2 -> return AppOrientation.LANDSCAPE
+        }
+        // Global mandatory horizontal mode for ALL apps
+        if (prefs.freeformForceAllHorizontal()) {
+            return AppOrientation.LANDSCAPE
+        }
+        if (!prefs.freeformAutoOrient()) {
+            return AppOrientation.PORTRAIT
+        }
+        val pm = ctx.packageManager
+        try {
+            val resolvedActivity = if (activityName.isNotBlank()) {
+                pm.getActivityInfo(ComponentName(packageName, activityName), 0)
+            } else {
+                pm.getLaunchIntentForPackage(packageName)?.resolveActivityInfo(pm, 0)
+            }
+            if (resolvedActivity != null) {
+                when (resolvedActivity.screenOrientation) {
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+                    -> return AppOrientation.LANDSCAPE
+
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+                    ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT,
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+                    -> return AppOrientation.PORTRAIT
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        // Fallback for Unity/Unreal/Flutter games that declare UNSPECIFIED/FULL_SENSOR
+        return try {
+            val appInfo = pm.getApplicationInfo(packageName, 0)
+            val isGame = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                appInfo.category == ApplicationInfo.CATEGORY_GAME) ||
+                ((appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0)
+            if (isGame) AppOrientation.LANDSCAPE else AppOrientation.PORTRAIT
+        } catch (_: Throwable) {
+            AppOrientation.PORTRAIT
+        }
+    }
+
+    fun computeBoundsForApp(
+        ctx: Context,
+        packageName: String,
+        activityName: String = "",
+    ): BoundsSpec {
+        val orient = detectAppOrientation(ctx, packageName, activityName)
+        return computeBounds(ctx, orient)
+    }
+
+    fun computeBounds(
+        ctx: Context,
+        targetOrientation: AppOrientation? = null,
+    ): BoundsSpec {
         val prefs = Prefs.get(ctx)
         val (screenW, screenH) = readScreenSizePx(ctx)
         val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
-        val landscape = screenW > screenH
-
-        val marginX = (10f * density).roundToInt()
-        val marginTop = (32f * density).roundToInt()
-        val marginBottom = (24f * density).roundToInt()
-        val maxW = max(140, screenW - marginX * 2)
-        val maxH = max(160, screenH - marginTop - marginBottom)
-        val minW = min(maxW, (MIN_CUSTOM_WIDTH_DP * density).roundToInt())
-        val minH = min(maxH, (MIN_CUSTOM_HEIGHT_DP * density).roundToInt())
-
-        val (rawW, rawH) = when (prefs.freeformPreset()) {
-            0 -> if (landscape) {
-                (screenW * 0.26f).roundToInt() to (screenH * 0.46f).roundToInt()
-            } else {
-                (screenW * 0.38f).roundToInt() to (screenH * 0.30f).roundToInt()
-            }
-            1 -> if (landscape) {
-                (screenW * 0.34f).roundToInt() to (screenH * 0.58f).roundToInt()
-            } else {
-                (screenW * 0.48f).roundToInt() to (screenH * 0.40f).roundToInt()
-            }
-            2 -> if (landscape) {
-                (screenW * 0.44f).roundToInt() to (screenH * 0.70f).roundToInt()
-            } else {
-                (screenW * 0.60f).roundToInt() to (screenH * 0.50f).roundToInt()
-            }
-            3 -> if (landscape) {
-                (screenW * 0.58f).roundToInt() to (screenH * 0.84f).roundToInt()
-            } else {
-                (screenW * 0.78f).roundToInt() to (screenH * 0.66f).roundToInt()
-            }
-            else -> (prefs.freeformWidthDp() * density).roundToInt() to
-                (prefs.freeformHeightDp() * density).roundToInt()
+        val hostLandscape = screenW > screenH
+        val orient = targetOrientation ?: if (prefs.freeformForceAllHorizontal()) {
+            AppOrientation.LANDSCAPE
+        } else {
+            AppOrientation.PORTRAIT
         }
 
+        val marginX = (10f * density).roundToInt()
+        val marginTop = (40f * density).roundToInt()
+        val marginBottom = (24f * density).roundToInt()
+        val maxW = max(140, screenW - marginX * 2)
+        val maxH = max(140, screenH - marginTop - marginBottom)
+
+        val (rawW, rawH) = if (prefs.freeformPreset() == 4) {
+            (prefs.freeformWidthDp() * density).roundToInt() to
+                (prefs.freeformHeightDp() * density).roundToInt()
+        } else if (orient == AppOrientation.LANDSCAPE) {
+            // Anti-zoom horizontal viewport: wide enough in dp so Android does NOT zoom/clip UI
+            // while still leaving clear margins so the app floats cleanly above the screen.
+            if (hostLandscape) {
+                val targetW = when (prefs.freeformPreset()) {
+                    0 -> (screenW * 0.56f).roundToInt()
+                    1 -> (screenW * 0.64f).roundToInt()
+                    2 -> (screenW * 0.72f).roundToInt()
+                    else -> (screenW * 0.80f).roundToInt()
+                }.coerceIn((360f * density).roundToInt().coerceAtMost(maxW), maxW)
+                val targetH = (targetW / 1.78f).roundToInt()
+                    .coerceIn((200f * density).roundToInt().coerceAtMost(maxH), maxH)
+                val finalW = min(maxW, (targetH * 1.78f).roundToInt())
+                finalW to targetH
+            } else {
+                // On portrait phone screen: use generous width (86-97%) so app renders complete
+                // horizontal UI un-zoomed while leaving 65-78% of the vertical screen free.
+                val (targetW, ratio) = when (prefs.freeformPreset()) {
+                    0 -> (screenW * 0.86f).roundToInt() to 1.78f
+                    1 -> (screenW * 0.94f).roundToInt() to 1.70f
+                    2 -> (screenW * 0.96f).roundToInt() to 1.48f
+                    else -> (screenW * 0.97f).roundToInt() to 1.32f
+                }
+                val safeW = targetW.coerceIn((280f * density).roundToInt().coerceAtMost(maxW), maxW)
+                val targetH = (safeW / ratio).roundToInt()
+                    .coerceIn((168f * density).roundToInt().coerceAtMost(maxH), maxH)
+                safeW to targetH
+            }
+        } else {
+            // Vertical app (chat / social / tools): ALWAYS compact tall ratio (~9:15.5)
+            val targetW = if (hostLandscape) {
+                when (prefs.freeformPreset()) {
+                    0 -> (screenW * 0.20f).roundToInt()
+                    1 -> (screenW * 0.25f).roundToInt()
+                    2 -> (screenW * 0.31f).roundToInt()
+                    else -> (screenW * 0.38f).roundToInt()
+                }
+            } else {
+                when (prefs.freeformPreset()) {
+                    0 -> (screenW * 0.40f).roundToInt()
+                    1 -> (screenW * 0.48f).roundToInt()
+                    2 -> (screenW * 0.58f).roundToInt()
+                    else -> (screenW * 0.72f).roundToInt()
+                }
+            }.coerceIn((MIN_CUSTOM_WIDTH_DP * density).roundToInt().coerceAtMost(maxW), maxW)
+            val targetH = (targetW * 1.65f).roundToInt()
+                .coerceIn((MIN_CUSTOM_HEIGHT_DP * density).roundToInt().coerceAtMost(maxH), maxH)
+            val finalW = min(targetW, (targetH / 1.45f).roundToInt()).coerceAtLeast(
+                (MIN_CUSTOM_WIDTH_DP * density).roundToInt().coerceAtMost(maxW),
+            )
+            finalW to targetH
+        }
+
+        val minW = min(maxW, (MIN_CUSTOM_WIDTH_DP * density).roundToInt())
+        val minH = min(maxH, ((if (orient == AppOrientation.LANDSCAPE) 110 else MIN_CUSTOM_HEIGHT_DP) * density).roundToInt())
         val w = rawW.coerceIn(minW, maxW)
         val h = rawH.coerceIn(minH, maxH)
 
@@ -127,57 +245,60 @@ object FreeformWindowLauncher {
             screenHeightPx = screenH,
             widthDp = (w / density).roundToInt(),
             heightDp = (h / density).roundToInt(),
+            orientation = orient,
         )
     }
 
     /**
-     * Computes staggered Samsung-style floating pop-up bounds for launching up to 5 apps at once.
+     * Computes staggered Samsung-style floating pop-up bounds for launching up to 5 apps at once,
+     * preserving each app's natural vertical vs horizontal aspect ratio.
      */
-    fun computeDeckBounds(ctx: Context, index: Int, totalCount: Int): BoundsSpec {
-        if (totalCount <= 1) return computeBounds(ctx)
+    fun computeDeckBounds(
+        ctx: Context,
+        index: Int,
+        totalCount: Int,
+        packageName: String = "",
+        activityName: String = "",
+    ): BoundsSpec {
+        val orient = if (packageName.isNotBlank()) {
+            detectAppOrientation(ctx, packageName, activityName)
+        } else {
+            AppOrientation.PORTRAIT
+        }
+        if (totalCount <= 1) return computeBounds(ctx, orient)
 
         val prefs = Prefs.get(ctx)
         val (screenW, screenH) = readScreenSizePx(ctx)
         val density = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
-        val landscape = screenW > screenH
+        val hostLandscape = screenW > screenH
 
         val marginX = (8f * density).roundToInt()
-        val marginTop = (30f * density).roundToInt()
+        val marginTop = (38f * density).roundToInt()
         val marginBottom = (22f * density).roundToInt()
         val maxW = max(130, screenW - marginX * 2)
-        val maxH = max(150, screenH - marginTop - marginBottom)
-        val minW = min(maxW, (110f * density).roundToInt())
-        val minH = min(maxH, (140f * density).roundToInt())
+        val maxH = max(130, screenH - marginTop - marginBottom)
 
-        val (rawW, rawH) = when (prefs.freeformPreset()) {
-            0 -> if (landscape) {
-                (screenW * 0.24f).roundToInt() to (screenH * 0.40f).roundToInt()
-            } else {
-                (screenW * 0.34f).roundToInt() to (screenH * 0.24f).roundToInt()
-            }
-            1 -> if (landscape) {
-                (screenW * 0.30f).roundToInt() to (screenH * 0.48f).roundToInt()
-            } else {
-                (screenW * 0.42f).roundToInt() to (screenH * 0.30f).roundToInt()
-            }
-            2 -> if (landscape) {
-                (screenW * 0.38f).roundToInt() to (screenH * 0.58f).roundToInt()
-            } else {
-                (screenW * 0.52f).roundToInt() to (screenH * 0.36f).roundToInt()
-            }
-            3 -> if (landscape) {
-                (screenW * 0.48f).roundToInt() to (screenH * 0.70f).roundToInt()
-            } else {
-                (screenW * 0.66f).roundToInt() to (screenH * 0.46f).roundToInt()
-            }
-            else -> (prefs.freeformWidthDp() * density).roundToInt() to
-                (prefs.freeformHeightDp() * density).roundToInt()
+        val scale = when (prefs.freeformPreset()) {
+            0 -> 0.80f
+            1 -> 0.88f
+            2 -> 0.96f
+            3 -> 1.0f
+            else -> 0.90f
         }
+        val base = computeBounds(ctx, orient)
+        val w = (base.rect.width() * scale).roundToInt()
+            .coerceIn(min(maxW, (110f * density).roundToInt()), maxW)
+        val h = if (orient == AppOrientation.LANDSCAPE) {
+            (w / 1.78f).roundToInt().coerceIn(min(maxH, (104f * density).roundToInt()), maxH)
+        } else if (prefs.freeformPreset() == 4) {
+            (base.rect.height() * scale).roundToInt().coerceIn(min(maxH, (130f * density).roundToInt()), maxH)
+        } else {
+            (w * 1.60f).roundToInt().coerceIn(min(maxH, (140f * density).roundToInt()), maxH)
+        }
+        val clampedW = if (hostLandscape) w else w.coerceAtMost(maxW)
 
-        val w = rawW.coerceIn(minW, maxW)
-        val h = rawH.coerceIn(minH, maxH)
-        val rightEdge = max(marginX, screenW - marginX - w)
-        val centerX = ((screenW - w) / 2).coerceIn(marginX, rightEdge)
+        val rightEdge = max(marginX, screenW - marginX - clampedW)
+        val centerX = ((screenW - clampedW) / 2).coerceIn(marginX, rightEdge)
         val bottomEdge = max(marginTop, screenH - marginBottom - h)
         val midY = (marginTop + (maxH - h) / 2).coerceIn(marginTop, bottomEdge)
         val stepY = (24f * density).roundToInt()
@@ -190,19 +311,20 @@ object FreeformWindowLauncher {
             else -> rightEdge to bottomEdge
         }
 
-        val rect = Rect(left, top, left + w, top + h)
+        val rect = Rect(left, top, left + clampedW, top + h)
         return BoundsSpec(
             rect = rect,
             screenWidthPx = screenW,
             screenHeightPx = screenH,
-            widthDp = (w / density).roundToInt(),
+            widthDp = (clampedW / density).roundToInt(),
             heightDp = (h / density).roundToInt(),
+            orientation = orient,
         )
     }
 
-    fun buildFreeformOptionsBundle(bounds: Rect): Bundle {
+    private fun buildWindowingOptionsBundle(windowingMode: Int, bounds: Rect?): Bundle {
         val opts = ActivityOptions.makeBasic()
-        if (Build.VERSION.SDK_INT >= 24) {
+        if (Build.VERSION.SDK_INT >= 24 && bounds != null) {
             opts.setLaunchBounds(bounds)
         }
         if (Build.VERSION.SDK_INT >= 26) {
@@ -216,14 +338,17 @@ object FreeformWindowLauncher {
                 "setLaunchWindowingMode",
                 Int::class.javaPrimitiveType,
             )
-            m.invoke(opts, WINDOWING_MODE_FREEFORM)
+            m.invoke(opts, windowingMode)
         } catch (t: Throwable) {
             Dbg.d("freeform", "setLaunchWindowingMode reflection skip: $t")
         }
         val bundle = opts.toBundle() ?: Bundle()
-        bundle.putInt("android.activity.windowingMode", WINDOWING_MODE_FREEFORM)
+        bundle.putInt("android.activity.windowingMode", windowingMode)
         return bundle
     }
+
+    fun buildFreeformOptionsBundle(bounds: Rect): Bundle =
+        buildWindowingOptionsBundle(WINDOWING_MODE_FREEFORM, bounds)
 
     fun launchInFreeform(ctx: Context, entry: LauncherAppEntry): LaunchOutcome {
         return launchInFreeform(ctx, entry.packageName, entry.activityName, entry.label, null)
@@ -236,7 +361,7 @@ object FreeformWindowLauncher {
         label: String = packageName,
         explicitSpec: BoundsSpec? = null,
     ): LaunchOutcome {
-        val spec = explicitSpec ?: computeBounds(ctx)
+        val spec = explicitSpec ?: computeBoundsForApp(ctx, packageName, activityName)
         val pm = ctx.packageManager
         if (!IosLauncherManager.isPackageActiveAndUnfrozen(pm, packageName, activityName.ifBlank { null })) {
             return LaunchOutcome(
@@ -267,13 +392,17 @@ object FreeformWindowLauncher {
             intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         }
 
+        val orientText = if (spec.orientation == AppOrientation.LANDSCAPE) "Horizontal" else "Vertikal"
         val bundle = buildFreeformOptionsBundle(spec.rect)
         return try {
             ctx.startActivity(intent, bundle)
             RecentAppsTracker.record(ctx, packageName)
+            if (prefs.freeformControlBarEnabled()) {
+                FreeformControlBarOverlay.show(ctx, packageName, activityName, label, spec.orientation)
+            }
             LaunchOutcome(
                 success = true,
-                message = "Membuka $label dalam mode Freeform (${spec.widthDp}×${spec.heightDp} dp)",
+                message = "Freeform $orientText · $label (${spec.widthDp}×${spec.heightDp} dp)",
                 bounds = spec.rect,
             )
         } catch (t: Throwable) {
@@ -285,9 +414,12 @@ object FreeformWindowLauncher {
                 if (fallbackIntent != null) {
                     ctx.startActivity(fallbackIntent, bundle)
                     RecentAppsTracker.record(ctx, packageName)
+                    if (prefs.freeformControlBarEnabled()) {
+                        FreeformControlBarOverlay.show(ctx, packageName, activityName, label, spec.orientation)
+                    }
                     LaunchOutcome(
                         success = true,
-                        message = "Membuka $label dalam mode Freeform (${spec.widthDp}×${spec.heightDp} dp)",
+                        message = "Freeform $orientText · $label (${spec.widthDp}×${spec.heightDp} dp)",
                         bounds = spec.rect,
                     )
                 } else {
@@ -296,6 +428,40 @@ object FreeformWindowLauncher {
             } catch (t2: Throwable) {
                 Dbg.d("freeform", "launchInFreeform gagal: $t2")
                 LaunchOutcome(false, "Gagal membuka $label: ${t2.message}", spec.rect)
+            }
+        }
+    }
+
+    /**
+     * Expands an app straight into standard full-screen windowing mode (used by the □ button).
+     */
+    fun launchFullscreen(
+        ctx: Context,
+        packageName: String,
+        activityName: String = "",
+        label: String = packageName,
+    ): Boolean {
+        val pm = ctx.packageManager
+        val intent = if (activityName.isNotBlank()) {
+            Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(packageName, activityName)
+            }
+        } else {
+            pm.getLaunchIntentForPackage(packageName)
+        } ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val bundle = buildWindowingOptionsBundle(WINDOWING_MODE_FULLSCREEN, null)
+        return try {
+            ctx.startActivity(intent, bundle)
+            RecentAppsTracker.record(ctx, packageName)
+            true
+        } catch (_: Throwable) {
+            try {
+                ctx.startActivity(intent)
+                true
+            } catch (_: Throwable) {
+                false
             }
         }
     }
@@ -319,7 +485,7 @@ object FreeformWindowLauncher {
         target.forEachIndexed { idx, app ->
             val delay = idx * staggerMs
             val fire = Runnable {
-                val spec = computeDeckBounds(ctx, idx, target.size)
+                val spec = computeDeckBounds(ctx, idx, target.size, app.packageName, app.activityName)
                 val res = launchInFreeform(ctx, app.packageName, app.activityName, app.label, spec)
                 if (res.success) okCount++
                 if (idx == target.lastIndex) {
@@ -344,6 +510,23 @@ object FreeformWindowLauncher {
         return globalEnabled || hasFeature
     }
 
+    /**
+     * Tells Android WindowManager (Android 12+) to ignore portrait-only orientation locks
+     * while Mode DeX is active so ALL apps open horizontally, and safely restores normal
+     * orientation behavior when returning to Mode HP.
+     */
+    fun applyDexOrientationShellAsync(ctx: Context, forceHorizontal: Boolean) {
+        if (!ShizukuManager.hasShellAccess(ctx)) return
+        val shouldForce = forceHorizontal && Prefs.get(ctx).freeformForceAllHorizontal()
+        Thread({
+            val flag = if (shouldForce) "true" else "false"
+            ShellCommandRunner.runShell("wm set-ignore-orientation-request $flag", 2500L)
+        }, "wk-dex-orient").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     fun enableFreeformViaShellAsync(ctx: Context, onResult: (Boolean, String) -> Unit) {
         val main = Handler(Looper.getMainLooper())
         if (!ShizukuManager.hasShellAccess(ctx)) {
@@ -351,13 +534,19 @@ object FreeformWindowLauncher {
             return
         }
         Thread({
+            val forceHoriz = Prefs.get(ctx).freeformForceAllHorizontal()
+            val orientCmd = if (forceHoriz) " && wm set-ignore-orientation-request true" else ""
             val res = ShellCommandRunner.runShell(
-                "settings put global enable_freeform_support 1 && settings put global force_resizable_activities 1 && settings put global enable_non_resizable_multi_window 1",
-                4000L,
+                "settings put global enable_freeform_support 1 && settings put global force_resizable_activities 1 && settings put global enable_non_resizable_multi_window 1 && settings put global freeform_window_management 1$orientCmd",
+                4500L,
             )
             val ok = res.ok() && res.code == 0
             val msg = if (ok) {
-                "Dukungan Freeform & Multi-Window Mengambang aktif di sistem Android"
+                if (forceHoriz) {
+                    "Freeform, anti-zoom resize & wajib horizontal aktif di sistem"
+                } else {
+                    "Dukungan Freeform & Multi-Window Mengambang aktif di sistem Android"
+                }
             } else {
                 "Gagal mengaktifkan lewat shell (${res.error ?: res.out.ifBlank { "code ${res.code}" }})"
             }

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.widget.Toast
@@ -82,6 +83,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Search
@@ -220,11 +222,13 @@ class IosLauncherActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PREVIEW_ONLY = "preview_only"
         const val EXTRA_PICK_WIDGET_PHOTO = "pick_widget_photo"
+        const val EXTRA_FORCE_DESKTOP = "force_desktop"
     }
 
     private var isHomeModeState by mutableStateOf(false)
     private var pickPhotoRequestId by mutableIntStateOf(0)
     private var homeResetNonce by mutableIntStateOf(0)
+    private var forceDesktopRequestId by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -241,6 +245,17 @@ class IosLauncherActivity : ComponentActivity() {
                     isHomeMode = isHomeModeState,
                     pickPhotoRequestId = pickPhotoRequestId,
                     homeResetNonce = homeResetNonce,
+                    forceDesktopRequestId = forceDesktopRequestId,
+                    onUpdateOrientation = { mode ->
+                        val desired = if (mode == 1) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        }
+                        if (requestedOrientation != desired) {
+                            requestedOrientation = desired
+                        }
+                    },
                     onExitPreview = { finish() },
                     onOpenWakana = {
                         startActivity(Intent(this, MainActivity::class.java))
@@ -267,6 +282,11 @@ class IosLauncherActivity : ComponentActivity() {
             intent?.removeExtra(EXTRA_PICK_WIDGET_PHOTO)
             pickPhotoRequestId++
         }
+        val forceDesktop = intent?.getBooleanExtra(EXTRA_FORCE_DESKTOP, false) == true
+        if (forceDesktop) {
+            intent?.removeExtra(EXTRA_FORCE_DESKTOP)
+            forceDesktopRequestId++
+        }
         val previewOnly = intent?.getBooleanExtra(EXTRA_PREVIEW_ONLY, false) == true
         val isHomeIntent = intent?.hasCategory(Intent.CATEGORY_HOME) == true
         isHomeModeState = isHomeIntent && !previewOnly
@@ -282,6 +302,8 @@ private fun IosLauncherScreen(
     isHomeMode: Boolean,
     pickPhotoRequestId: Int,
     homeResetNonce: Int,
+    forceDesktopRequestId: Int,
+    onUpdateOrientation: (Int) -> Unit,
     onExitPreview: () -> Unit,
     onOpenWakana: () -> Unit,
 ) {
@@ -298,6 +320,19 @@ private fun IosLauncherScreen(
     var wallpaperIdx by remember { mutableIntStateOf(prefs.launcherWallpaper()) }
     var homeAliasEnabled by remember { mutableStateOf(prefs.iosLauncherHomeEnabled()) }
     var iosRecentsEnabled by remember { mutableStateOf(prefs.iosRecentsEnabled()) }
+    var dexModeEnabled by remember { mutableStateOf(prefs.launcherDexModeEnabled()) }
+    LaunchedEffect(forceDesktopRequestId) {
+        if (forceDesktopRequestId > 0) {
+            dexModeEnabled = true
+            prefs.setLauncherDexModeEnabled(true)
+            com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+        }
+    }
+    LaunchedEffect(dexModeEnabled) {
+        onUpdateOrientation(if (dexModeEnabled) 1 else 0)
+        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.applyDexOrientationShellAsync(context, dexModeEnabled)
+        com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+    }
 
     remember {
         if (!prefs.launcherGridV2Migrated()) {
@@ -440,6 +475,7 @@ private fun IosLauncherScreen(
                 appPageMap = prefs.launcherAppPageMap()
                 appSlotMap = prefs.launcherAppSlotMap()
                 activeDockGroup = prefs.launcherActiveDockGroup()
+                dexModeEnabled = prefs.launcherDexModeEnabled()
                 wallpaperVersion++
                 photoVersion++
                 dockCollectionTick++
@@ -634,6 +670,38 @@ private fun IosLauncherScreen(
 
     val bgLongPressInteraction = remember { MutableInteractionSource() }
 
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val showDesktopMode = dexModeEnabled
+
+        if (showDesktopMode) {
+            DesktopModeScreen(
+                allApps = allApps,
+                themeMode = themeMode,
+                specLayout = specLayout,
+                photoAspect = photoAspect,
+                photoVersion = photoVersion,
+                wallpaperIdx = wallpaperIdx,
+                wallpaperVersion = wallpaperVersion,
+                iconStyle = iconStyle,
+                tintIdx = tintIdx,
+                widgetRuntime = widgetRuntime,
+                isHomeMode = isHomeMode,
+                onSwitchToVertical = {
+                    dexModeEnabled = false
+                    prefs.setLauncherDexModeEnabled(false)
+                    onUpdateOrientation(0)
+                    com.wakanakinme.aiservise.pro.FreeformWindowLauncher.applyDexOrientationShellAsync(context, false)
+                    com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                },
+                onOpenWakana = onOpenWakana,
+                onPickGalleryWallpaper = {
+                    wallpaperPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                onExitPreview = onExitPreview,
+            )
+        } else {
     IosLiquidWallpaper(presetIndex = wallpaperIdx, customWallpaperVersion = wallpaperVersion) {
         Column(
             modifier = Modifier
@@ -1708,44 +1776,83 @@ private fun IosLauncherScreen(
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 34.dp)
-                                .graphicsLayer {
-                                    scaleX = allAppsScale
-                                    scaleY = allAppsScale
-                                }
-                                .clip(CircleShape)
-                                .background(allAppsBg)
-                                .border(1.dp, allAppsBorder, CircleShape)
-                                .clickable(
-                                    interactionSource = allAppsInteract,
-                                    indication = androidx.compose.foundation.LocalIndication.current,
-                                ) {
-                                    searchOpen = false
-                                    val target = if (pagerState.currentPage == pageLayouts.size) 0 else pageLayouts.size
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(target, animationSpec = pageSpring)
-                                    }
-                                }
-                                .testTag("launcher_all_apps_pill")
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Apps,
-                                    contentDescription = "Semua Apk aktif",
-                                    tint = if (inAllApps) Color(0xFF7FD0FF) else Color(0xFFAEE2FF),
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Semua Apk",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (inAllApps) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (inAllApps) Color(0xFF7FD0FF) else WakanaPalette.White,
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .graphicsLayer {
+                                        scaleX = allAppsScale
+                                        scaleY = allAppsScale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(allAppsBg)
+                                    .border(1.dp, allAppsBorder, CircleShape)
+                                    .clickable(
+                                        interactionSource = allAppsInteract,
+                                        indication = androidx.compose.foundation.LocalIndication.current,
+                                    ) {
+                                        searchOpen = false
+                                        val target = if (pagerState.currentPage == pageLayouts.size) 0 else pageLayouts.size
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(target, animationSpec = pageSpring)
+                                        }
+                                    }
+                                    .testTag("launcher_all_apps_pill")
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = "Semua Apk aktif",
+                                        tint = if (inAllApps) Color(0xFF7FD0FF) else Color(0xFFAEE2FF),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Semua",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (inAllApps) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (inAllApps) Color(0xFF7FD0FF) else WakanaPalette.White,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x3364D2FF))
+                                    .border(1.dp, Color(0x997FD0FF), CircleShape)
+                                    .clickable {
+                                        searchOpen = false
+                                        dexModeEnabled = true
+                                        prefs.setLauncherDexModeEnabled(true)
+                                        onUpdateOrientation(1)
+                                        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.applyDexOrientationShellAsync(context, true)
+                                        com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                    }
+                                    .testTag("launcher_beranda_dex_btn")
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DesktopWindows,
+                                        contentDescription = "Aktifkan Mode DeX",
+                                        tint = Color(0xFF7FD0FF),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "DeX",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = WakanaPalette.White,
+                                    )
+                                }
                             }
                         }
                     }
@@ -2074,6 +2181,8 @@ private fun IosLauncherScreen(
             }
         }
     }
+        }
+    }
 
     // Long-press app action dialog
     activeAppMenu?.let { app ->
@@ -2099,14 +2208,19 @@ private fun IosLauncherScreen(
                         },
                     )
                     val freeformSpec = remember(activeAppMenu) {
-                        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.computeBounds(context)
+                        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.computeBoundsForApp(
+                            context,
+                            app.packageName,
+                            app.activityName,
+                        )
                     }
-                    val freeformPresetLabel = remember(activeAppMenu) {
-                        val idx = com.wakanakinme.aiservise.data.Prefs.get(context).freeformPreset()
-                        com.wakanakinme.aiservise.pro.FreeformWindowLauncher.PRESET_LABELS.getOrElse(idx) { "Kecil" }
+                    val freeformOrientLabel = if (freeformSpec.orientation == com.wakanakinme.aiservise.pro.FreeformWindowLauncher.AppOrientation.LANDSCAPE) {
+                        "Horizontal"
+                    } else {
+                        "Vertikal"
                     }
                     WakanaButton(
-                        text = "Jendela Mengambang ($freeformPresetLabel · ${freeformSpec.widthDp}×${freeformSpec.heightDp}dp)",
+                        text = "Mengambang ($freeformOrientLabel · ${freeformSpec.widthDp}×${freeformSpec.heightDp}dp)",
                         primary = false,
                         onClick = {
                             activeAppMenu = null
