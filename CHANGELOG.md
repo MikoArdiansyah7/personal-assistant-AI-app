@@ -1,5 +1,10 @@
 # Riwayat perubahan
 
+## 1.9.37 - 2026-12-20
+Penambahan **Navbar Baru Full Liquid Glass (5 Tab)** dan tab khusus **`LiquidOS`** agar aktivasi jadi 1 ketukan:
+- **Navbar Full Liquid Glass 5 Tab (`MainActivity`, `MainViewModel`, `strings.xml`):** Menambahkan tab **`LiquidOS`** tepat di samping **`Beranda`** (`Beranda · LiquidOS · Fitur · Launcher · Profil`) dengan kapsul kaca transparan, bingkai *hairline* putih halus, indikator aktif putih mutiara dengan ikon gelap kontras, serta penyesuaian `NavigationRail` layar lebar.
+- **Tab Khusus `LiquidOS` (`LiquidOsTab`, `IosLauncherManager`, `IosLauncherActivity`):** Satu tombol **`Aktifkan & Buka LiquidOS`** langsung menyalakan tema, Status Bar, ikon kaca, dan wallpaper Full Liquid Glass sekaligus membuka pratinjau. Tersedia pintasan 1 ketukan ke **`Control Center`**, **`Notifikasi`**, dan **`Layar Kunci`**, panduan singkat 3 langkah, pengatur gaya baterai / Dual SIM / kecepatan jaringan / 25 tile kustom, serta status izin Notifikasi, Shizuku, dan Root.
+
 ## 1.9.36 - 2026-12-20
 Penyempurnaan visual menyeluruh ke gaya **Full Liquid Glass** yang jernih, bersih, dan menyatu (tanpa warna neon atau latar buram pekat):
 - **Control Center & Notifikasi Tembus Pandang (`OriginControlCenterOverlay`):** Mengganti latar biru gelap pekat menjadi *frost* tipis transparan dengan blur latar **24 dp** (Android 12+) agar wallpaper rumah terlihat jelas di baliknya. Pil **Wi-Fi**, **Bluetooth**, dan *tile* aktif tampil putih mutiara (*pearl-white*) dengan ikon gelap kontras; *tile* nonaktif, slider **Kecerahan & Volume**, dan grup notifikasi memakai kaca bening dengan bingkai *hairline* putih halus (`0.8–0.85 dp`).

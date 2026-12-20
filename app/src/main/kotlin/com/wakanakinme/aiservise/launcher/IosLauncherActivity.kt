@@ -228,12 +228,17 @@ class IosLauncherActivity : ComponentActivity() {
         const val EXTRA_PREVIEW_ONLY = "preview_only"
         const val EXTRA_PICK_WIDGET_PHOTO = "pick_widget_photo"
         const val EXTRA_FORCE_DESKTOP = "force_desktop"
+        const val EXTRA_OPEN_CONTROL_CENTER_TAB = "open_control_center_tab"
+        const val EXTRA_OPEN_LOCK_SCREEN = "open_lock_screen"
     }
 
     private var isHomeModeState by mutableStateOf(false)
     private var pickPhotoRequestId by mutableIntStateOf(0)
     private var homeResetNonce by mutableIntStateOf(0)
     private var forceDesktopRequestId by mutableIntStateOf(0)
+    private var openCcRequestId by mutableIntStateOf(0)
+    private var openCcTargetTab by mutableIntStateOf(0)
+    private var openLockRequestId by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -251,6 +256,9 @@ class IosLauncherActivity : ComponentActivity() {
                     pickPhotoRequestId = pickPhotoRequestId,
                     homeResetNonce = homeResetNonce,
                     forceDesktopRequestId = forceDesktopRequestId,
+                    openCcRequestId = openCcRequestId,
+                    openCcTargetTab = openCcTargetTab,
+                    openLockRequestId = openLockRequestId,
                     onUpdateOrientation = { mode ->
                         val desired = if (mode == 1) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -292,6 +300,17 @@ class IosLauncherActivity : ComponentActivity() {
             intent?.removeExtra(EXTRA_FORCE_DESKTOP)
             forceDesktopRequestId++
         }
+        val ccTab = intent?.getIntExtra(EXTRA_OPEN_CONTROL_CENTER_TAB, -1) ?: -1
+        if (ccTab in 0..1) {
+            intent?.removeExtra(EXTRA_OPEN_CONTROL_CENTER_TAB)
+            openCcTargetTab = ccTab
+            openCcRequestId++
+        }
+        val openLock = intent?.getBooleanExtra(EXTRA_OPEN_LOCK_SCREEN, false) == true
+        if (openLock) {
+            intent?.removeExtra(EXTRA_OPEN_LOCK_SCREEN)
+            openLockRequestId++
+        }
         val previewOnly = intent?.getBooleanExtra(EXTRA_PREVIEW_ONLY, false) == true
         val isHomeIntent = intent?.hasCategory(Intent.CATEGORY_HOME) == true
         isHomeModeState = isHomeIntent && !previewOnly
@@ -308,6 +327,9 @@ private fun IosLauncherScreen(
     pickPhotoRequestId: Int,
     homeResetNonce: Int,
     forceDesktopRequestId: Int,
+    openCcRequestId: Int,
+    openCcTargetTab: Int,
+    openLockRequestId: Int,
     onUpdateOrientation: (Int) -> Unit,
     onExitPreview: () -> Unit,
     onOpenWakana: () -> Unit,
@@ -372,6 +394,19 @@ private fun IosLauncherScreen(
     var controlCenterOpen by remember { mutableStateOf(false) }
     var controlCenterTab by remember { mutableIntStateOf(0) }
     var lockScreenOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(openCcRequestId) {
+        if (openCcRequestId > 0) {
+            controlCenterTab = openCcTargetTab.coerceIn(0, 1)
+            lockScreenOpen = false
+            controlCenterOpen = true
+        }
+    }
+    LaunchedEffect(openLockRequestId) {
+        if (openLockRequestId > 0) {
+            controlCenterOpen = false
+            lockScreenOpen = true
+        }
+    }
     var wWeather by remember { mutableStateOf(prefs.launcherWidgetWeather()) }
     var wAssistant by remember { mutableStateOf(prefs.launcherWidgetAssistant()) }
     var widgetOrder by remember { mutableStateOf(prefs.launcherWidgetOrder()) }

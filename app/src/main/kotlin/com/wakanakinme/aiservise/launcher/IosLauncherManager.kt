@@ -109,14 +109,44 @@ object IosLauncherManager {
         return false
     }
 
-    fun openPreviewLauncher(ctx: Context) {
+    fun openPreviewLauncher(
+        ctx: Context,
+        openControlCenterTab: Int? = null,
+        openLockScreen: Boolean = false,
+    ) {
         try {
             val i = Intent(ctx, IosLauncherActivity::class.java)
                 .putExtra(IosLauncherActivity.EXTRA_PREVIEW_ONLY, true)
+            if (openControlCenterTab != null) {
+                i.putExtra(IosLauncherActivity.EXTRA_OPEN_CONTROL_CENTER_TAB, openControlCenterTab)
+            }
+            if (openLockScreen) {
+                i.putExtra(IosLauncherActivity.EXTRA_OPEN_LOCK_SCREEN, true)
+            }
             if (ctx !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(i)
         } catch (_: Throwable) {
         }
+    }
+
+    fun isLiquidOsActive(ctx: Context): Boolean {
+        val prefs = Prefs.get(ctx)
+        return prefs.launcherThemeMode() == 3 &&
+            prefs.launcherSystemBarStyle() == 4 &&
+            prefs.launcherIconStyle() == IosIconRenderer.STYLE_ORIGIN_OS
+    }
+
+    /** Enables Full Liquid Glass / LiquidOS visual stack in one tap while preserving any custom gallery wallpaper. */
+    fun activateLiquidOs(ctx: Context) {
+        val prefs = Prefs.get(ctx)
+        prefs.setLauncherThemeMode(3)
+        prefs.setLauncherSystemBarStyle(4)
+        prefs.setLauncherIconStyle(IosIconRenderer.STYLE_ORIGIN_OS)
+        if (prefs.launcherWallpaper() != 6) {
+            prefs.setLauncherWallpaper(9)
+        }
+        prefs.setIosLauncherHomeEnabled(true)
+        syncHomeAlias(ctx)
     }
 
     fun openDesktopLauncher(ctx: Context) {

@@ -3,6 +3,7 @@
     <string name="app_name">Wakana Kinme Ai Servise</string>
     <string name="a11y_description">Menjalankan tombol navigasi dan menu sistem dari bola melayang Wakana Kinme: Beranda, Kembali, Aplikasi terbaru, Notifikasi, Panel cepat, Kunci layar, Tangkapan layar, dan Menu daya. Layanan ini tidak membaca isi layar dan tidak mengirim data apa pun.</string>
     <string name="nav_home">Beranda</string>
+    <string name="nav_liquidos">LiquidOS</string>
     <string name="nav_features">Fitur</string>
     <string name="nav_launcher">Launcher</string>
     <string name="nav_profile">Profil</string>

@@ -63,10 +63,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
@@ -137,7 +139,7 @@ import com.wakanakinme.aiservise.ui.components.WakanaTextDialog
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
 
-/** Main Jetpack Compose dashboard with four adaptive Liquid Glass tabs: Beranda, Fitur, Launcher, Profil. */
+/** Main Jetpack Compose dashboard with five adaptive Full Liquid Glass tabs: Beranda, LiquidOS, Fitur, Launcher, Profil. */
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
@@ -181,6 +183,7 @@ private data class NavTab(
 
 private val NAV_TABS = listOf(
     NavTab(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+    NavTab(R.string.nav_liquidos, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_liquidos"),
     NavTab(R.string.nav_features, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_features"),
     NavTab(R.string.nav_launcher, Icons.Filled.Widgets, Icons.Outlined.Widgets, "nav_launcher"),
     NavTab(R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
@@ -293,10 +296,10 @@ private fun MainScreen(
                                     },
                                     label = { Text(label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = WakanaPalette.Black,
-                                        selectedTextColor = WakanaPalette.White,
-                                        indicatorColor = Color(0xFFF3F5F8),
-                                        unselectedIconColor = WakanaPalette.Mist,
+                                        selectedIconColor = Color(0xFF0B0E14),
+                                        selectedTextColor = Color.White,
+                                        indicatorColor = Color(0xEBFFFFFF),
+                                        unselectedIconColor = WakanaPalette.Silver,
                                         unselectedTextColor = WakanaPalette.Mist,
                                     ),
                                     modifier = Modifier.testTag(tab.testTag),
@@ -386,44 +389,54 @@ private fun LiquidGlassBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val pillShape = RoundedCornerShape(30.dp)
+        val pillShape = RoundedCornerShape(32.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .clip(pillShape)
-                .background(Color(0xC80D1016))
+                .background(Color(0x940A0D13))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color(0x28FFFFFF), Color(0x0AFFFFFF)),
+                        colors = listOf(Color(0x36FFFFFF), Color(0x18FFFFFF), Color(0x12FFFFFF)),
                     ),
                 )
                 .border(
-                    width = 1.dp,
+                    width = 0.85.dp,
                     brush = Brush.verticalGradient(
-                        colors = listOf(WakanaPalette.GlassEdgeTop, WakanaPalette.GlassEdgeBottom),
+                        colors = listOf(Color(0x9EFFFFFF), Color(0x32FFFFFF), Color(0x18FFFFFF)),
                     ),
                     shape = pillShape,
                 )
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NAV_TABS.forEachIndexed { index, tab ->
                 val selected = selectedTab == index
                 val label = stringResource(tab.titleRes)
                 val pillBg by animateColorAsState(
-                    targetValue = if (selected) Color(0xFFF3F5F8) else Color.Transparent,
-                    animationSpec = tween(200),
+                    targetValue = if (selected) Color(0xECFFFFFF) else Color.Transparent,
+                    animationSpec = tween(220),
                     label = "navPillBg_$index",
                 )
                 val pillScale by animateFloatAsState(
-                    targetValue = if (selected) 1f else 0.95f,
-                    animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+                    targetValue = if (selected) 1f else 0.94f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
                     label = "navPillScale_$index",
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) Color(0xFF0B0E14) else Color(0xD8FFFFFF),
+                    animationSpec = tween(180),
+                    label = "navIconTint_$index",
+                )
+                val textTint by animateColorAsState(
+                    targetValue = if (selected) Color(0xFF0B0E14) else Color(0xB8FFFFFF),
+                    animationSpec = tween(180),
+                    label = "navTextTint_$index",
                 )
                 Column(
                     modifier = Modifier
@@ -433,28 +446,42 @@ private fun LiquidGlassBottomBar(
                             scaleX = pillScale
                             scaleY = pillScale
                         }
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .background(pillBg)
+                        .then(
+                            if (selected) {
+                                Modifier.border(
+                                    width = 0.75.dp,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.White, Color(0x88FFFFFF)),
+                                    ),
+                                    shape = RoundedCornerShape(26.dp),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
                         .clickable { onSelect(index) }
                         .testTag(tab.testTag)
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                         contentDescription = label,
-                        tint = if (selected) WakanaPalette.Black else WakanaPalette.Silver,
-                        modifier = Modifier.size(20.dp),
+                        tint = iconTint,
+                        modifier = Modifier.size(19.dp),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
-                        color = if (selected) WakanaPalette.Black else WakanaPalette.Mist,
+                        color = textTint,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -500,13 +527,18 @@ private fun TabContent(
                 onOpenRecorderSettings = onOpenRecorderSettings,
                 modifier = modifier,
             )
-            1 -> FeaturesTab(
+            1 -> LiquidOsTab(
+                state = state,
+                onToast = { viewModel.emitToast(it) },
+                modifier = modifier,
+            )
+            2 -> FeaturesTab(
                 state = state,
                 viewModel = viewModel,
                 onOpenRecorderSettings = onOpenRecorderSettings,
                 modifier = modifier,
             )
-            2 -> LauncherTab(
+            3 -> LauncherTab(
                 onToast = { viewModel.emitToast(it) },
                 modifier = modifier,
             )

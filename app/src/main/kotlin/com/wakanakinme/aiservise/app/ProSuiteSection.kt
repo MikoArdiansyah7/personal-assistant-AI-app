@@ -261,7 +261,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
     }
 
     WakanaCard {
-        WakanaSectionTitle("Launcher, Widget & Ikon (iPhone 18 · Android 17/18 · Waifu)")
+        WakanaSectionTitle("Launcher, Widget & Ikon (LiquidOS · iPhone 18 · Android 18 · Waifu)")
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "100% opsional & hemat daya (mengikuti Hz layar HP hingga 120–244+ Hz, telemetri otomatis berhenti saat di latar belakang, tanpa pengaruh ke layanan inti Wakana).",
@@ -419,7 +419,7 @@ private fun IosLauncherAndWidgetsCard(onToast: (String) -> Unit) {
 
         WakanaHairline()
         Text(
-            text = "Tema Launcher (iPhone 18 · Android 17/18 · Waifu)",
+            text = "Tema Launcher (iPhone 18 · Android 17/18 · Waifu · OriginOS 7 / LiquidOS)",
             style = MaterialTheme.typography.bodySmall,
             color = WakanaPalette.Mist,
         )
