@@ -371,21 +371,21 @@ class Prefs private constructor(context: Context) {
     fun iosLauncherHomeEnabled(): Boolean = bool("ios_launcher_home_enabled", false)
     fun setIosLauncherHomeEnabled(v: Boolean) = setBool("ios_launcher_home_enabled", v)
 
-    /** 0 = iPhone 18 Pro Max, 1 = Android 17/18 Expressive, 2 = Waifu Liquid Glass */
-    fun launcherThemeMode(): Int = integer("launcher_theme_mode", 0).coerceIn(0, 2)
-    fun setLauncherThemeMode(v: Int) = setInt("launcher_theme_mode", v.coerceIn(0, 2))
+    /** 0 = iPhone 18 Pro Max, 1 = Android 17/18 Expressive, 2 = Waifu Liquid Glass, 3 = OriginOS 7 */
+    fun launcherThemeMode(): Int = integer("launcher_theme_mode", 0).coerceIn(0, 3)
+    fun setLauncherThemeMode(v: Int) = setInt("launcher_theme_mode", v.coerceIn(0, 3))
 
-    /** 0 = Bar iPhone 18, 1 = Bar Android 17/18, 2 = Bar Waifu, 3 = Minimal */
+    /** 0 = Bar iPhone 18, 1 = Bar Android 17/18, 2 = Bar Waifu, 3 = Minimal, 4 = Bar OriginOS 7 */
     fun launcherSystemBarStyle(): Int {
         if (!bool("migrated_clean_bar_195", false)) {
             setBool("migrated_clean_bar_195", true)
             setInt("launcher_sys_bar_style", 3)
         }
-        return integer("launcher_sys_bar_style", 3).coerceIn(0, 3)
+        return integer("launcher_sys_bar_style", 3).coerceIn(0, 4)
     }
-    fun setLauncherSystemBarStyle(v: Int) = setInt("launcher_sys_bar_style", v.coerceIn(0, 3))
+    fun setLauncherSystemBarStyle(v: Int) = setInt("launcher_sys_bar_style", v.coerceIn(0, 4))
 
-    /** 0 = Asli HP, 1 = Squircle, 2 = Dark Glass, 3 = Tinted Glass, 4 = Android 17/18, 5 = Waifu Pastel */
+    /** 0 = Asli HP, 1 = Squircle, 2 = Dark Glass, 3 = Tinted Glass, 4 = Android 17/18, 5 = Waifu Pastel, 6 = OriginOS 7 */
     fun launcherIconStyle(): Int {
         if (!bool("migrated_icon_normal_193", false)) {
             setBool("migrated_icon_normal_193", true)
@@ -393,17 +393,17 @@ class Prefs private constructor(context: Context) {
                 setInt("launcher_icon_style", 0)
             }
         }
-        return integer("launcher_icon_style", 0).coerceIn(0, 5)
+        return integer("launcher_icon_style", 0).coerceIn(0, 6)
     }
-    fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 5))
+    fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 6))
 
     /** 0 = Titanium Perak, 1 = Biru Pasifik, 2 = Oranye Desert, 3 = Zamrud, 4 = Ungu Cosmic */
     fun launcherTintIndex(): Int = integer("launcher_tint_index", 0).coerceIn(0, 4)
     fun setLauncherTintIndex(v: Int) = setInt("launcher_tint_index", v.coerceIn(0, 4))
 
-    /** 0..6 existing presets/custom + 7 = Android 17/18 Expressive + 8 = Waifu Sakura */
-    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 8)
-    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 8))
+    /** 0..6 existing presets/custom + 7 = Android 17/18 Expressive + 8 = Waifu Sakura + 9 = OriginOS 7 */
+    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 9)
+    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 9))
 
     private fun ensureCompactWidgetMigration194() {
         if (!bool("migrated_compact_widgets_194", false)) {
@@ -463,6 +463,8 @@ class Prefs private constructor(context: Context) {
     fun setLauncherWidgetWeather(v: Boolean) = setBool("launcher_w_weather", v)
     fun launcherWidgetAssistant(): Boolean = bool("launcher_w_assistant", true)
     fun setLauncherWidgetAssistant(v: Boolean) = setBool("launcher_w_assistant", v)
+    fun launcherWidgetOriginClock(): Boolean = bool("launcher_w_origin_clock", false)
+    fun setLauncherWidgetOriginClock(v: Boolean) = setBool("launcher_w_origin_clock", v)
 
     // ---- wakana kinme ai voice assistant (off by default for zero load) ----
     fun wakanaAiAssistantEnabled(): Boolean = bool("wakana_ai_assistant_on", false)
@@ -682,6 +684,7 @@ class Prefs private constructor(context: Context) {
 
     fun launcherWidgetOrder(): List<String> {
         val defaults = listOf(
+            "origin_clock",
             "assistant",
             "photo",
             "photo_clean",
@@ -1142,6 +1145,62 @@ class Prefs private constructor(context: Context) {
             String.format(java.util.Locale.US, "%.4f:%.4f", x, y)
         }
         setStr("auto_tap_targets", encoded)
+    }
+
+    // ---- LiquidOS (OriginOS 7 inspired Status Bar, Control Center & Power Modes) ----
+    /** 0 = Kapsul OriginOS, 1 = Persentase, 2 = Kompak */
+    fun liquidBatteryStyle(): Int = integer("liquid_battery_style", 0).coerceIn(0, 2)
+    fun setLiquidBatteryStyle(v: Int) = setInt("liquid_battery_style", v.coerceIn(0, 2))
+
+    fun liquidShowNetSpeed(): Boolean = bool("liquid_show_net_speed", true)
+    fun setLiquidShowNetSpeed(v: Boolean) = setBool("liquid_show_net_speed", v)
+
+    fun liquidShowDualSim(): Boolean = bool("liquid_show_dual_sim", true)
+    fun setLiquidShowDualSim(v: Boolean) = setBool("liquid_show_dual_sim", v)
+
+    fun liquidHideSensitiveMode(): Boolean = bool("liquid_hide_sensitive", false)
+    fun setLiquidHideSensitiveMode(v: Boolean) = setBool("liquid_hide_sensitive", v)
+
+    fun liquidTileOrder(): List<String> {
+        val raw = str("liquid_tile_order", "")
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+    fun setLiquidTileOrder(order: List<String>) {
+        setStr("liquid_tile_order", order.distinct().joinToString(","))
+    }
+
+    fun liquidHiddenTiles(): Set<String> {
+        val raw = str("liquid_hidden_tiles", "")
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    fun setLiquidHiddenTiles(hidden: Set<String>) {
+        setStr("liquid_hidden_tiles", hidden.sorted().joinToString(","))
+    }
+
+    fun liquidUltraPowerOn(): Boolean = bool("liquid_ultra_power_on", false)
+    fun setLiquidUltraPowerOn(v: Boolean) = setBool("liquid_ultra_power_on", v)
+
+    fun liquidDataSaverOn(): Boolean = bool("liquid_data_saver_on", false)
+    fun setLiquidDataSaverOn(v: Boolean) = setBool("liquid_data_saver_on", v)
+
+    fun liquidUltraPowerAllowedPkgs(): Set<String> {
+        val raw = str("liquid_ultra_allowed_pkgs", "")
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    fun setLiquidUltraPowerAllowedPkgs(pkgs: Set<String>) {
+        setStr("liquid_ultra_allowed_pkgs", pkgs.sorted().joinToString(","))
+    }
+
+    fun liquidUltraPowerStoppedPkgs(): Set<String> {
+        val raw = str("liquid_ultra_stopped_pkgs", "")
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    fun setLiquidUltraPowerStoppedPkgs(pkgs: Set<String>) {
+        setStr("liquid_ultra_stopped_pkgs", pkgs.sorted().joinToString(","))
     }
 
     // ---- app ----

@@ -34,8 +34,9 @@ object IosIconRenderer {
     const val STYLE_TINTED_GLASS = 3
     const val STYLE_ANDROID_18 = 4
     const val STYLE_WAIFU_PASTEL = 5
+    const val STYLE_ORIGIN_OS = 6
 
-    val STYLE_LABELS = listOf("Asli HP", "Squircle", "Dark Glass", "Tinted", "Android 18", "Waifu")
+    val STYLE_LABELS = listOf("Asli HP", "Squircle", "Dark Glass", "Tinted", "Android 18", "Waifu", "OriginOS 7")
     val TINT_LABELS = listOf("Titanium Perak", "Biru Pasifik", "Oranye Desert", "Zamrud", "Ungu Cosmic")
     val TINT_COLORS = intArrayOf(
         0xFFE4E8F0.toInt(), // Titanium Silver
@@ -188,6 +189,101 @@ object IosIconRenderer {
                     c.drawRect(rect, bgPaint)
                     drawDarkOrTintedForeground(c, drawable, sizePx, tint = null)
                     drawGlassBorder(c, rect, radius, s, strongRim = true, tintEdge = 0xFFFF9CE3.toInt())
+                }
+            }
+
+            STYLE_ORIGIN_OS -> {
+                val originRadius = s * 0.28f
+                val originShape = Path().apply {
+                    addRoundRect(rect, originRadius, originRadius, Path.Direction.CW)
+                }
+                c.withSave {
+                    c.clipPath(originShape)
+                    val topGlass = 0x56FFFFFF
+                    val midGlass = 0x26E6EDF7
+                    val botGlass = 0x1A10141C
+                    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, 0f, s,
+                            intArrayOf(topGlass, midGlass, botGlass),
+                            floatArrayOf(0f, 0.50f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    c.drawRect(rect, bgPaint)
+
+                    // Subtle soft crystal inner illumination behind the foreground glyph
+                    val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = android.graphics.RadialGradient(
+                            s * 0.34f,
+                            s * 0.22f,
+                            s * 0.68f,
+                            0x42FFFFFF,
+                            Color.TRANSPARENT,
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    c.drawRect(rect, orbPaint)
+
+                    // Vibrant original foreground (keeps app identity clear and glossy)
+                    if (Build.VERSION.SDK_INT >= 26 && drawable is AdaptiveIconDrawable) {
+                        val fg = drawable.foreground
+                        if (fg != null) {
+                            val bleed = (s * 0.12f).roundToInt()
+                            fg.setBounds(-bleed, -bleed, sizePx + bleed, sizePx + bleed)
+                            fg.draw(c)
+                        } else {
+                            val pad = (s * 0.12f).roundToInt()
+                            drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
+                            drawable.draw(c)
+                        }
+                    } else {
+                        val pad = (s * 0.11f).roundToInt()
+                        val iw = drawable.intrinsicWidth
+                        val ih = drawable.intrinsicHeight
+                        val avail = (sizePx - pad * 2).coerceAtLeast(1)
+                        if (iw > 0 && ih > 0 && iw != ih) {
+                            val scale = minOf(avail.toFloat() / iw.toFloat(), avail.toFloat() / ih.toFloat())
+                            val w = (iw * scale).roundToInt().coerceAtLeast(1)
+                            val h = (ih * scale).roundToInt().coerceAtLeast(1)
+                            drawable.setBounds((sizePx - w) / 2, (sizePx - h) / 2, (sizePx + w) / 2, (sizePx + h) / 2)
+                        } else {
+                            drawable.setBounds(pad, pad, sizePx - pad, sizePx - pad)
+                        }
+                        drawable.draw(c)
+                    }
+
+                    // Glossy top specular sheen (Full Liquid Glass optical refraction)
+                    val sheenRect = RectF(-s * 0.15f, -s * 0.28f, s * 1.15f, s * 0.44f)
+                    val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, 0f, s * 0.44f,
+                            0x5CFFFFFF,
+                            0x00FFFFFF,
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    c.drawOval(sheenRect, sheenPaint)
+
+                    // Crisp white vertical specular hairline rim
+                    val rimW = (s * 0.022f).coerceAtLeast(1.6f)
+                    val rimInset = rimW / 2f
+                    val rimRect = RectF(rimInset, rimInset, s - rimInset, s - rimInset)
+                    val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.style = Paint.Style.STROKE
+                        strokeWidth = rimW
+                        shader = LinearGradient(
+                            0f, 0f, 0f, s,
+                            intArrayOf(
+                                0xB8FFFFFF.toInt(),
+                                0x40FFFFFF,
+                                0x22FFFFFF,
+                            ),
+                            floatArrayOf(0f, 0.45f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    c.drawRoundRect(rimRect, originRadius - rimInset, originRadius - rimInset, rimPaint)
                 }
             }
         }

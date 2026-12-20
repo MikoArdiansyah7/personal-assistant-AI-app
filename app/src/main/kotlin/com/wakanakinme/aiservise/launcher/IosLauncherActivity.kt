@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -115,6 +116,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -153,6 +155,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -352,6 +355,7 @@ private fun IosLauncherScreen(
     }
 
     var wClock by remember { mutableStateOf(prefs.launcherWidgetClock()) }
+    var wOriginClock by remember { mutableStateOf(prefs.launcherWidgetOriginClock()) }
     var wTelemetry by remember { mutableStateOf(prefs.launcherWidgetTelemetry()) }
     var wAtAGlance by remember { mutableStateOf(prefs.launcherWidgetAtAGlance()) }
     var wWaifu by remember { mutableStateOf(prefs.launcherWidgetWaifu()) }
@@ -365,6 +369,9 @@ private fun IosLauncherScreen(
     var pendingWallpaperCropBmp by remember { mutableStateOf<Bitmap?>(null) }
     var pendingCleanPhotoCropBmp by remember { mutableStateOf<Bitmap?>(null) }
     var viewingCleanPhotoBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var controlCenterOpen by remember { mutableStateOf(false) }
+    var controlCenterTab by remember { mutableIntStateOf(0) }
+    var lockScreenOpen by remember { mutableStateOf(false) }
     var wWeather by remember { mutableStateOf(prefs.launcherWidgetWeather()) }
     var wAssistant by remember { mutableStateOf(prefs.launcherWidgetAssistant()) }
     var widgetOrder by remember { mutableStateOf(prefs.launcherWidgetOrder()) }
@@ -373,6 +380,7 @@ private fun IosLauncherScreen(
     var photoAspect by remember { mutableIntStateOf(prefs.launcherPhotoAspect()) }
     var wallpaperVersion by remember { mutableIntStateOf(0) }
     var photoVersion by remember { mutableIntStateOf(0) }
+    val originAdaptive = rememberOriginAdaptiveColors(wallpaperIdx = wallpaperIdx, wallpaperVersion = wallpaperVersion)
 
     var allApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
     var dockApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
@@ -682,10 +690,11 @@ private fun IosLauncherScreen(
     }
 
     val enabledWidgetIds = remember(
-        wAssistant, wPhoto, cleanPhotoItems, wWeather, wWaifu, wTelemetry, specLayout,
+        wOriginClock, wAssistant, wPhoto, cleanPhotoItems, wWeather, wWaifu, wTelemetry, specLayout,
         wAtAGlance, wClock, wNetwork, wCores, wControls, widgetOrder,
     ) {
         val activeSet = buildSet {
+            if (wOriginClock) add("origin_clock")
             if (wAssistant) add("assistant")
             if (wPhoto) add("photo")
             cleanPhotoItems.forEach { add(it.id) }
@@ -707,6 +716,7 @@ private fun IosLauncherScreen(
             deleteCleanPhotoWidget(id)
         } else {
             when {
+                id == "origin_clock" -> { wOriginClock = false; prefs.setLauncherWidgetOriginClock(false) }
                 id == "assistant" -> { wAssistant = false; prefs.setLauncherWidgetAssistant(false) }
                 id == "photo" -> { wPhoto = false; prefs.setLauncherWidgetPhoto(false) }
                 id == "weather" -> { wWeather = false; prefs.setLauncherWidgetWeather(false) }
@@ -781,13 +791,13 @@ private fun IosLauncherScreen(
 
     val widgetRuntime = rememberLauncherWidgetRuntimeState(
         refreshIntervalMs = refreshMs,
-        needClock = wClock || (wTelemetry && specLayout == 0),
+        needClock = wClock || wOriginClock || lockScreenOpen || (wTelemetry && specLayout == 0),
         needTelemetry = wTelemetry,
         needAtAGlance = wAtAGlance,
         needWaifu = wWaifu || wPhoto,
-        needNetwork = wNetwork || (wTelemetry && (specLayout == 1 || specLayout == 2)),
+        needNetwork = wNetwork || (systemBarStyle == 4 && prefs.liquidShowNetSpeed()) || (wTelemetry && (specLayout == 1 || specLayout == 2)),
         needCores = wCores,
-        needWeather = wWeather,
+        needWeather = wWeather || wOriginClock || lockScreenOpen,
         onOpenWakana = onOpenWakana,
         onPickWidgetPhoto = {
             activeImageSourceTarget = ImagePickTarget.WIDGET_PHOTO
@@ -806,6 +816,12 @@ private fun IosLauncherScreen(
         onUpdateCleanPhotoItem = updateCleanPhotoItem,
         onAddCleanPhotoWidget = addCleanPhotoWidget,
         onDeleteCleanPhotoWidget = deleteCleanPhotoWidget,
+        adaptiveColors = originAdaptive,
+        onOpenOriginLockScreen = { lockScreenOpen = true },
+        onOpenControlCenter = { tab ->
+            controlCenterTab = tab
+            controlCenterOpen = true
+        },
     )
 
     val bgLongPressInteraction = remember { MutableInteractionSource() }
@@ -840,10 +856,22 @@ private fun IosLauncherScreen(
                 onExitPreview = onExitPreview,
             )
         } else {
+    val shadeBlurDp by animateDpAsState(
+        targetValue = if (controlCenterOpen || lockScreenOpen) 24.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "originShadeBlur",
+    )
     IosLiquidWallpaper(presetIndex = wallpaperIdx, customWallpaperVersion = wallpaperVersion) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && shadeBlurDp > 0.5.dp) {
+                        Modifier.blur(shadeBlurDp)
+                    } else {
+                        Modifier
+                    },
+                )
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .combinedClickable(
                     interactionSource = bgLongPressInteraction,
@@ -858,7 +886,20 @@ private fun IosLauncherScreen(
                 Box(modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) {
                     LauncherSystemIconBar(
                         barStyle = systemBarStyle,
-                        onClickSettings = { homeMenuOpen = true },
+                        adaptive = originAdaptive,
+                        netDownBps = widgetRuntime.netDownBps,
+                        onOpenNotifications = {
+                            controlCenterTab = 1
+                            controlCenterOpen = true
+                        },
+                        onClickSettings = {
+                            if (systemBarStyle == 4) {
+                                controlCenterTab = 0
+                                controlCenterOpen = true
+                            } else {
+                                homeMenuOpen = true
+                            }
+                        },
                     )
                 }
             }
@@ -1114,6 +1155,8 @@ private fun IosLauncherScreen(
 
                 BackHandler {
                     when {
+                        lockScreenOpen -> lockScreenOpen = false
+                        controlCenterOpen -> controlCenterOpen = false
                         viewingCleanPhotoBmp != null -> viewingCleanPhotoBmp = null
                         pendingCleanPhotoCropBmp != null -> {
                             pendingCleanPhotoCropBmp = null
@@ -1153,9 +1196,23 @@ private fun IosLauncherScreen(
                     ) {
                         HorizontalPager(
                             state = pagerState,
-                            userScrollEnabled = !searchOpen && !editingWidgets && floatingDrag == null,
+                            userScrollEnabled = !searchOpen && !editingWidgets && floatingDrag == null && !controlCenterOpen && !lockScreenOpen,
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
+                            val rawOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                            val absOffset = abs(rawOffset)
+                            val pageScale = if (themeMode == 3) 1f - (absOffset * 0.06f) else 1f - (absOffset * 0.025f)
+                            val pageAlpha = if (themeMode == 3) 1f - (absOffset * 0.28f) else 1f
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = pageScale
+                                        scaleY = pageScale
+                                        alpha = pageAlpha
+                                        translationX = rawOffset * (if (themeMode == 3) 26f else 10f)
+                                    },
+                            ) {
                                 if (page < pageLayouts.size) {
                                     val pageLayout = pageLayouts[page]
                                     val widgetsOnPage = pageLayout.widgets
@@ -1710,6 +1767,7 @@ private fun IosLauncherScreen(
                                     )
                                 }
                             }
+                        }
 
                             // 6. Top-level floating overlay layer ("geser melayang") rendered right under the finger across pages
                             val floatItem = floatingDrag
@@ -2031,6 +2089,25 @@ private fun IosLauncherScreen(
                                     modifier = Modifier.testTag("launcher_menu_edit_widgets"),
                                 )
                                 WakanaButton(
+                                    text = "Control Center & Notifikasi",
+                                    primary = false,
+                                    onClick = {
+                                        homeMenuOpen = false
+                                        controlCenterTab = 0
+                                        controlCenterOpen = true
+                                    },
+                                    modifier = Modifier.testTag("launcher_menu_control_center"),
+                                )
+                                WakanaButton(
+                                    text = "Layar Kunci OriginOS 7",
+                                    primary = false,
+                                    onClick = {
+                                        homeMenuOpen = false
+                                        lockScreenOpen = true
+                                    },
+                                    modifier = Modifier.testTag("launcher_menu_lock_screen"),
+                                )
+                                WakanaButton(
                                     text = "Pengaturan Widget, Tema & Ikon",
                                     primary = false,
                                     onClick = {
@@ -2112,11 +2189,21 @@ private fun IosLauncherScreen(
             val dockFillColors = when (themeMode) {
                 1 -> listOf(Color(0x3820354F), Color(0x220E1624))
                 2 -> listOf(Color(0x3B442144), Color(0x24130D1B))
+                3 -> listOf(
+                    Color(0x36FFFFFF),
+                    Color(0x1EFFFFFF),
+                    Color(0x18FFFFFF),
+                )
                 else -> listOf(Color(0x38FFFFFF), Color(0x1D0E1218))
             }
             val dockRimColors = when (themeMode) {
                 1 -> listOf(Color(0x667FD0FF), Color(0x1880A8FF))
                 2 -> listOf(Color(0x6DFF9CE3), Color(0x188CEBFF))
+                3 -> listOf(
+                    Color(0x8EFFFFFF),
+                    Color(0x36FFFFFF),
+                    Color(0x24FFFFFF),
+                )
                 else -> listOf(Color(0x66FFFFFF), Color(0x18FFFFFF))
             }
             val currentDockApps = when (activeDockGroup) {
@@ -2132,7 +2219,7 @@ private fun IosLauncherScreen(
                     .padding(bottom = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val dockShape = RoundedCornerShape(26.dp)
+                val dockShape = RoundedCornerShape(if (themeMode == 3) 28.dp else 26.dp)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 480.dp)
@@ -2140,7 +2227,7 @@ private fun IosLauncherScreen(
                         .clip(dockShape)
                         .background(Brush.verticalGradient(colors = dockFillColors))
                         .border(
-                            width = 1.dp,
+                            width = if (themeMode == 3) 0.9.dp else 1.dp,
                             brush = Brush.verticalGradient(colors = dockRimColors),
                             shape = dockShape,
                         )
@@ -2978,6 +3065,16 @@ private fun IosLauncherScreen(
                                     prefs.setLauncherWallpaper(8)
                                 }
                             }
+                            3 -> {
+                                iconStyle = IosIconRenderer.STYLE_ORIGIN_OS
+                                prefs.setLauncherIconStyle(IosIconRenderer.STYLE_ORIGIN_OS)
+                                wOriginClock = true
+                                prefs.setLauncherWidgetOriginClock(true)
+                                if (wallpaperIdx != 6) {
+                                    wallpaperIdx = 9
+                                    prefs.setLauncherWallpaper(9)
+                                }
+                            }
                             else -> Unit
                         }
                     },
@@ -3202,6 +3299,13 @@ private fun IosLauncherScreen(
                     checked = wAssistant,
                     onCheckedChange = { wAssistant = it; prefs.setLauncherWidgetAssistant(it) },
                     switchTestTag = "launcher_sheet_w_assistant",
+                )
+                WakanaSwitchRow(
+                    title = "Widget Jam Transparan OriginOS 7",
+                    subtitle = "Jam besar bercahaya Dynamic Glow dengan pil tanggal & cuaca live. Ketuk untuk Layar Kunci OriginOS 7.",
+                    checked = wOriginClock,
+                    onCheckedChange = { wOriginClock = it; prefs.setLauncherWidgetOriginClock(it) },
+                    switchTestTag = "launcher_sheet_w_origin_clock",
                 )
                 WakanaSwitchRow(
                     title = "Widget Jam & Kalender",
@@ -3554,6 +3658,29 @@ private fun IosLauncherScreen(
             onDismiss = { activeImageSourceTarget = null },
         )
     }
+
+    // Root-level OriginOS 7 Control Center & Notification Panel
+    OriginControlCenterOverlay(
+        visible = controlCenterOpen,
+        initialTab = controlCenterTab,
+        adaptive = originAdaptive,
+        runtime = widgetRuntime,
+        allApps = allApps,
+        onOpenLockScreen = { lockScreenOpen = true },
+        onOpenCustomize = { customizeOpen = true },
+        onDismiss = { controlCenterOpen = false },
+    )
+
+    // Root-level OriginOS 7 Lock Screen mode (depth effect + giant glowing clock)
+    OriginLockScreenDialog(
+        visible = lockScreenOpen,
+        nowMs = widgetRuntime.nowMs,
+        adaptive = originAdaptive,
+        weatherSnap = widgetRuntime.weatherSnap,
+        torchOn = widgetRuntime.torchOn,
+        onToggleTorch = widgetRuntime.onToggleTorch,
+        onUnlock = { lockScreenOpen = false },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -3570,8 +3697,8 @@ private fun IosAppIconTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed) 0.89f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "iconPressScale",
     )
     val iconSize = when {

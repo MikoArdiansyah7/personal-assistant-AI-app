@@ -1,5 +1,24 @@
 # Riwayat perubahan
 
+## 1.9.36 - 2026-12-20
+Penyempurnaan visual menyeluruh ke gaya **Full Liquid Glass** yang jernih, bersih, dan menyatu (tanpa warna neon atau latar buram pekat):
+- **Control Center & Notifikasi Tembus Pandang (`OriginControlCenterOverlay`):** Mengganti latar biru gelap pekat menjadi *frost* tipis transparan dengan blur latar **24 dp** (Android 12+) agar wallpaper rumah terlihat jelas di baliknya. Pil **Wi-Fi**, **Bluetooth**, dan *tile* aktif tampil putih mutiara (*pearl-white*) dengan ikon gelap kontras; *tile* nonaktif, slider **Kecerahan & Volume**, dan grup notifikasi memakai kaca bening dengan bingkai *hairline* putih halus (`0.8–0.85 dp`).
+- **Material, Status Bar, Widget, Ikon, Dock & Layar Kunci (`OriginOs7Material`, `LiquidStatusBar`, `IosLauncherWidgets`, `IosIconRenderer`, `IosLauncherActivity`, `OriginLockScreenDialog`, `LiquidOsTileCustomizerDialog`):** Menyeragamkan seluruh elemen tema ke estetika kaca optik bening perak/putih (*specular sheen* halus dan *hairline rim* putih vertikal) agar seluruh antarmuka terasa kohesif dan ringan dipandang.
+
+## 1.9.35 - 2026-12-20
+Pembaruan besar **LiquidOS — System UI Project** (terinspirasi **OriginOS 7**, arsitektur 2 lapis: Launcher UI + Shizuku/ADB/Root):
+- **Status Bar LiquidOS (`LiquidStatusBar`):** Jam tabular modern, indikator **Dual SIM**, level sinyal **Wi-Fi**, ikon **Bluetooth**, lencana jumlah **notifikasi aktif** (ketuk langsung buka tab Notifikasi), indikator **kecepatan jaringan live**, serta **Baterai OriginOS** dengan 3 gaya (**Kapsul**, **Persentase**, **Kompak**) dan animasi *charging pulse*. Warna otomatis menyesuaikan wallpaper.
+- **Panel Notifikasi Grup Transparan (`OriginControlCenterOverlay`):** Kartu notifikasi *rounded* dengan *glass highlight*, **pengelompokan per aplikasi** (*expand/collapse*), pemisah *hairline*, tombol **Clear All**, hapus per grup/item, animasi *slide-down*, dan dukungan mode **Sembunyikan (Privasi)**.
+- **Control Center LiquidOS + 25 Tile Kustom (`LiquidOsSystemEngine`, `LiquidOsTileCustomizerDialog`):** Pil hero **Wi-Fi** & **Bluetooth** yang dapat diperluas, **2 slider bercahaya** (**Kecerahan** & **Volume**), serta grid dinamis yang bisa **dipilih tampil/sembunyi & diurutkan sendiri** (`Atur Tile`). Mencakup **Ultra Power** (60 Hz ekstrem + *whitelist* aplikasi pilihan via `UltraPowerAppPickerDialog`), **Data Saver** (60 Hz ringan, semua aplikasi tetap aktif), Data Seluler, Mode Pesawat, Senter, Auto Terang, Rotasi, Jangan Ganggu (DND), Screen Cast, Wireless Display, Shizuku, Firewall, VPN, Private DNS, Mode Gelap, Developer Options, USB Debugging, Wireless Debugging, Aksesibilitas, Sembunyikan, Watchdog (monitor CPU/RAM/Suhu/FPS + Bersih RAM), StandBy, Layar Kunci, dan Hemat Sistem.
+
+## 1.9.34 - 2026-12-20
+Penambahan tema & pengalaman sistem **OriginOS 7 — Android 17** berbasis **Dynamic Translucent Material** dan **Dynamic Glow**:
+- **Material & Ikon OriginOS 7 (`OriginOs7Material`, `IosIconRenderer`, `IosLauncherWidgets`, `IosLauncherManager`):** Menambahkan tema ke-4 **`OriginOS 7`**, gaya ikon glossy transparan (`STYLE_ORIGIN_OS`), wallpaper aurora minimalis dengan efek kedalaman berlapis (`presetIndex = 9`), Dock kaca bercahaya adaptif, serta **Widget Jam Transparan OriginOS 7** dengan pil tanggal & cuaca live.
+- **Warna Adaptif Mengikuti Wallpaper (`WallpaperAccentExtractor`):** Menghitung aksen warna & tingkat kecerahan wallpaper (termasuk gambar galeri kustom) agar warna ikon status bar dan efek *Dynamic Glow* otomatis menyesuaikan latar belakang.
+- **Control Center & Panel Notifikasi Transparan (`OriginControlCenterOverlay`, `WakanaNotificationService`):** Panel *glassmorphism* dengan efek blur latar belakang (Android 12+), tab **`Control Center`** (pil **Wi-Fi** & **Bluetooth** membulat, **slider kecerahan modern**, Senter, Firewall, Rekam, Rotasi, StandBy, Layar Kunci) dan tab **`Notifikasi`** berisi kartu transparan ramah privasi.
+- **Mode Layar Kunci OriginOS 7 (`OriginLockScreenDialog`):** Jam besar bercahaya dengan efek kedalaman wallpaper (*depth effect*), widget tanggal & cuaca live, pintasan cepat Senter/Kamera, dan gestur geser/ketuk ke atas untuk membuka kunci.
+- **Animasi Sistem Lebih Halus (`IosLauncherActivity`):** Transisi halaman `HorizontalPager` dengan efek *scale/parallax/fade* halus serta respons sentuhan *spring* pada ikon aplikasi dan panel.
+
 ## 1.9.33 - 2026-12-20
 Pembaruan besar **Wallpaper & Widget Foto Bersih**, **Pemilih Semua File & Folder**, serta **Pintasan Workspace DeX**:
 - **Pintasan Workspace di Desktop & Taskbar DeX (`DesktopWorkspace`, `DesktopWorkspaceDialog`, `DesktopModeScreen`):** Sematkan preset Workspace ke **Desktop** maupun **Taskbar** DeX agar seluruh aplikasi terbuka dalam 1 ketukan tanpa membuka dialog.

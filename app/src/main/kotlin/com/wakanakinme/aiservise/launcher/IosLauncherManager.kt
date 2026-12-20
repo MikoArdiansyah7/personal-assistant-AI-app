@@ -37,9 +37,9 @@ data class LauncherAppEntry(
 object IosLauncherManager {
     private const val HOME_ALIAS_CLASS = "com.wakanakinme.aiservise.launcher.IosLauncherHomeAlias"
 
-    val THEME_LABELS = listOf("iPhone 18", "Android 17/18", "Waifu")
+    val THEME_LABELS = listOf("iPhone 18", "Android 17/18", "Waifu", "OriginOS 7")
 
-    val SYSTEM_BAR_LABELS = listOf("Bar iPhone 18", "Bar Android 17/18", "Bar Waifu", "Minimal")
+    val SYSTEM_BAR_LABELS = listOf("Bar iPhone 18", "Bar Android 17/18", "Bar Waifu", "Minimal", "Bar OriginOS 7")
 
     val WALLPAPER_LABELS = listOf(
         "Obsidian Titanium",
@@ -51,6 +51,7 @@ object IosLauncherManager {
         "Galeri Kustom",
         "Android 17/18",
         "Waifu Sakura",
+        "OriginOS 7",
     )
 
     val PHOTO_ASPECT_LABELS = listOf("4×4", "6×4", "4×6")

@@ -187,6 +187,7 @@ fun IosLiquidWallpaper(
         4 -> Triple(Color(0xFF000000), Color(0xFF040507), Color(0xFF000000)) // Pure OLED
         7 -> Triple(Color(0xFF080E1C), Color(0xFF1A5B85), Color(0xFF2E2258)) // Android 17/18 Expressive
         8 -> Triple(Color(0xFF110918), Color(0xFF832D68), Color(0xFF1B456A)) // Waifu Sakura Night
+        9 -> Triple(Color(0xFF060C18), Color(0xFF33B9FF), Color(0xFF6B53FF)) // OriginOS 7 Dynamic Aurora
         else -> Triple(Color(0xFF07090E), Color(0xFF283142), Color(0xFF121620)) // Obsidian Titanium
     }
     Box(
@@ -226,6 +227,52 @@ fun IosLiquidWallpaper(
                         ),
                     ),
             )
+        } else if (presetIndex == 9) {
+            // Minimalist Full Liquid Glass layered smoky graphite & silver refraction wallpaper
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFF141B24), Color(0xFF0C1017), Color(0xFF06080C)),
+                    ),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x52DCE8F8), Color(0x1C9DB4D0), Color.Transparent),
+                        center = Offset(size.width * 0.20f, size.height * 0.22f),
+                        radius = size.maxDimension * 0.58f,
+                    ),
+                    radius = size.maxDimension * 0.58f,
+                    center = Offset(size.width * 0.20f, size.height * 0.22f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x3DF0F4FA), Color(0x14B8C6DA), Color.Transparent),
+                        center = Offset(size.width * 0.84f, size.height * 0.52f),
+                        radius = size.maxDimension * 0.54f,
+                    ),
+                    radius = size.maxDimension * 0.54f,
+                    center = Offset(size.width * 0.84f, size.height * 0.52f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x2ECFDDF0), Color.Transparent),
+                        center = Offset(size.width * 0.36f, size.height * 0.84f),
+                        radius = size.maxDimension * 0.48f,
+                    ),
+                    radius = size.maxDimension * 0.48f,
+                    center = Offset(size.width * 0.36f, size.height * 0.84f),
+                )
+                // Depth horizon veil
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xCC0A0E14), Color(0x5807090E), Color.Transparent),
+                        center = Offset(size.width * 0.50f, size.height * 1.18f),
+                        radius = size.maxDimension * 0.72f,
+                    ),
+                    radius = size.maxDimension * 0.72f,
+                    center = Offset(size.width * 0.50f, size.height * 1.18f),
+                )
+            }
         } else if (presetIndex != 4) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
@@ -270,17 +317,20 @@ fun IosGlassWidgetCard(
     val corner = when (themeMode) {
         1 -> 22.dp
         2 -> 21.dp
+        3 -> 24.dp // Full Liquid Glass fluid squircle
         else -> 19.dp
     }
     val shape = RoundedCornerShape(corner)
     val fillColors = when (themeMode) {
         1 -> listOf(Color(0x3E23344D), Color(0x280E1624)) // Android 17/18 Expressive
         2 -> listOf(Color(0x3D3A213A), Color(0x28130D1B)) // Waifu Sakura Glass
+        3 -> listOf(Color(0x34FFFFFF), Color(0x1AFFFFFF), Color(0x14FFFFFF)) // Full Liquid Glass
         else -> listOf(Color(0x40FFFFFF), Color(0x220C1017)) // iPhone 18 Liquid Glass
     }
     val rimColors = when (themeMode) {
         1 -> listOf(Color(0x707FD0FF), Color(0x2080A8FF))
         2 -> listOf(Color(0x75FF9CE3), Color(0x208CEBFF))
+        3 -> listOf(Color(0x90FFFFFF), Color(0x30FFFFFF), Color(0x18FFFFFF)) // Crisp white specular hairline rim
         else -> listOf(Color(0x6EFFFFFF), Color(0x1EFFFFFF))
     }
     Box(
@@ -288,7 +338,7 @@ fun IosGlassWidgetCard(
             .clip(shape)
             .background(Brush.verticalGradient(colors = fillColors))
             .border(
-                width = 1.dp,
+                width = if (themeMode == 3) 0.85.dp else 1.dp,
                 brush = Brush.verticalGradient(colors = rimColors),
                 shape = shape,
             )
@@ -315,8 +365,20 @@ fun IosGlassWidgetCard(
 fun LauncherSystemIconBar(
     barStyle: Int,
     onClickSettings: () -> Unit,
+    adaptive: OriginAdaptiveColors = OriginAdaptiveColors.forPreset(9),
+    netDownBps: Long = -1L,
+    onOpenNotifications: () -> Unit = onClickSettings,
 ) {
     if (barStyle == 3) return
+    if (barStyle == 4) {
+        LiquidOsStatusBar(
+            adaptive = adaptive,
+            netDownBps = netDownBps,
+            onOpenControlCenter = onClickSettings,
+            onOpenNotifications = onOpenNotifications,
+        )
+        return
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember { mutableStateOf(true) }
@@ -379,12 +441,21 @@ fun LauncherSystemIconBar(
     val pillColor = when (barStyle) {
         1 -> Color(0x3620354F)
         2 -> Color(0x38422244)
+        4 -> if (adaptive.isLightBackground) Color(0x44FFFFFF) else Color(0x2C0D182A)
         else -> Color(0x2AFFFFFF)
     }
     val rimColor = when (barStyle) {
         1 -> Color(0x557FD0FF)
         2 -> Color(0x66FF9CE3)
+        4 -> adaptive.glowRimMid.copy(alpha = 0.55f)
         else -> Color(0x40FFFFFF)
+    }
+    val fgTint = if (barStyle == 4) adaptive.statusIconColor else WakanaPalette.White
+    val accentTint = when (barStyle) {
+        1 -> Color(0xFF7FD0FF)
+        2 -> Color(0xFFFF9CE3)
+        4 -> adaptive.accent
+        else -> WakanaPalette.White
     }
 
     Row(
@@ -409,11 +480,11 @@ fun LauncherSystemIconBar(
                     modifier = Modifier.size(13.dp),
                 )
                 Spacer(modifier = Modifier.width(5.dp))
-            } else if (barStyle == 1) {
+            } else if (barStyle == 1 || barStyle == 4) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = Color(0xFF7FD0FF),
+                    tint = accentTint,
                     modifier = Modifier.size(13.dp),
                 )
                 Spacer(modifier = Modifier.width(5.dp))
@@ -422,10 +493,11 @@ fun LauncherSystemIconBar(
                 text = when (barStyle) {
                     1 -> "$timeText · Android 18"
                     2 -> "$timeText · Wakana ♡"
+                    4 -> "$timeText · OriginOS 7"
                     else -> "$timeText · iPhone 18"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = WakanaPalette.White,
+                color = fgTint,
             )
         }
 
@@ -447,13 +519,13 @@ fun LauncherSystemIconBar(
             Icon(
                 imageVector = Icons.Rounded.SignalCellularAlt,
                 contentDescription = "Sinyal",
-                tint = WakanaPalette.White,
+                tint = fgTint,
                 modifier = Modifier.size(13.dp),
             )
             Icon(
                 imageVector = Icons.Rounded.Wifi,
                 contentDescription = "Wi-Fi",
-                tint = if (barStyle == 1) Color(0xFF7FD0FF) else WakanaPalette.White,
+                tint = if (barStyle == 1 || barStyle == 4) accentTint else fgTint,
                 modifier = Modifier.size(13.dp),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -468,7 +540,7 @@ fun LauncherSystemIconBar(
                 Text(
                     text = battText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (battCharging) Color(0xFF5CE09A) else WakanaPalette.White,
+                    color = if (battCharging) Color(0xFF5CE09A) else fgTint,
                 )
             }
         }
@@ -479,6 +551,7 @@ val CLEAN_PHOTO_ASPECT_LABELS = listOf("4×4", "4×6", "6×4", "2×2", "Penuh")
 
 fun widgetDisplayTitle(id: String): String = when {
     isCleanPhotoWidgetId(id) -> "${cleanPhotoDisplayLabel(id)} (Tanpa Teks)"
+    id == "origin_clock" -> "Jam Transparan OriginOS 7"
     id == "assistant" -> "Istri AI Wakana Kinme (ON/OFF)"
     id == "photo" -> "Foto Liquid Glass"
     id == "weather" -> "Cuaca Indonesia & Atami"
@@ -541,6 +614,9 @@ class LauncherWidgetRuntimeState(
     val onUpdateCleanPhotoItem: (CleanPhotoWidgetItem) -> Unit = {},
     val onAddCleanPhotoWidget: () -> CleanPhotoWidgetItem? = { null },
     val onDeleteCleanPhotoWidget: (String) -> Unit = {},
+    val adaptiveColors: OriginAdaptiveColors = OriginAdaptiveColors.forPreset(9),
+    val onOpenOriginLockScreen: () -> Unit = {},
+    val onOpenControlCenter: (Int) -> Unit = {},
 )
 
 @Composable
@@ -566,6 +642,9 @@ fun rememberLauncherWidgetRuntimeState(
     onUpdateCleanPhotoItem: (CleanPhotoWidgetItem) -> Unit = {},
     onAddCleanPhotoWidget: () -> CleanPhotoWidgetItem? = { null },
     onDeleteCleanPhotoWidget: (String) -> Unit = {},
+    adaptiveColors: OriginAdaptiveColors = OriginAdaptiveColors.forPreset(9),
+    onOpenOriginLockScreen: () -> Unit = {},
+    onOpenControlCenter: (Int) -> Unit = {},
 ): LauncherWidgetRuntimeState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1079,6 +1158,9 @@ fun rememberLauncherWidgetRuntimeState(
         onUpdateCleanPhotoItem = onUpdateCleanPhotoItem,
         onAddCleanPhotoWidget = onAddCleanPhotoWidget,
         onDeleteCleanPhotoWidget = onDeleteCleanPhotoWidget,
+        adaptiveColors = adaptiveColors,
+        onOpenOriginLockScreen = onOpenOriginLockScreen,
+        onOpenControlCenter = onOpenControlCenter,
     )
 }
 
@@ -1216,6 +1298,14 @@ fun SingleLauncherWidgetItem(
             ),
     ) {
         when (widgetId) {
+            "origin_clock" -> OriginOsClockWidget(
+                nowMs = runtime.nowMs,
+                adaptive = runtime.adaptiveColors,
+                weatherSnap = runtime.weatherSnap,
+                onOpenLockScreen = runtime.onOpenOriginLockScreen,
+                onLongClick = longClickHandler,
+            )
+
             "assistant" -> WakanaWifeAssistantGlassWidget(
                 onOpenWakana = runtime.onOpenWakana,
                 onLongClick = longClickHandler,

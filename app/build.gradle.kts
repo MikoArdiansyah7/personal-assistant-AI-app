@@ -13,8 +13,8 @@ android {
         applicationId = "com.WakanaKinme.Khimdev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10933
-        versionName = "1.9.33"
+        versionCode = 10936
+        versionName = "1.9.36"
     }
 
     signingConfigs {

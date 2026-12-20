@@ -52,6 +52,7 @@ class WakanaNotificationService : NotificationListenerService() {
         } catch (_: Throwable) {
         }
         refreshScreenShareFromActive()
+        refreshRecentNotificationsFromActive()
     }
 
     override fun onListenerDisconnected() {
@@ -63,6 +64,7 @@ class WakanaNotificationService : NotificationListenerService() {
         msm = null
         instance = null
         activeMirrorKeys.clear()
+        Bridge.clearRecentNotifs()
         Bridge.updateScreenShare(false)
         Bridge.updateMedia(MediaSnapshot.EMPTY)
         super.onListenerDisconnected()
@@ -127,6 +129,36 @@ class WakanaNotificationService : NotificationListenerService() {
             Bridge.updateScreenShare(activeMirrorKeys.isNotEmpty())
         } catch (_: Throwable) {
             Bridge.updateScreenShare(false)
+        }
+    }
+
+    private fun refreshRecentNotificationsFromActive() {
+        try {
+            val list = activeNotifications ?: return
+            val collected = ArrayList<NotifSnapshot>(16)
+            for (sbn in list.sortedByDescending { it.postTime }) {
+                if (sbn.packageName == packageName) continue
+                val n = sbn.notification ?: continue
+                if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) continue
+                if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
+                val appName = loadAppLabel(this, sbn.packageName)
+                val iconBmp = loadSmallAppIcon(this, sbn.packageName)
+                collected.add(
+                    NotifSnapshot(
+                        key = sbn.key,
+                        pkg = sbn.packageName,
+                        appName = appName,
+                        title = appName,
+                        text = "",
+                        timeMs = sbn.postTime,
+                        icon = iconBmp,
+                        contentIntent = n.contentIntent,
+                    ),
+                )
+                if (collected.size >= 15) break
+            }
+            Bridge.replaceRecentNotifs(collected)
+        } catch (_: Throwable) {
         }
     }
 
@@ -244,12 +276,18 @@ class WakanaNotificationService : NotificationListenerService() {
             private set
 
         @Volatile
+        var recentNotifs: List<NotifSnapshot> = emptyList()
+            private set
+
+        @Volatile
         var media: MediaSnapshot = MediaSnapshot.EMPTY
             private set
 
         @Volatile
         var screenShareActive: Boolean = false
             private set
+
+        fun isConnected(): Boolean = instance != null
 
         fun addListener(l: Listener) {
             listeners.addIfAbsent(l)
@@ -261,19 +299,64 @@ class WakanaNotificationService : NotificationListenerService() {
 
         internal fun postNotif(n: NotifSnapshot) {
             lastNotif = n
+            val next = (listOf(n) + recentNotifs.filterNot { it.key == n.key }).take(15)
+            recentNotifs = next
             for (l in listeners) l.onNotifPosted(n)
         }
 
+        internal fun replaceRecentNotifs(items: List<NotifSnapshot>) {
+            recentNotifs = items.take(15)
+            for (l in listeners) l.onNotifPosted(recentNotifs.firstOrNull())
+        }
+
+        internal fun clearRecentNotifs() {
+            recentNotifs = emptyList()
+            lastNotif = null
+            for (l in listeners) l.onNotifPosted(null)
+        }
+
         internal fun clearIfKey(key: String) {
-            if (lastNotif?.key == key) {
-                lastNotif = null
-                for (l in listeners) l.onNotifPosted(null)
+            val next = recentNotifs.filterNot { it.key == key }
+            if (next.size != recentNotifs.size) {
+                recentNotifs = next
             }
+            if (lastNotif?.key == key) {
+                lastNotif = next.firstOrNull()
+                for (l in listeners) l.onNotifPosted(lastNotif)
+            }
+        }
+
+        fun dismissNotifByKey(key: String) {
+            val inst = instance
+            try {
+                inst?.cancelNotification(key)
+            } catch (_: Throwable) {
+            }
+            clearIfKey(key)
+        }
+
+        fun dismissAllRecent() {
+            val inst = instance
+            val keys = recentNotifs.map { it.key }
+            recentNotifs = emptyList()
+            lastNotif = null
+            for (k in keys) {
+                try {
+                    inst?.cancelNotification(k)
+                } catch (_: Throwable) {
+                }
+            }
+            for (l in listeners) l.onNotifPosted(null)
         }
 
         fun dismissNotif() {
             lastNotif = null
             for (l in listeners) l.onNotifPosted(null)
+        }
+
+        fun refreshRecentNotifs() {
+            val inst = instance ?: return
+            inst.main.post { inst.refreshRecentNotificationsFromActive() }
         }
 
         internal fun updateMedia(m: MediaSnapshot) {
