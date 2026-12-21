@@ -37,8 +37,8 @@ object FreeformWindowLauncher {
     const val WINDOWING_MODE_FREEFORM = 5
     const val MAX_MULTI_APPS = 5
 
-    const val MIN_CUSTOM_WIDTH_DP = 120
-    const val MIN_CUSTOM_HEIGHT_DP = 140
+    const val MIN_CUSTOM_WIDTH_DP = 84
+    const val MIN_CUSTOM_HEIGHT_DP = 96
 
     val PRESET_LABELS = listOf("Mini", "Kecil", "Sedang", "Besar", "Kustom")
     val ANCHOR_LABELS = listOf("Tengah", "Kiri Atas", "Kanan Atas", "Kiri Bawah", "Kanan Bawah")
@@ -169,48 +169,46 @@ object FreeformWindowLauncher {
             (prefs.freeformWidthDp() * density).roundToInt() to
                 (prefs.freeformHeightDp() * density).roundToInt()
         } else if (orient == AppOrientation.LANDSCAPE) {
-            // Anti-zoom horizontal viewport: wide enough in dp so Android does NOT zoom/clip UI
-            // while still leaving clear margins so the app floats cleanly above the screen.
+            // Compact Samsung-style pop-up horizontal viewport (~50% smaller footprint).
             if (hostLandscape) {
                 val targetW = when (prefs.freeformPreset()) {
-                    0 -> (screenW * 0.56f).roundToInt()
-                    1 -> (screenW * 0.64f).roundToInt()
-                    2 -> (screenW * 0.72f).roundToInt()
-                    else -> (screenW * 0.80f).roundToInt()
-                }.coerceIn((360f * density).roundToInt().coerceAtMost(maxW), maxW)
+                    0 -> (screenW * 0.28f).roundToInt()
+                    1 -> (screenW * 0.34f).roundToInt()
+                    2 -> (screenW * 0.42f).roundToInt()
+                    else -> (screenW * 0.52f).roundToInt()
+                }.coerceIn((180f * density).roundToInt().coerceAtMost(maxW), maxW)
                 val targetH = (targetW / 1.78f).roundToInt()
-                    .coerceIn((200f * density).roundToInt().coerceAtMost(maxH), maxH)
+                    .coerceIn((102f * density).roundToInt().coerceAtMost(maxH), maxH)
                 val finalW = min(maxW, (targetH * 1.78f).roundToInt())
                 finalW to targetH
             } else {
-                // On portrait phone screen: use generous width (86-97%) so app renders complete
-                // horizontal UI un-zoomed while leaving 65-78% of the vertical screen free.
+                // On portrait phone screen: compact horizontal pop-up matching One UI proportions.
                 val (targetW, ratio) = when (prefs.freeformPreset()) {
-                    0 -> (screenW * 0.86f).roundToInt() to 1.78f
-                    1 -> (screenW * 0.94f).roundToInt() to 1.70f
-                    2 -> (screenW * 0.96f).roundToInt() to 1.48f
-                    else -> (screenW * 0.97f).roundToInt() to 1.32f
+                    0 -> (screenW * 0.44f).roundToInt() to 1.78f
+                    1 -> (screenW * 0.52f).roundToInt() to 1.72f
+                    2 -> (screenW * 0.62f).roundToInt() to 1.60f
+                    else -> (screenW * 0.74f).roundToInt() to 1.45f
                 }
-                val safeW = targetW.coerceIn((280f * density).roundToInt().coerceAtMost(maxW), maxW)
+                val safeW = targetW.coerceIn((145f * density).roundToInt().coerceAtMost(maxW), maxW)
                 val targetH = (safeW / ratio).roundToInt()
-                    .coerceIn((168f * density).roundToInt().coerceAtMost(maxH), maxH)
+                    .coerceIn((86f * density).roundToInt().coerceAtMost(maxH), maxH)
                 safeW to targetH
             }
         } else {
-            // Vertical app (chat / social / tools): ALWAYS compact tall ratio (~9:15.5)
+            // Vertical app (chat / social / tools): compact Samsung pop-up ratio (~9:15.5)
             val targetW = if (hostLandscape) {
                 when (prefs.freeformPreset()) {
-                    0 -> (screenW * 0.20f).roundToInt()
-                    1 -> (screenW * 0.25f).roundToInt()
-                    2 -> (screenW * 0.31f).roundToInt()
-                    else -> (screenW * 0.38f).roundToInt()
+                    0 -> (screenW * 0.12f).roundToInt()
+                    1 -> (screenW * 0.16f).roundToInt()
+                    2 -> (screenW * 0.22f).roundToInt()
+                    else -> (screenW * 0.28f).roundToInt()
                 }
             } else {
                 when (prefs.freeformPreset()) {
-                    0 -> (screenW * 0.40f).roundToInt()
-                    1 -> (screenW * 0.48f).roundToInt()
-                    2 -> (screenW * 0.58f).roundToInt()
-                    else -> (screenW * 0.72f).roundToInt()
+                    0 -> (screenW * 0.25f).roundToInt()
+                    1 -> (screenW * 0.32f).roundToInt()
+                    2 -> (screenW * 0.40f).roundToInt()
+                    else -> (screenW * 0.52f).roundToInt()
                 }
             }.coerceIn((MIN_CUSTOM_WIDTH_DP * density).roundToInt().coerceAtMost(maxW), maxW)
             val targetH = (targetW * 1.65f).roundToInt()
@@ -222,7 +220,7 @@ object FreeformWindowLauncher {
         }
 
         val minW = min(maxW, (MIN_CUSTOM_WIDTH_DP * density).roundToInt())
-        val minH = min(maxH, ((if (orient == AppOrientation.LANDSCAPE) 110 else MIN_CUSTOM_HEIGHT_DP) * density).roundToInt())
+        val minH = min(maxH, ((if (orient == AppOrientation.LANDSCAPE) 70 else MIN_CUSTOM_HEIGHT_DP) * density).roundToInt())
         val w = rawW.coerceIn(minW, maxW)
         val h = rawH.coerceIn(minH, maxH)
 
@@ -279,21 +277,21 @@ object FreeformWindowLauncher {
         val maxH = max(130, screenH - marginTop - marginBottom)
 
         val scale = when (prefs.freeformPreset()) {
-            0 -> 0.80f
-            1 -> 0.88f
-            2 -> 0.96f
+            0 -> 0.72f
+            1 -> 0.80f
+            2 -> 0.90f
             3 -> 1.0f
-            else -> 0.90f
+            else -> 0.84f
         }
         val base = computeBounds(ctx, orient)
         val w = (base.rect.width() * scale).roundToInt()
-            .coerceIn(min(maxW, (110f * density).roundToInt()), maxW)
+            .coerceIn(min(maxW, (84f * density).roundToInt()), maxW)
         val h = if (orient == AppOrientation.LANDSCAPE) {
-            (w / 1.78f).roundToInt().coerceIn(min(maxH, (104f * density).roundToInt()), maxH)
+            (w / 1.78f).roundToInt().coerceIn(min(maxH, (66f * density).roundToInt()), maxH)
         } else if (prefs.freeformPreset() == 4) {
-            (base.rect.height() * scale).roundToInt().coerceIn(min(maxH, (130f * density).roundToInt()), maxH)
+            (base.rect.height() * scale).roundToInt().coerceIn(min(maxH, (96f * density).roundToInt()), maxH)
         } else {
-            (w * 1.60f).roundToInt().coerceIn(min(maxH, (140f * density).roundToInt()), maxH)
+            (w * 1.60f).roundToInt().coerceIn(min(maxH, (96f * density).roundToInt()), maxH)
         }
         val clampedW = if (hostLandscape) w else w.coerceAtMost(maxW)
 

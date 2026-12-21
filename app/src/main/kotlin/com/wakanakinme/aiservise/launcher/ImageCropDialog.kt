@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,7 +100,7 @@ fun ImageCropDialog(
     onDismiss: () -> Unit,
 ) {
     val srcAspect = remember(sourceBitmap) {
-        (sourceBitmap.width.toFloat() / sourceBitmap.height.toFloat().coerceAtLeast(1f)).coerceIn(0.25f, 4f)
+        (sourceBitmap.width.toFloat() / sourceBitmap.height.toFloat().coerceAtLeast(1f)).coerceAtLeast(0.05f)
     }
     var selectedIdx by remember(aspectOptions, initialAspectIndex) {
         mutableIntStateOf(initialAspectIndex.coerceIn(0, aspectOptions.lastIndex))
@@ -275,76 +277,112 @@ fun ImageCropDialog(
                     }
                 }
 
-                // Interactive crop frame viewport
+                // Interactive crop frame viewport (true unstretched aspect ratio + dimmed cut-out mask)
+                val density = LocalDensity.current
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF05070B))
+                        .clipToBounds(),
                     contentAlignment = Alignment.Center,
                 ) {
                     val availW = maxWidth
                     val availH = maxHeight
-                    val frameW = min(availW.value, availH.value * targetAspect).dp
+                    val frameW = min(availW.value * 0.92f, availH.value * 0.92f * targetAspect).dp
                     val frameH = (frameW.value / targetAspect).dp
+                    val frameWpx = with(density) { frameW.toPx() }.coerceAtLeast(1f)
+                    val frameHpx = with(density) { frameH.toPx() }.coerceAtLeast(1f)
 
-                    val cropWpx = remember(frameW) { frameW.value.coerceAtLeast(1f) }
-                    val cropHpx = remember(frameH) { frameH.value.coerceAtLeast(1f) }
+                    val renderW = if (srcAspect > targetAspect) {
+                        (frameH.value * srcAspect).dp
+                    } else {
+                        frameW
+                    }
+                    val renderH = if (srcAspect < targetAspect) {
+                        (frameW.value / srcAspect).dp
+                    } else {
+                        frameH
+                    }
+                    val imgBitmap = remember(sourceBitmap) { sourceBitmap.asImageBitmap() }
 
                     Box(
                         modifier = Modifier
-                            .width(frameW)
-                            .height(frameH)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black)
-                            .clipToBounds()
-                            .pointerInput(selectedIdx, sourceBitmap) {
+                            .fillMaxSize()
+                            .pointerInput(selectedIdx, sourceBitmap, frameWpx, frameHpx) {
                                 detectTransformGestures { _, pan, zoom, _ ->
                                     val nextScale = (scale * zoom).coerceIn(1f, 5f)
                                     val (maxPx, maxPy) = maxPanFor(nextScale)
-                                    val dxNorm = pan.x / size.width.toFloat().coerceAtLeast(1f)
-                                    val dyNorm = pan.y / size.height.toFloat().coerceAtLeast(1f)
+                                    val dxNorm = pan.x / frameWpx
+                                    val dyNorm = pan.y / frameHpx
                                     scale = nextScale
                                     panXNorm = (panXNorm + dxNorm).coerceIn(-maxPx, maxPx)
                                     panYNorm = (panYNorm + dyNorm).coerceIn(-maxPy, maxPy)
                                 }
-                            }
-                            .border(1.5.dp, Color(0xAA7FD0FF), RoundedCornerShape(16.dp)),
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
-                        val imgBitmap = remember(sourceBitmap) { sourceBitmap.asImageBitmap() }
-                        val renderW = if (srcAspect > targetAspect) {
-                            (cropHpx * srcAspect).dp
-                        } else {
-                            frameW
-                        }
-                        val renderH = if (srcAspect < targetAspect) {
-                            (cropWpx / srcAspect).dp
-                        } else {
-                            frameH
-                        }
+                        // requiredSize prevents parent Box from squashing/stretching the photo
                         Image(
                             bitmap = imgBitmap,
                             contentDescription = "Pratinjau crop",
-                            contentScale = ContentScale.FillBounds,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(width = renderW, height = renderH)
+                                .requiredSize(width = renderW, height = renderH)
                                 .graphicsLayer {
                                     scaleX = scale
                                     scaleY = scale
-                                    translationX = panXNorm * frameW.toPx()
-                                    translationY = panYNorm * frameH.toPx()
+                                    translationX = panXNorm * frameWpx
+                                    translationY = panYNorm * frameHpx
                                 },
                         )
 
-                        // Subtle rule-of-thirds crop guide lines
+                        // Dimmed mask over the cropped-away area + crisp rule-of-thirds & corner handles
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val lineColor = Color(0x4DFFFFFF)
-                            val w = size.width
-                            val h = size.height
-                            drawLine(lineColor, Offset(w / 3f, 0f), Offset(w / 3f, h), strokeWidth = 1f)
-                            drawLine(lineColor, Offset(w * 2f / 3f, 0f), Offset(w * 2f / 3f, h), strokeWidth = 1f)
-                            drawLine(lineColor, Offset(0f, h / 3f), Offset(w, h / 3f), strokeWidth = 1f)
-                            drawLine(lineColor, Offset(0f, h * 2f / 3f), Offset(w, h * 2f / 3f), strokeWidth = 1f)
+                            val left = (size.width - frameWpx) * 0.5f
+                            val top = (size.height - frameHpx) * 0.5f
+                            val right = left + frameWpx
+                            val bottom = top + frameHpx
+                            val maskColor = Color(0xA6030509)
+
+                            // Top, bottom, left, right dimmed regions outside the crop frame
+                            if (top > 0f) drawRect(maskColor, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, top))
+                            if (bottom < size.height) drawRect(maskColor, Offset(0f, bottom), androidx.compose.ui.geometry.Size(size.width, size.height - bottom))
+                            if (left > 0f) drawRect(maskColor, Offset(0f, top), androidx.compose.ui.geometry.Size(left, frameHpx))
+                            if (right < size.width) drawRect(maskColor, Offset(right, top), androidx.compose.ui.geometry.Size(size.width - right, frameHpx))
+
+                            // Rule-of-thirds grid inside crop window
+                            val lineColor = Color(0x55FFFFFF)
+                            drawLine(lineColor, Offset(left + frameWpx / 3f, top), Offset(left + frameWpx / 3f, bottom), strokeWidth = 1f)
+                            drawLine(lineColor, Offset(left + frameWpx * 2f / 3f, top), Offset(left + frameWpx * 2f / 3f, bottom), strokeWidth = 1f)
+                            drawLine(lineColor, Offset(left, top + frameHpx / 3f), Offset(right, top + frameHpx / 3f), strokeWidth = 1f)
+                            drawLine(lineColor, Offset(left, top + frameHpx * 2f / 3f), Offset(right, top + frameHpx * 2f / 3f), strokeWidth = 1f)
+
+                            // Crop frame border
+                            drawRect(
+                                color = Color(0xCC7FD0FF),
+                                topLeft = Offset(left, top),
+                                size = androidx.compose.ui.geometry.Size(frameWpx, frameHpx),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+                            )
+
+                            // Corner brackets
+                            val cornerLen = (min(frameWpx, frameHpx) * 0.10f).coerceIn(18f, 44f)
+                            val cStroke = 6f
+                            val cColor = Color.White
+                            // Top-left
+                            drawLine(cColor, Offset(left, top), Offset(left + cornerLen, top), cStroke)
+                            drawLine(cColor, Offset(left, top), Offset(left, top + cornerLen), cStroke)
+                            // Top-right
+                            drawLine(cColor, Offset(right, top), Offset(right - cornerLen, top), cStroke)
+                            drawLine(cColor, Offset(right, top), Offset(right, top + cornerLen), cStroke)
+                            // Bottom-left
+                            drawLine(cColor, Offset(left, bottom), Offset(left + cornerLen, bottom), cStroke)
+                            drawLine(cColor, Offset(left, bottom), Offset(left, bottom - cornerLen), cStroke)
+                            // Bottom-right
+                            drawLine(cColor, Offset(right, bottom), Offset(right - cornerLen, bottom), cStroke)
+                            drawLine(cColor, Offset(right, bottom), Offset(right, bottom - cornerLen), cStroke)
                         }
                     }
                 }

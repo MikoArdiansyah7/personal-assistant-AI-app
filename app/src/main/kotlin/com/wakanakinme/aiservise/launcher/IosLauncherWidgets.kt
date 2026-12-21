@@ -167,6 +167,7 @@ import kotlin.math.roundToInt
 fun IosLiquidWallpaper(
     presetIndex: Int,
     customWallpaperVersion: Int = 0,
+    modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -191,7 +192,7 @@ fun IosLiquidWallpaper(
         else -> Triple(Color(0xFF07090E), Color(0xFF283142), Color(0xFF121620)) // Obsidian Titanium
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(palette.first),
     ) {

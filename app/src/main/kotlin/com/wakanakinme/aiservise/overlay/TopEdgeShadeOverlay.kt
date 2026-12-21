@@ -128,11 +128,11 @@ class TopEdgeShadeOverlay(private val ctx: Context) {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb(228, 8, 11, 18),
-                    Color.argb(198, 12, 16, 24),
+                    Color.argb(182, 10, 14, 22),
+                    Color.argb(150, 14, 19, 30),
                 ),
             ).apply {
-                setStroke(1, Color.argb(45, 255, 255, 255))
+                setStroke(1, Color.argb(65, 255, 255, 255))
             }
         }
 

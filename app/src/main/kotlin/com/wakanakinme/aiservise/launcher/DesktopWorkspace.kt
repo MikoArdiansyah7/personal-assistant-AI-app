@@ -289,7 +289,7 @@ object DesktopWorkspaceStore {
         val areaH = max(200, screenH - padTop - padBottom)
 
         val minW = min(areaW, (FreeformWindowLauncher.MIN_CUSTOM_WIDTH_DP * density).roundToInt())
-        val minH = min(areaH, (120f * density).roundToInt())
+        val minH = min(areaH, (80f * density).roundToInt())
 
         val w = (areaW * norm.widthF).roundToInt().coerceIn(minW, areaW)
         val h = (areaH * norm.heightF).roundToInt().coerceIn(minH, areaH)

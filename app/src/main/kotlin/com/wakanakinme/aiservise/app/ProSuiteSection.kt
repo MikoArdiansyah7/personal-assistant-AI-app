@@ -1894,7 +1894,7 @@ private fun FreeformFloatingWindowCard(onToast: (String) -> Unit) {
                     color = WakanaPalette.White,
                 )
                 Text(
-                    text = "Ukuran anti-zoom: lebar cukup agar isi apk tampil utuh, bukan terpotong.",
+                    text = "Ukuran ringkas ala pop-up Samsung (50% lebih kecil). Batas terkecil tetap mengikuti izin minimum OS.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF7FD0FF),
                 )

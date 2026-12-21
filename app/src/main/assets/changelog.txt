@@ -1,5 +1,20 @@
 # Riwayat perubahan
 
+## 1.9.49 - 2026-12-21
+Pengecilan **ukuran jendela mengambang (Freeform / Pop-Up) ~50%** agar ringkas ala Samsung One UI:
+- **Preset & Mode Multi Lebih Kecil (`FreeformWindowLauncher`, `Prefs`, `DesktopWorkspace`, `ProSuiteSection`):** Memperkecil seluruh preset `Mini / Kecil / Sedang / Besar` (baik horizontal maupun vertikal di layar potret/landscape), menurunkan batas minimum kustom ke **`84 × 96 dp`** (bawaan `148 × 186 dp`), serta memperkecil skala mode multi-aplikasi & tinggi minimum DeX.
+
+## 1.9.48 - 2026-12-21
+Perbaikan **bug crop wallpaper yang ketarik/melar (`ImageCropDialog`):**
+- **Rasio Asli Tanpa Melar (`requiredSize` + `ContentScale.Crop`):** Memperbaiki penyebab gambar tertarik penuh ke dalam bingkai (`Modifier.size` sebelumnya dipaksa mengecil ke ukuran bingkai oleh Compose + `ContentScale.FillBounds`). Sekarang foto tampil sesuai rasio aslinya 100%.
+- **Jendela Potong Nyata + Masker Gelap di Luar:** Bagian foto di luar bingkai kini diredupkan sebagai pratinjau area yang terpotong, lengkap dengan garis sepertiga, siku putih sudut bingkai, serta geser/cubit 1:1 tepat mengikuti jari sehingga hasil simpan sesuai persis dengan bagian yang dipilih.
+
+## 1.9.47 - 2026-12-21
+Perbaikan **blur nyata (Gaussian & Cross-Window Blur)** di belakang panel **Quick Settings** dan **Notifikasi**:
+- **Blur Wallpaper + Ikon di Launcher (`IosLauncherActivity`, `IosLauncherWidgets`):** Memindahkan `Modifier.blur(36.dp)` agar membungkus seluruh wallpaper (bukan hanya ikon) sehingga wallpaper terang dan ikon beranda benar-benar ikut nge-blur lembut di belakang panel Quick Settings & Notifikasi.
+- **Blur Kuat Lintas Aplikasi (`LiquidShadeActivity`):** Mengaktifkan format jendela transparan penuh, menaikkan radius blur menyesuaikan kepadatan layar (`96–180 px` dengan `FLAG_BLUR_BEHIND` + `setBackgroundBlurRadius`), serta memantau dukungan blur perangkat secara langsung (`isCrossWindowBlurEnabled`).
+- **Fallback Kaca Buram Otomatis (`OriginControlCenterOverlay`, `TopEdgeShadeOverlay`):** Saat perangkat/hemat daya mematikan blur sistem (atau Android < 12), latar panel otomatis memakai lapisan kaca buram pekat halus agar tetap rapi dan tidak terlihat tembus tajam; bilah atas pengganti OS juga disempurnakan lebih kaca buram.
+
 ## 1.9.46 - 2026-12-21
 Mengembalikan lapisan gelap latar **hanya di dalam aplikasi utama** (`MonochromeComponents`), sementara **wallpaper Launcher & Live Wallpaper Desktop** tetap tampil terang sesuai foto aslinya (`0%` lapisan gelap).
 

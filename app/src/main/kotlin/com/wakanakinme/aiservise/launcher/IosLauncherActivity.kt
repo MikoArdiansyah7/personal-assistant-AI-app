@@ -892,21 +892,22 @@ private fun IosLauncherScreen(
             )
         } else {
     val shadeBlurDp by animateDpAsState(
-        targetValue = if (controlCenterOpen || lockScreenOpen) 24.dp else 0.dp,
+        targetValue = if (controlCenterOpen || lockScreenOpen) 36.dp else 0.dp,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
         label = "originShadeBlur",
     )
-    IosLiquidWallpaper(presetIndex = wallpaperIdx, customWallpaperVersion = wallpaperVersion) {
+    IosLiquidWallpaper(
+        presetIndex = wallpaperIdx,
+        customWallpaperVersion = wallpaperVersion,
+        modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && shadeBlurDp > 0.5.dp) {
+            Modifier.blur(shadeBlurDp)
+        } else {
+            Modifier
+        },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && shadeBlurDp > 0.5.dp) {
-                        Modifier.blur(shadeBlurDp)
-                    } else {
-                        Modifier
-                    },
-                )
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .combinedClickable(
                     interactionSource = bgLongPressInteraction,
@@ -3701,6 +3702,7 @@ private fun IosLauncherScreen(
         adaptive = originAdaptive,
         runtime = widgetRuntime,
         allApps = allApps,
+        backdropBlurred = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         onOpenLockScreen = { lockScreenOpen = true },
         onOpenCustomize = { customizeOpen = true },
         onDismiss = { controlCenterOpen = false },

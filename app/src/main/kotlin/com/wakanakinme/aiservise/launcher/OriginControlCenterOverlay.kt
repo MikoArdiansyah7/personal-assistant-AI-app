@@ -146,6 +146,7 @@ fun OriginControlCenterOverlay(
     adaptive: OriginAdaptiveColors,
     runtime: LauncherWidgetRuntimeState,
     allApps: List<LauncherAppEntry> = emptyList(),
+    backdropBlurred: Boolean = true,
     onOpenLockScreen: () -> Unit,
     onOpenCustomize: () -> Unit,
     onDismiss: () -> Unit,
@@ -233,14 +234,16 @@ fun OriginControlCenterOverlay(
             targetOffsetY = { -it / 4 },
         ),
     ) {
+        val backdropColors = if (backdropBlurred) {
+            listOf(Color(0x42080C15), Color(0x2C0D121E), Color(0x58060910))
+        } else {
+            listOf(Color(0xD8090E17), Color(0xC60E1524), Color(0xE0060910))
+        }
+        val sheenAlpha = if (backdropBlurred) 0.16f else 0.12f
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0x4A06080D), Color(0x38080C12), Color(0x6205070B)),
-                    ),
-                )
+                .background(Brush.verticalGradient(colors = backdropColors))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -251,9 +254,9 @@ fun OriginControlCenterOverlay(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color(0x18FFFFFF), Color.Transparent),
+                        colors = listOf(Color.White.copy(alpha = sheenAlpha), Color.Transparent),
                         startY = 0f,
-                        endY = size.height * 0.28f,
+                        endY = size.height * 0.30f,
                     ),
                 )
             }

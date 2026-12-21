@@ -965,11 +965,11 @@ class Prefs private constructor(context: Context) {
     }
     fun setFreeformPreset(v: Int) = setInt("freeform_preset_v2", v.coerceIn(0, 4))
 
-    fun freeformWidthDp(): Int = integer("freeform_width_dp", 220).coerceIn(120, 1200)
-    fun setFreeformWidthDp(v: Int) = setInt("freeform_width_dp", v.coerceIn(120, 1200))
+    fun freeformWidthDp(): Int = integer("freeform_width_dp", 148).coerceIn(84, 1200)
+    fun setFreeformWidthDp(v: Int) = setInt("freeform_width_dp", v.coerceIn(84, 1200))
 
-    fun freeformHeightDp(): Int = integer("freeform_height_dp", 300).coerceIn(150, 1600)
-    fun setFreeformHeightDp(v: Int) = setInt("freeform_height_dp", v.coerceIn(150, 1600))
+    fun freeformHeightDp(): Int = integer("freeform_height_dp", 186).coerceIn(96, 1600)
+    fun setFreeformHeightDp(v: Int) = setInt("freeform_height_dp", v.coerceIn(96, 1600))
 
     /** 0 = Tengah, 1 = Kiri Atas, 2 = Kanan Atas, 3 = Kiri Bawah, 4 = Kanan Bawah */
     fun freeformAnchor(): Int = integer("freeform_anchor", 0).coerceIn(0, 4)

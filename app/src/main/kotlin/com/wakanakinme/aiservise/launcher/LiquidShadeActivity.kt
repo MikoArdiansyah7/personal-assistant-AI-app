@@ -4,10 +4,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
+import java.util.function.Consumer
+import kotlin.math.roundToInt
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -66,6 +70,8 @@ class LiquidShadeActivity : ComponentActivity() {
     private var openLockState by mutableStateOf(false)
     private var visibleState by mutableStateOf(true)
     private var openNonce by mutableIntStateOf(0)
+    private var crossWindowBlurEnabled by mutableStateOf(false)
+    private var blurEnabledListener: Consumer<Boolean>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -73,13 +79,24 @@ class LiquidShadeActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        window.setFormat(PixelFormat.TRANSLUCENT)
+        window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
+                val blurPx = (48f * resources.displayMetrics.density).roundToInt().coerceIn(96, 180)
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 window.attributes = window.attributes.apply {
-                    blurBehindRadius = 56
+                    blurBehindRadius = blurPx
                 }
+                window.setBackgroundBlurRadius(blurPx)
+                crossWindowBlurEnabled = windowManager.isCrossWindowBlurEnabled
+                val listener = Consumer<Boolean> { enabled ->
+                    crossWindowBlurEnabled = enabled
+                }
+                blurEnabledListener = listener
+                windowManager.addCrossWindowBlurEnabledListener(listener)
             } catch (_: Throwable) {
+                crossWindowBlurEnabled = false
             }
         }
         disableTransitions()
@@ -159,6 +176,7 @@ class LiquidShadeActivity : ComponentActivity() {
                         adaptive = adaptive,
                         runtime = runtime,
                         allApps = allApps,
+                        backdropBlurred = crossWindowBlurEnabled,
                         onOpenLockScreen = { lockScreenOpen = true },
                         onOpenCustomize = {
                             try {
@@ -199,6 +217,19 @@ class LiquidShadeActivity : ComponentActivity() {
     override fun finish() {
         super.finish()
         disableTransitions()
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            blurEnabledListener?.let { listener ->
+                try {
+                    windowManager.removeCrossWindowBlurEnabledListener(listener)
+                } catch (_: Throwable) {
+                }
+            }
+            blurEnabledListener = null
+        }
+        super.onDestroy()
     }
 
     private fun readExtras(intent: Intent?) {
