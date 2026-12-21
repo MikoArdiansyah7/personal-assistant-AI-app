@@ -184,14 +184,17 @@ fun LiquidOsStatusBar(
             .clip(CircleShape)
             .background(pillBg)
             .border(0.8.dp, rimBrush, CircleShape)
-            .clickable(onClick = onOpenControlCenter)
             .testTag("liquid_os_status_bar")
             .padding(horizontal = 12.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left: Modern tabular clock + Notification badge + Ultra Power bolt
+        // Left half: Modern tabular clock + Notification badge + Ultra Power bolt -> Notifications Panel
         Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenNotifications)
+                .testTag("liquid_status_left_notif"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -219,7 +222,6 @@ fun LiquidOsStatusBar(
                         .clip(CircleShape)
                         .background(fgTint.copy(alpha = 0.20f))
                         .border(0.6.dp, fgTint.copy(alpha = 0.35f), CircleShape)
-                        .clickable(onClick = onOpenNotifications)
                         .testTag("liquid_status_notif_badge")
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -250,10 +252,14 @@ fun LiquidOsStatusBar(
             }
         }
 
-        // Right: Dual SIM + Wi-Fi + Bluetooth + OriginOS Battery Capsule
+        // Right half: Dual SIM + Wi-Fi + Bluetooth + OriginOS Battery Capsule -> Quick Settings Panel
         Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenControlCenter)
+                .testTag("liquid_status_right_qs"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
         ) {
             if (statusSnap.btEnabled) {
                 Icon(

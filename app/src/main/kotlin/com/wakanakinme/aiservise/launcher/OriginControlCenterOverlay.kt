@@ -15,7 +15,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -25,16 +27,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,10 +68,12 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
@@ -96,17 +105,27 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.overlay.WakanaNotificationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -148,6 +167,8 @@ fun OriginControlCenterOverlay(
     var batteryStyle by remember { mutableIntStateOf(prefs.liquidBatteryStyle()) }
     var showNetSpeed by remember { mutableStateOf(prefs.liquidShowNetSpeed()) }
     var showDualSim by remember { mutableStateOf(prefs.liquidShowDualSim()) }
+    var replaceBarOn by remember { mutableStateOf(prefs.liquidReplaceSystemBar()) }
+    var globalShadeOn by remember { mutableStateOf(prefs.liquidGlobalShadeEnabled()) }
 
     var expandedTileId by remember { mutableStateOf<String?>(null) }
     var showTileCustomizer by remember { mutableStateOf(false) }
@@ -155,6 +176,10 @@ fun OriginControlCenterOverlay(
 
     var notifs by remember { mutableStateOf(WakanaNotificationService.Bridge.recentNotifs) }
     var notifConnected by remember { mutableStateOf(WakanaNotificationService.Bridge.isConnected()) }
+
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("EEE, d MMM", Locale.forLanguageTag("id-ID")) }
+    val headerNow = remember(runtime.nowMs) { Date(if (runtime.nowMs > 0L) runtime.nowMs else System.currentTimeMillis()) }
 
     val refreshSnap: () -> Unit = {
         scope.launch {
@@ -176,6 +201,8 @@ fun OriginControlCenterOverlay(
             batteryStyle = prefs.liquidBatteryStyle()
             showNetSpeed = prefs.liquidShowNetSpeed()
             showDualSim = prefs.liquidShowDualSim()
+            replaceBarOn = prefs.liquidReplaceSystemBar()
+            globalShadeOn = prefs.liquidGlobalShadeEnabled()
             refreshSnap()
             notifConnected = WakanaNotificationService.Bridge.isConnected()
             WakanaNotificationService.Bridge.refreshRecentNotifs()
@@ -238,93 +265,253 @@ fun OriginControlCenterOverlay(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
                 Column(
                     modifier = Modifier
                         .widthIn(max = 540.dp)
                         .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var dragDelta = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragDelta = 0f },
+                                onDragCancel = { dragDelta = 0f },
+                                onHorizontalDrag = { _, dragAmount -> dragDelta += dragAmount },
+                                onDragEnd = {
+                                    if (dragDelta < -swipeThresholdPx && activeTab == 1) {
+                                        activeTab = 0 // Swipe left from Notif (left) -> Quick Settings (right)
+                                    } else if (dragDelta > swipeThresholdPx && activeTab == 0) {
+                                        activeTab = 1 // Swipe right from Quick Settings (right) -> Notif (left)
+                                    }
+                                    dragDelta = 0f
+                                },
+                            )
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
                         ),
                 ) {
-                    // Header: Tab switcher + Customize Tile button + Close
+                    // Separated Spatial Header: LEFT = Notifications (1) | RIGHT = Quick Settings (0)
+                    val glassIconRim = Brush.verticalGradient(listOf(Color(0x96FFFFFF), Color(0x24FFFFFF)))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(Color(0x28FFFFFF))
-                                .border(0.8.dp, Brush.verticalGradient(listOf(Color(0x88FFFFFF), Color(0x24FFFFFF))), CircleShape)
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            ShadeTabPill(
-                                label = "Control Center",
-                                icon = Icons.Rounded.Tune,
-                                selected = activeTab == 0,
-                                adaptive = adaptive,
-                                testTag = "origin_shade_tab_control",
-                                onClick = { activeTab = 0 },
-                                modifier = Modifier.weight(1f),
+                            Text(
+                                text = timeFmt.format(headerNow),
+                                style = TextStyle(
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    letterSpacing = (-1.0).sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
                             )
-                            ShadeTabPill(
-                                label = if (!hideSensitive && notifs.isNotEmpty()) "Notifikasi (${notifs.size})" else "Notifikasi",
-                                icon = Icons.Rounded.Notifications,
-                                selected = activeTab == 1,
-                                adaptive = adaptive,
-                                testTag = "origin_shade_tab_notif",
-                                onClick = { activeTab = 1 },
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.padding(bottom = 5.dp)) {
+                                Text(
+                                    text = dateFmt.format(headerNow),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xE6FFFFFF),
+                                )
+                                Text(
+                                    text = if (activeTab == 1) {
+                                        if (!hideSensitive && notifs.isNotEmpty()) {
+                                            "Notifikasi · ${notifs.size}"
+                                        } else {
+                                            "Notifikasi"
+                                        }
+                                    } else {
+                                        when {
+                                            snap.wifiConnected -> snap.wifiLabel
+                                            snap.mobileDataOn -> snap.mobileLabel
+                                            else -> "Offline"
+                                        }
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xA6FFFFFF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = { showTileCustomizer = true },
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (activeTab == 1) {
+                                IconButton(
+                                    onClick = { activeTab = 0 },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x28FFFFFF))
+                                        .border(0.85.dp, glassIconRim, CircleShape)
+                                        .testTag("origin_shade_jump_qs"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "Buka Quick Settings",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            } else {
+                                Box(contentAlignment = Alignment.Center) {
+                                    IconButton(
+                                        onClick = { activeTab = 1 },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0x28FFFFFF))
+                                            .border(0.85.dp, glassIconRim, CircleShape)
+                                            .testTag("origin_shade_jump_notif"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Notifications,
+                                            contentDescription = "Buka Notifikasi",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    if (!hideSensitive && notifs.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 10.dp, end = 10.dp)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xF5FFFFFF)),
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showTileCustomizer = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x28FFFFFF))
+                                        .border(0.85.dp, glassIconRim, CircleShape)
+                                        .testTag("origin_shade_edit_tiles"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Atur tile Control Center",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenLockScreen()
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x28FFFFFF))
+                                        .border(0.85.dp, glassIconRim, CircleShape)
+                                        .testTag("origin_shade_lock"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Layar Kunci",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x28FFFFFF))
+                                    .border(0.85.dp, glassIconRim, CircleShape)
+                                    .testTag("origin_shade_close"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Tutup panel",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Minimal 2-Dot Spatial Page Indicator (Left = Notifikasi, Right = Quick Settings)
+                    val leftDotWidth by animateDpAsState(
+                        targetValue = if (activeTab == 1) 24.dp else 6.dp,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                        label = "leftDotW",
+                    )
+                    val rightDotWidth by animateDpAsState(
+                        targetValue = if (activeTab == 0) 24.dp else 6.dp,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                        label = "rightDotW",
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x28FFFFFF))
-                                .border(0.8.dp, Brush.verticalGradient(listOf(Color(0x88FFFFFF), Color(0x24FFFFFF))), CircleShape)
-                                .testTag("origin_shade_edit_tiles"),
+                                .clickable { activeTab = 1 }
+                                .testTag("origin_shade_dot_notif"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Atur tile Control Center",
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp),
+                            Box(
+                                modifier = Modifier
+                                    .width(leftDotWidth)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activeTab == 1) Color(0xF0FFFFFF) else Color(0x54FFFFFF)),
                             )
                         }
-
-                        IconButton(
-                            onClick = onDismiss,
+                        Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x28FFFFFF))
-                                .border(0.8.dp, Brush.verticalGradient(listOf(Color(0x88FFFFFF), Color(0x24FFFFFF))), CircleShape)
-                                .testTag("origin_shade_close"),
+                                .clickable { activeTab = 0 }
+                                .testTag("origin_shade_dot_qs"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Tutup panel",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
+                            Box(
+                                modifier = Modifier
+                                    .width(rightDotWidth)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activeTab == 0) Color(0xF0FFFFFF) else Color(0x54FFFFFF)),
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
                     AnimatedContent(
                         targetState = activeTab,
                         transitionSpec = {
-                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
-                                (fadeOut(tween(140)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
+                            if (targetState == 0) {
+                                // Left Notifikasi (1) -> Right Quick Settings (0)
+                                (slideInHorizontally(tween(260)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(210)) { -it / 2 } + fadeOut(tween(150)))
+                            } else {
+                                // Right Quick Settings (0) -> Left Notifikasi (1)
+                                (slideInHorizontally(tween(260)) { -it / 2 } + fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(210)) { it / 2 } + fadeOut(tween(150)))
+                            }
                         },
                         label = "originShadeTab",
                     ) { tab ->
@@ -332,49 +519,303 @@ fun OriginControlCenterOverlay(
                             val visibleTiles = remember(orderedTiles, hiddenTileIds) {
                                 orderedTiles.filterNot { it.id in hiddenTileIds }
                             }
+                            val featuredIds = remember { setOf("ultra_power", "data_saver") }
+                            val featuredTiles = remember(visibleTiles) {
+                                visibleTiles.filter { it.id in featuredIds }
+                            }
+                            val deckTiles = remember(visibleTiles) {
+                                visibleTiles.filterNot { it.id in featuredIds }
+                            }
+                            val handleTileClick: (LiquidTileMeta) -> Unit = { tile ->
+                                when (tile.id) {
+                                    "mobile_data" -> {
+                                        val next = !snap.mobileDataOn
+                                        snap = snap.copy(mobileDataOn = next, mobileDataEnabled = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleMobileData(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(500)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "airplane" -> {
+                                        val next = !snap.airplaneOn
+                                        snap = snap.copy(airplaneOn = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleAirplane(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(550)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "flashlight" -> runtime.onToggleTorch()
+                                    "firewall" -> runtime.onToggleFirewall()
+                                    "record" -> runtime.onToggleRecord()
+                                    "standby" -> runtime.onStandBy()
+                                    "lock_screen" -> {
+                                        onDismiss()
+                                        onOpenLockScreen()
+                                    }
+                                    "auto_brightness" -> {
+                                        val target = !snap.autoBrightnessOn
+                                        scope.launch {
+                                            val (next, msg) = LiquidOsSystemEngine.toggleAutoBrightnessSystem(context, target)
+                                            snap = snap.copy(autoBrightnessOn = next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    "rotation" -> {
+                                        val target = !snap.autoRotateOn
+                                        scope.launch {
+                                            val (next, msg) = LiquidOsSystemEngine.toggleAutoRotateSystem(context, target)
+                                            snap = snap.copy(autoRotateOn = next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    "dnd" -> {
+                                        val target = !snap.dndOn
+                                        scope.launch {
+                                            val (next, msg) = LiquidOsSystemEngine.toggleDndSystem(context, target)
+                                            snap = snap.copy(dndOn = next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    "ultra_power" -> {
+                                        val next = !ultraPowerOn
+                                        ultraPowerOn = next
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.setUltraPowerMode(
+                                                context,
+                                                next,
+                                                allApps.map { it.packageName },
+                                            )
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    "data_saver" -> {
+                                        val next = !dataSaverOn
+                                        dataSaverOn = next
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.setDataSaverMode(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    "dark_mode" -> {
+                                        val next = !snap.darkModeOn
+                                        snap = snap.copy(darkModeOn = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleDarkModeSystem(context, !next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(350)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "battery_saver_sys" -> {
+                                        val next = !snap.lowPowerOn
+                                        snap = snap.copy(lowPowerOn = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleBatterySaverSystem(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(350)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "usb_debug" -> {
+                                        val next = !snap.usbDebugOn
+                                        snap = snap.copy(usbDebugOn = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleUsbDebug(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(350)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "wireless_debug" -> {
+                                        val next = !snap.wirelessDebugOn
+                                        snap = snap.copy(wirelessDebugOn = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleWirelessDebug(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(350)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "private_dns" -> {
+                                        val cur = snap.privateDnsMode
+                                        snap = snap.copy(privateDnsMode = if (cur != "Mati") "Mati" else "Otomatis")
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.togglePrivateDns(context, cur)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(350)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "immersive_bar" -> {
+                                        val next = !snap.immersiveStatusOn
+                                        snap = snap.copy(immersiveStatusOn = next)
+                                        scope.launch {
+                                            val msg = LiquidOsSystemEngine.toggleImmersiveStatusBar(context, next)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            delay(300)
+                                            refreshSnap()
+                                        }
+                                    }
+                                    "shizuku" -> LiquidOsSystemEngine.openShizuku(context)
+                                    "hide_mode" -> {
+                                        val next = !hideSensitive
+                                        hideSensitive = next
+                                        prefs.setLiquidHideSensitiveMode(next)
+                                        Toast.makeText(
+                                            context,
+                                            if (next) "Mode Sembunyikan aktif" else "Notifikasi ditampilkan kembali",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                    "watchdog" -> {
+                                        expandedTileId = if (expandedTileId == "watchdog") null else "watchdog"
+                                    }
+                                    "game_space" -> {
+                                        onDismiss()
+                                        GameSpaceManager.openGameSpace(context)
+                                    }
+                                    else -> LiquidOsSystemEngine.openTileSettings(context, tile.id)
+                                }
+                            }
+                            val handleTileLongClick: (LiquidTileMeta) -> Unit = { tile ->
+                                if (tile.expandable) {
+                                    expandedTileId = if (expandedTileId == tile.id) null else tile.id
+                                } else if (tile.id !in listOf("flashlight", "firewall", "record", "standby", "lock_screen", "hide_mode")) {
+                                    LiquidOsSystemEngine.openTileSettings(context, tile.id)
+                                } else {
+                                    showTileCustomizer = true
+                                }
+                            }
+
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                // Hero Expandable Connectivity Pills (Wi-Fi + Bluetooth)
+                                // Signature OriginOS 7 × Android 17 Bento Top Deck (156.dp exact symmetry)
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(156.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    ConnectivityHeroPill(
-                                        title = "Wi-Fi",
-                                        subtitle = snap.wifiLabel,
-                                        icon = Icons.Rounded.Wifi,
-                                        active = snap.wifiConnected,
-                                        expanded = expandedTileId == "wifi",
-                                        adaptive = adaptive,
-                                        testTag = "origin_cc_wifi",
-                                        onClick = {
-                                            LiquidOsSystemEngine.openTileSettings(context, "wifi")
-                                        },
-                                        onExpandClick = {
-                                            expandedTileId = if (expandedTileId == "wifi") null else "wifi"
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    ConnectivityHeroPill(
-                                        title = "Bluetooth",
-                                        subtitle = snap.btDetail,
-                                        icon = Icons.Rounded.Bluetooth,
-                                        active = snap.btEnabled,
-                                        expanded = expandedTileId == "bluetooth",
-                                        adaptive = adaptive,
-                                        testTag = "origin_cc_bluetooth",
-                                        onClick = {
-                                            LiquidOsSystemEngine.openTileSettings(context, "bluetooth")
-                                        },
-                                        onExpandClick = {
-                                            expandedTileId = if (expandedTileId == "bluetooth") null else "bluetooth"
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    // Left Bento: Frosted glass housing stacked Wi-Fi + Bluetooth morphing pills
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1.24f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(28.dp))
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(Color(0x26FFFFFF), Color(0x11FFFFFF)),
+                                                ),
+                                            )
+                                            .border(
+                                                width = 0.85.dp,
+                                                brush = Brush.verticalGradient(
+                                                    colors = listOf(Color(0x88FFFFFF), Color(0x1EFFFFFF)),
+                                                ),
+                                                shape = RoundedCornerShape(28.dp),
+                                            )
+                                            .padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        ConnectivityHeroPill(
+                                            title = "Wi-Fi",
+                                            subtitle = snap.wifiLabel,
+                                            icon = Icons.Rounded.Wifi,
+                                            active = snap.wifiEnabled || snap.wifiConnected,
+                                            expanded = expandedTileId == "wifi",
+                                            adaptive = adaptive,
+                                            testTag = "origin_cc_wifi",
+                                            onClick = {
+                                                val next = !(snap.wifiEnabled || snap.wifiConnected)
+                                                snap = snap.copy(wifiEnabled = next, wifiLabel = if (next) "Menghubungkan…" else "Mati")
+                                                scope.launch {
+                                                    val msg = LiquidOsSystemEngine.toggleWifi(context, next)
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    delay(550)
+                                                    refreshSnap()
+                                                }
+                                            },
+                                            onExpandClick = {
+                                                expandedTileId = if (expandedTileId == "wifi") null else "wifi"
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                        )
+                                        ConnectivityHeroPill(
+                                            title = "Bluetooth",
+                                            subtitle = snap.btDetail,
+                                            icon = Icons.Rounded.Bluetooth,
+                                            active = snap.btEnabled,
+                                            expanded = expandedTileId == "bluetooth",
+                                            adaptive = adaptive,
+                                            testTag = "origin_cc_bluetooth",
+                                            onClick = {
+                                                val next = !snap.btEnabled
+                                                snap = snap.copy(btEnabled = next, btDetail = if (next) "Aktif" else "Mati")
+                                                scope.launch {
+                                                    val msg = LiquidOsSystemEngine.toggleBluetooth(context, next)
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    delay(550)
+                                                    refreshSnap()
+                                                }
+                                            },
+                                            onExpandClick = {
+                                                expandedTileId = if (expandedTileId == "bluetooth") null else "bluetooth"
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                        )
+                                    }
+
+                                    // Right Bento: Dual Vertical Liquid Glass Capsule Sliders (Brightness & Volume)
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(0.76f)
+                                            .fillMaxHeight(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        VerticalLiquidSlider(
+                                            icon = Icons.Rounded.Brightness6,
+                                            label = "Kecerahan",
+                                            value = brightness,
+                                            valueRange = 0.08f..1f,
+                                            testTag = "origin_cc_brightness_slider",
+                                            onValueChange = { v ->
+                                                brightness = v
+                                                LiquidOsSystemEngine.applyBrightnessFraction(context, v)
+                                                scope.launch {
+                                                    LiquidOsSystemEngine.applyBrightnessViaShellIfNeeded(context, v)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        )
+                                        VerticalLiquidSlider(
+                                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                                            label = "Volume",
+                                            value = volume,
+                                            valueRange = 0f..1f,
+                                            testTag = "origin_cc_volume_slider",
+                                            onValueChange = { v ->
+                                                volume = v
+                                                LiquidOsSystemEngine.applyVolumeFraction(context, v)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        )
+                                    }
                                 }
 
                                 // Expandable detail panel for Wi-Fi / BT / Ultra Power / Data Saver / Watchdog
@@ -398,179 +839,134 @@ fun OriginControlCenterOverlay(
                                     )
                                 }
 
-                                // Dual Glowing Sliders: Brightness + Volume
-                                OriginGlowCard(
-                                    adaptive = adaptive,
-                                    cornerRadius = 24.dp,
-                                    contentPadding = 12.dp,
-                                    glowStrength = 0.85f + brightness * 0.35f,
+                                // Featured Power Mode Strip (Ultra Power + Data Saver wide Android 17 pills)
+                                if (featuredTiles.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        featuredTiles.forEach { tile ->
+                                            val isActive = isTileActive(
+                                                tileId = tile.id,
+                                                snap = snap,
+                                                runtime = runtime,
+                                                ultraPowerOn = ultraPowerOn,
+                                                dataSaverOn = dataSaverOn,
+                                                hideSensitive = hideSensitive,
+                                            )
+                                            val accentOverride = when (tile.id) {
+                                                "ultra_power" -> LiquidOsSystemEngine.ULTRA_POWER_COLOR
+                                                "data_saver" -> LiquidOsSystemEngine.DATA_SAVER_COLOR
+                                                else -> null
+                                            }
+                                            val badgeSub = when (tile.id) {
+                                                "ultra_power" -> if (ultraPowerOn) "60 Hz Aktif" else "${ultraAllowedPkgs.size} pilih"
+                                                "data_saver" -> if (dataSaverOn) "60 Hz Ringan" else "Semua apk"
+                                                else -> null
+                                            }
+                                            DynamicQuickTile(
+                                                tile = tile,
+                                                active = isActive,
+                                                badgeText = badgeSub,
+                                                adaptive = adaptive,
+                                                accentOverride = accentOverride,
+                                                onClick = { handleTileClick(tile) },
+                                                onLongClick = { handleTileLongClick(tile) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        if (featuredTiles.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+
+                                // Unified OriginOS 7 × Android 17 4-Column Glass Quick Settings Deck
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(126.dp),
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(Color(0x26FFFFFF), Color(0x10FFFFFF)),
+                                            ),
+                                        )
+                                        .border(
+                                            width = 0.85.dp,
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(Color(0x88FFFFFF), Color(0x1EFFFFFF)),
+                                            ),
+                                            shape = RoundedCornerShape(28.dp),
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        GlassSliderRow(
-                                            icon = Icons.Rounded.Brightness6,
-                                            label = "Kecerahan",
-                                            value = brightness,
-                                            valueRange = 0.08f..1f,
-                                            accent = adaptive.accent,
-                                            testTag = "origin_cc_brightness_slider",
-                                            onValueChange = { v ->
-                                                brightness = v
-                                                LiquidOsSystemEngine.applyBrightnessFraction(context, v)
-                                            },
-                                        )
-                                        HorizontalDivider(color = Color(0x26FFFFFF), thickness = 0.6.dp)
-                                        GlassSliderRow(
-                                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                                            label = "Volume",
-                                            value = volume,
-                                            valueRange = 0f..1f,
-                                            accent = adaptive.secondaryAccent,
-                                            testTag = "origin_cc_volume_slider",
-                                            onValueChange = { v ->
-                                                volume = v
-                                                LiquidOsSystemEngine.applyVolumeFraction(context, v)
-                                            },
-                                        )
+                                    deckTiles.chunked(4).forEach { rowTiles ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            rowTiles.forEach { tile ->
+                                                val isActive = isTileActive(
+                                                    tileId = tile.id,
+                                                    snap = snap,
+                                                    runtime = runtime,
+                                                    ultraPowerOn = ultraPowerOn,
+                                                    dataSaverOn = dataSaverOn,
+                                                    hideSensitive = hideSensitive,
+                                                )
+                                                val accentOverride = when (tile.id) {
+                                                    "record" -> LiquidOsSystemEngine.WARNING_COLOR
+                                                    "hide_mode" -> Color(0xFFB388FF)
+                                                    else -> null
+                                                }
+                                                CompactGlassDeckTile(
+                                                    tile = tile,
+                                                    active = isActive,
+                                                    accentOverride = accentOverride,
+                                                    onClick = { handleTileClick(tile) },
+                                                    onLongClick = { handleTileLongClick(tile) },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            repeat(4 - rowTiles.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
                                     }
                                 }
-
-                                // Dynamic customizable 3-column Tile Grid
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    maxItemsInEachRow = 3,
-                                ) {
-                                    visibleTiles.forEach { tile ->
-                                        val isActive = isTileActive(
-                                            tileId = tile.id,
-                                            snap = snap,
-                                            runtime = runtime,
-                                            ultraPowerOn = ultraPowerOn,
-                                            dataSaverOn = dataSaverOn,
-                                            hideSensitive = hideSensitive,
-                                        )
-                                        val accentOverride = when (tile.id) {
-                                            "ultra_power" -> LiquidOsSystemEngine.ULTRA_POWER_COLOR
-                                            "data_saver" -> LiquidOsSystemEngine.DATA_SAVER_COLOR
-                                            "record" -> LiquidOsSystemEngine.WARNING_COLOR
-                                            "hide_mode" -> Color(0xFFB388FF)
-                                            else -> null
-                                        }
-                                        val badgeSub = when (tile.id) {
-                                            "ultra_power" -> if (ultraPowerOn) "60 Hz Aktif" else "${ultraAllowedPkgs.size} pilih"
-                                            "data_saver" -> if (dataSaverOn) "60 Hz Ringan" else "Semua apk"
-                                            "shizuku" -> if (snap.shizukuReady) "Siap" else "Buka"
-                                            "mobile_data" -> if (snap.simCount >= 2) "${snap.simCount} SIM" else snap.mobileLabel
-                                            "private_dns" -> snap.privateDnsMode
-                                            "usb_debug" -> if (snap.usbDebugOn) "Aktif" else "Mati"
-                                            "wireless_debug" -> if (snap.wirelessDebugOn) "Aktif" else "Mati"
-                                            else -> null
-                                        }
-                                        DynamicQuickTile(
-                                            tile = tile,
-                                            active = isActive,
-                                            badgeText = badgeSub,
-                                            adaptive = adaptive,
-                                            accentOverride = accentOverride,
-                                            onClick = {
-                                                when (tile.id) {
-                                                    "flashlight" -> runtime.onToggleTorch()
-                                                    "firewall" -> runtime.onToggleFirewall()
-                                                    "record" -> runtime.onToggleRecord()
-                                                    "standby" -> runtime.onStandBy()
-                                                    "lock_screen" -> {
-                                                        onDismiss()
-                                                        onOpenLockScreen()
-                                                    }
-                                                    "auto_brightness" -> {
-                                                        val next = LiquidOsSystemEngine.toggleAutoBrightness(context, !snap.autoBrightnessOn)
-                                                        snap = snap.copy(autoBrightnessOn = next)
-                                                    }
-                                                    "rotation" -> {
-                                                        val next = LiquidOsSystemEngine.toggleAutoRotate(context, !snap.autoRotateOn)
-                                                        snap = snap.copy(autoRotateOn = next)
-                                                    }
-                                                    "dnd" -> {
-                                                        val next = LiquidOsSystemEngine.toggleDnd(context, !snap.dndOn)
-                                                        snap = snap.copy(dndOn = next)
-                                                    }
-                                                    "ultra_power" -> {
-                                                        val next = !ultraPowerOn
-                                                        ultraPowerOn = next
-                                                        scope.launch {
-                                                            val msg = LiquidOsSystemEngine.setUltraPowerMode(
-                                                                context,
-                                                                next,
-                                                                allApps.map { it.packageName },
-                                                            )
-                                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    }
-                                                    "data_saver" -> {
-                                                        val next = !dataSaverOn
-                                                        dataSaverOn = next
-                                                        scope.launch {
-                                                            val msg = LiquidOsSystemEngine.setDataSaverMode(context, next)
-                                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    }
-                                                    "dark_mode" -> {
-                                                        scope.launch {
-                                                            val msg = LiquidOsSystemEngine.toggleDarkModeSystem(context, snap.darkModeOn)
-                                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                                            refreshSnap()
-                                                        }
-                                                    }
-                                                    "shizuku" -> LiquidOsSystemEngine.openShizuku(context)
-                                                    "hide_mode" -> {
-                                                        val next = !hideSensitive
-                                                        hideSensitive = next
-                                                        prefs.setLiquidHideSensitiveMode(next)
-                                                        Toast.makeText(
-                                                            context,
-                                                            if (next) "Mode Sembunyikan aktif" else "Notifikasi ditampilkan kembali",
-                                                            Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                    }
-                                                    "watchdog" -> {
-                                                        expandedTileId = if (expandedTileId == "watchdog") null else "watchdog"
-                                                    }
-                                                    else -> LiquidOsSystemEngine.openTileSettings(context, tile.id)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (tile.expandable) {
-                                                    expandedTileId = if (expandedTileId == tile.id) null else tile.id
-                                                } else if (tile.id !in listOf("flashlight", "firewall", "record", "standby", "lock_screen", "hide_mode")) {
-                                                    LiquidOsSystemEngine.openTileSettings(context, tile.id)
-                                                } else {
-                                                    showTileCustomizer = true
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    // Keep last row balanced
-                                    val rem = visibleTiles.size % 3
-                                    if (rem != 0) {
-                                        repeat(3 - rem) { Spacer(modifier = Modifier.weight(1f)) }
-                                    }
-                                }
-
-                                // Bottom utility row
+                                // Bottom utility row with direct ON/OFF Bar OS replacement pill
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 2.dp, bottom = 10.dp),
+                                        .padding(top = 4.dp, bottom = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    BottomGlassActionPill(
+                                        label = if (replaceBarOn && globalShadeOn) "Bar OS: ON" else "Bar OS: OFF",
+                                        icon = Icons.Rounded.SwipeDown,
+                                        adaptive = adaptive,
+                                        highlighted = replaceBarOn && globalShadeOn,
+                                        onClick = {
+                                            val next = !(replaceBarOn && globalShadeOn)
+                                            if (next && !Perms.canDrawOverlays(context)) {
+                                                Toast.makeText(context, "Izinkan 'Tampil di atas aplikasi lain' dahulu", Toast.LENGTH_SHORT).show()
+                                                Perms.launch(context, Perms.overlaySettings(context))
+                                                return@BottomGlassActionPill
+                                            }
+                                            replaceBarOn = next
+                                            globalShadeOn = next
+                                            scope.launch {
+                                                val msg = LiquidOsSystemEngine.setReplaceSystemBarMode(context, next)
+                                                OverlayService.syncOrStop(context)
+                                                OverlayService.applyNow()
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        testTag = "origin_cc_toggle_bar_os",
+                                        modifier = Modifier.weight(1.1f),
+                                    )
                                     BottomGlassActionPill(
                                         label = "Atur Tile",
                                         icon = Icons.Rounded.Edit,
@@ -580,18 +976,7 @@ fun OriginControlCenterOverlay(
                                         modifier = Modifier.weight(1f),
                                     )
                                     BottomGlassActionPill(
-                                        label = "Tema Launcher",
-                                        icon = Icons.Rounded.Tune,
-                                        adaptive = adaptive,
-                                        onClick = {
-                                            onDismiss()
-                                            onOpenCustomize()
-                                        },
-                                        testTag = "origin_cc_customize",
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    BottomGlassActionPill(
-                                        label = "Setelan HP",
+                                        label = "Setelan",
                                         icon = Icons.Rounded.Settings,
                                         adaptive = adaptive,
                                         onClick = {
@@ -603,58 +988,65 @@ fun OriginControlCenterOverlay(
                                             }
                                         },
                                         testTag = "origin_cc_settings",
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(0.9f),
                                     )
                                 }
                             }
                         } else {
-                            GroupedNotificationPanelContent(
-                                adaptive = adaptive,
-                                notifs = notifs,
-                                isConnected = notifConnected,
-                                hideSensitive = hideSensitive,
-                                onToggleHide = {
-                                    hideSensitive = !hideSensitive
-                                    prefs.setLiquidHideSensitiveMode(hideSensitive)
-                                },
-                                onOpenAccessSettings = {
-                                    try {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    } catch (_: Throwable) {
-                                        Toast.makeText(context, "Buka Setelan Akses Notifikasi", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                onTapNotif = { item ->
-                                    try {
-                                        val pi = item.contentIntent
-                                        if (pi != null) {
-                                            pi.send()
-                                        } else {
-                                            context.packageManager.getLaunchIntentForPackage(item.pkg)?.let { li ->
-                                                li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                context.startActivity(li)
-                                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 24.dp),
+                            ) {
+                                GroupedNotificationPanelContent(
+                                    adaptive = adaptive,
+                                    notifs = notifs,
+                                    isConnected = notifConnected,
+                                    hideSensitive = hideSensitive,
+                                    onToggleHide = {
+                                        hideSensitive = !hideSensitive
+                                        prefs.setLiquidHideSensitiveMode(hideSensitive)
+                                    },
+                                    onOpenAccessSettings = {
+                                        try {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        } catch (_: Throwable) {
+                                            Toast.makeText(context, "Buka Setelan Akses Notifikasi", Toast.LENGTH_SHORT).show()
                                         }
-                                    } catch (_: Throwable) {
-                                    }
-                                    onDismiss()
-                                },
-                                onDismissNotif = { key ->
-                                    WakanaNotificationService.Bridge.dismissNotifByKey(key)
-                                    notifs = WakanaNotificationService.Bridge.recentNotifs
-                                },
-                                onClearGroup = { keys ->
-                                    keys.forEach { WakanaNotificationService.Bridge.dismissNotifByKey(it) }
-                                    notifs = WakanaNotificationService.Bridge.recentNotifs
-                                },
-                                onClearAll = {
-                                    WakanaNotificationService.Bridge.dismissAllRecent()
-                                    notifs = emptyList()
-                                },
-                            )
+                                    },
+                                    onTapNotif = { item ->
+                                        try {
+                                            val pi = item.contentIntent
+                                            if (pi != null) {
+                                                pi.send()
+                                            } else {
+                                                context.packageManager.getLaunchIntentForPackage(item.pkg)?.let { li ->
+                                                    li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    context.startActivity(li)
+                                                }
+                                            }
+                                        } catch (_: Throwable) {
+                                        }
+                                        onDismiss()
+                                    },
+                                    onDismissNotif = { key ->
+                                        WakanaNotificationService.Bridge.dismissNotifByKey(key)
+                                        notifs = WakanaNotificationService.Bridge.recentNotifs
+                                    },
+                                    onClearGroup = { keys ->
+                                        keys.forEach { WakanaNotificationService.Bridge.dismissNotifByKey(it) }
+                                        notifs = WakanaNotificationService.Bridge.recentNotifs
+                                    },
+                                    onClearAll = {
+                                        WakanaNotificationService.Bridge.dismissAllRecent()
+                                        notifs = emptyList()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -748,6 +1140,9 @@ private fun isTileActive(
     "shizuku" -> snap.shizukuReady
     "record" -> runtime.recRunning
     "dark_mode" -> snap.darkModeOn
+    "battery_saver_sys" -> snap.lowPowerOn
+    "immersive_bar" -> snap.immersiveStatusOn
+    "private_dns" -> snap.privateDnsMode != "Mati"
     "vpn" -> snap.vpnActive
     "usb_debug" -> snap.usbDebugOn
     "wireless_debug" -> snap.wirelessDebugOn
@@ -755,49 +1150,6 @@ private fun isTileActive(
     else -> false
 }
 
-@Composable
-private fun ShadeTabPill(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    adaptive: OriginAdaptiveColors,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val bgColor = if (selected) Color(0xE8FFFFFF) else Color.Transparent
-    val fgColor = if (selected) Color(0xFF0B0E14) else Color(0xE0FFFFFF)
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .background(bgColor)
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = fgColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 @Composable
 private fun ConnectivityHeroPill(
@@ -816,16 +1168,21 @@ private fun ConnectivityHeroPill(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "connHeroScale",
     )
-    val shape = RoundedCornerShape(26.dp)
+    val corner by animateDpAsState(
+        targetValue = if (active) 32.dp else 20.dp,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+        label = "connHeroCorner",
+    )
+    val shape = RoundedCornerShape(corner)
     val fgMain = if (active) Color(0xFF0A0D12) else Color.White
-    val fgSub = if (active) Color(0xCC0A0D12) else Color(0xC8FFFFFF)
+    val fgSub = if (active) Color(0xBE0A0D12) else Color(0xC2FFFFFF)
 
     Row(
         modifier = modifier
-            .height(70.dp)
+            .heightIn(min = 60.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -833,15 +1190,15 @@ private fun ConnectivityHeroPill(
             .clip(shape)
             .background(
                 if (active) {
-                    Brush.verticalGradient(colors = listOf(Color(0xEEFFFFFF), Color(0xD8EEF2F8)))
+                    Brush.verticalGradient(colors = listOf(Color(0xF6FFFFFF), Color(0xDDEEF2F9)))
                 } else {
-                    Brush.verticalGradient(colors = listOf(Color(0x30FFFFFF), Color(0x14FFFFFF)))
+                    Brush.verticalGradient(colors = listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
                 },
             )
             .border(
-                width = 0.85.dp,
+                width = 0.9.dp,
                 brush = Brush.verticalGradient(
-                    colors = if (active) listOf(Color.White, Color(0x88FFFFFF)) else listOf(Color(0x88FFFFFF), Color(0x22FFFFFF)),
+                    colors = if (active) listOf(Color.White, Color(0xAAFFFFFF)) else listOf(Color(0x8CFFFFFF), Color(0x22FFFFFF)),
                 ),
                 shape = shape,
             )
@@ -851,21 +1208,21 @@ private fun ConnectivityHeroPill(
                 onClick = onClick,
             )
             .testTag(testTag)
-            .padding(start = 10.dp, end = 2.dp),
+            .padding(start = 8.dp, end = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(38.dp)
                 .clip(CircleShape)
-                .background(if (active) Color(0x1F000000) else Color(0x26FFFFFF)),
+                .background(if (active) Color(0x1C000000) else Color(0x24FFFFFF)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,
                 tint = fgMain,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -885,9 +1242,15 @@ private fun ConnectivityHeroPill(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Box(
+            modifier = Modifier
+                .width(0.7.dp)
+                .height(26.dp)
+                .background(if (active) Color(0x24000000) else Color(0x30FFFFFF)),
+        )
         IconButton(
             onClick = onExpandClick,
-            modifier = Modifier.size(42.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -899,48 +1262,290 @@ private fun ConnectivityHeroPill(
     }
 }
 
+/**
+ * OriginOS 7 × Android 17 vertical Liquid Glass capsule slider.
+ * Fills bottom-up with luminous pearl-white glass, contrast-aware icon at bottom and % at top.
+ */
 @Composable
-private fun GlassSliderRow(
+private fun VerticalLiquidSlider(
     icon: ImageVector,
     label: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
-    accent: Color,
     testTag: String,
     onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
+    val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val animFrac by animateFloatAsState(
+        targetValue = frac,
+        animationSpec = tween(durationMillis = 60),
+        label = "vertLiquidSlider_$label",
+    )
+    val fillFrac = animFrac.coerceAtLeast(0.07f)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0x2AFFFFFF), Color(0x12FFFFFF)),
+                ),
+            )
+            .border(
+                width = 0.9.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0x96FFFFFF), Color(0x22FFFFFF)),
+                ),
+                shape = RoundedCornerShape(28.dp),
+            )
+            .pointerInput(valueRange) {
+                detectTapGestures { offset ->
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val target = (1f - offset.y / h).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + target * span)
+                }
+            }
+            .pointerInput(valueRange) {
+                detectVerticalDragGestures { change, _ ->
+                    change.consume()
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val target = (1f - change.position.y / h).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + target * span)
+                }
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.BottomCenter,
     ) {
+        // Bottom-up Liquid Glass pearl fill
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(fillFrac)
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFCFFFFFF), Color(0xDCEAF0F8)),
+                    ),
+                ),
+        )
+        // Top live percentage
+        Text(
+            text = "${(frac * 100f).roundToInt()}%",
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (fillFrac > 0.85f) Color(0xFF0B0E14) else Color(0xEEFFFFFF),
+                fontFeatureSettings = "tnum",
+            ),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp),
+        )
+        // Bottom embedded icon
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
-        )
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color(0xF2FFFFFF),
-                inactiveTrackColor = Color(0x33FFFFFF),
-            ),
+            tint = if (fillFrac > 0.16f) Color(0xFF0B0E14) else Color.White,
             modifier = Modifier
-                .weight(1f)
-                .testTag(testTag),
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+                .size(21.dp),
         )
+    }
+}
+
+/**
+ * Neat OriginOS 7 × Android 17 4-column Quick Settings tile.
+ * Morphs smoothly from frosted squircle (OFF) to full pearl-white glass circle (ON).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CompactGlassDeckTile(
+    tile: LiquidTileMeta,
+    active: Boolean,
+    accentOverride: Color?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "deckTileScale_${tile.id}",
+    )
+    val corner by animateDpAsState(
+        targetValue = if (active) 27.dp else 18.dp,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow),
+        label = "deckTileCorner_${tile.id}",
+    )
+    val shape = RoundedCornerShape(corner)
+    val fgMain = if (active) Color(0xFF0B0E14) else Color(0xF2FFFFFF)
+    val dotTint = accentOverride?.takeIf { active }
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .testTag("liquid_tile_${tile.id}")
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(shape)
+                .background(
+                    if (active) {
+                        Brush.verticalGradient(colors = listOf(Color(0xF8FFFFFF), Color(0xDDEEF2F9)))
+                    } else {
+                        Brush.verticalGradient(colors = listOf(Color(0x28FFFFFF), Color(0x13FFFFFF)))
+                    },
+                )
+                .border(
+                    width = 0.85.dp,
+                    brush = Brush.verticalGradient(
+                        colors = if (active) listOf(Color.White, Color(0xA6FFFFFF)) else listOf(Color(0x82FFFFFF), Color(0x20FFFFFF)),
+                    ),
+                    shape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = tile.icon,
+                contentDescription = tile.label,
+                tint = dotTint ?: fgMain,
+                modifier = Modifier.size(22.dp),
+            )
+        }
         Text(
-            text = "${(value * 100f).roundToInt()}%",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xE8FFFFFF),
-            modifier = Modifier.width(34.dp),
-            textAlign = TextAlign.End,
+            text = tile.label,
+            fontSize = 10.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (active) Color.White else Color(0xD9FFFFFF),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
+    }
+}
+
+/**
+ * Android 17 Expressive chunky Liquid Glass capsule slider (no thin line or thumb dot).
+ * Supports smooth tap-to-jump and continuous horizontal drag with live contrast flipping.
+ */
+@Composable
+private fun ExpressiveLiquidSlider(
+    icon: ImageVector,
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    testTag: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
+    val frac = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val animFrac by animateFloatAsState(
+        targetValue = frac,
+        animationSpec = tween(durationMillis = 60),
+        label = "liquidSliderFill_$label",
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0x2CFFFFFF), Color(0x16FFFFFF)),
+                ),
+            )
+            .border(
+                width = 0.9.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0x96FFFFFF), Color(0x24FFFFFF)),
+                ),
+                shape = RoundedCornerShape(28.dp),
+            )
+            .pointerInput(valueRange) {
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val target = (offset.x / w).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + target * span)
+                }
+            }
+            .pointerInput(valueRange) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val target = (change.position.x / w).coerceIn(0f, 1f)
+                    onValueChange(valueRange.start + target * span)
+                }
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val fillFrac = animFrac.coerceAtLeast(0.06f)
+        // Luminous Liquid Glass pill fill
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fillFrac)
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xE0FFFFFF), Color(0xFAFFFFFF)),
+                    ),
+                ),
+        )
+        // Contrast-aware embedded icon + label + percentage readout
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (fillFrac > 0.12f) Color(0xFF0B0E14) else Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
+                Text(
+                    text = label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (fillFrac > 0.30f) Color(0xFF0B0E14) else Color.White,
+                )
+            }
+            Text(
+                text = "${(frac * 100f).roundToInt()}%",
+                style = TextStyle(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (fillFrac > 0.88f) Color(0xFF0B0E14) else Color(0xF0FFFFFF),
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+        }
     }
 }
 
@@ -959,18 +1564,24 @@ private fun DynamicQuickTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "dynTileScale_${tile.id}",
     )
-    val shape = RoundedCornerShape(22.dp)
-    val fgMain = if (active) Color(0xFF0B0E14) else Color(0xF2FFFFFF)
+    // Authentic Android 17 Expressive shape morph: squircle when OFF -> full pill when ON
+    val corner by animateDpAsState(
+        targetValue = if (active) 33.dp else 22.dp,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+        label = "dynTileCorner_${tile.id}",
+    )
+    val shape = RoundedCornerShape(corner)
+    val fgMain = if (active) Color(0xFF0B0E14) else Color(0xF4FFFFFF)
     val fgSub = if (active) Color(0xB80B0E14) else Color(0xB8FFFFFF)
     val dotTint = accentOverride?.takeIf { active }
 
-    Column(
+    Row(
         modifier = modifier
-            .height(78.dp)
+            .height(66.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -978,15 +1589,15 @@ private fun DynamicQuickTile(
             .clip(shape)
             .background(
                 if (active) {
-                    Brush.verticalGradient(colors = listOf(Color(0xF0FFFFFF), Color(0xDAEBF0F7)))
+                    Brush.verticalGradient(colors = listOf(Color(0xF6FFFFFF), Color(0xDCEEF2F9)))
                 } else {
-                    Brush.verticalGradient(colors = listOf(Color(0x2CFFFFFF), Color(0x13FFFFFF)))
+                    Brush.verticalGradient(colors = listOf(Color(0x28FFFFFF), Color(0x13FFFFFF)))
                 },
             )
             .border(
                 width = 0.85.dp,
                 brush = Brush.verticalGradient(
-                    colors = if (active) listOf(Color.White, Color(0x99FFFFFF)) else listOf(Color(0x7EFFFFFF), Color(0x20FFFFFF)),
+                    colors = if (active) listOf(Color.White, Color(0xA6FFFFFF)) else listOf(Color(0x80FFFFFF), Color(0x20FFFFFF)),
                 ),
                 shape = shape,
             )
@@ -997,29 +1608,36 @@ private fun DynamicQuickTile(
                 onLongClick = onLongClick,
             )
             .testTag("liquid_tile_${tile.id}")
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            imageVector = tile.icon,
-            contentDescription = tile.label,
-            tint = dotTint ?: fgMain,
-            modifier = Modifier.size(21.dp),
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = tile.label,
-            fontSize = 10.5.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = fgMain,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (!badgeText.isNullOrBlank()) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (active) Color(0x1B000000) else Color(0x22FFFFFF)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = tile.icon,
+                contentDescription = tile.label,
+                tint = dotTint ?: fgMain,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = badgeText,
-                fontSize = 8.5.sp,
+                text = tile.label,
+                fontSize = 12.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                color = fgMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (!badgeText.isNullOrBlank()) badgeText else if (active) "Aktif" else "Mati",
+                fontSize = 10.sp,
                 color = fgSub,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1156,26 +1774,46 @@ private fun BottomGlassActionPill(
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
-    OriginGlowCard(
-        adaptive = adaptive,
-        cornerRadius = 20.dp,
-        contentPadding = 8.dp,
-        glowStrength = 0.65f,
-        enablePressSpring = true,
-        onClick = onClick,
+    val fg = if (highlighted) Color(0xFF0B0E14) else Color.White
+    Box(
         modifier = modifier
-            .height(48.dp)
-            .testTag(testTag),
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(
+                if (highlighted) {
+                    Brush.verticalGradient(listOf(Color(0xF6FFFFFF), Color(0xDCEEF2F9)))
+                } else {
+                    Brush.verticalGradient(listOf(Color(0x2CFFFFFF), Color(0x14FFFFFF)))
+                },
+            )
+            .border(
+                width = 0.85.dp,
+                brush = Brush.verticalGradient(
+                    colors = if (highlighted) listOf(Color.White, Color(0xA6FFFFFF)) else listOf(Color(0x88FFFFFF), Color(0x22FFFFFF)),
+                ),
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = adaptive.accent, modifier = Modifier.size(15.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(5.dp))
-            Text(text = label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

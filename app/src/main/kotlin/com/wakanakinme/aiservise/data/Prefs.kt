@@ -935,8 +935,8 @@ class Prefs private constructor(context: Context) {
     fun desktopLiveWpPauseOnMenu(): Boolean = bool("desktop_live_wp_pause_on_menu", true)
     fun setDesktopLiveWpPauseOnMenu(v: Boolean) = setBool("desktop_live_wp_pause_on_menu", v)
 
-    /** Subtle dark scrim opacity (0..70 %) for desktop icon readability */
-    fun desktopLiveWpScrimPct(): Int = integer("desktop_live_wp_scrim_pct", 34).coerceIn(0, 70)
+    /** Optional dark scrim opacity (0..70 %) for desktop icon readability; 0 preserves original photo brightness */
+    fun desktopLiveWpScrimPct(): Int = integer("desktop_live_wp_scrim_pct", 0).coerceIn(0, 70)
     fun setDesktopLiveWpScrimPct(v: Int) = setInt("desktop_live_wp_scrim_pct", v.coerceIn(0, 70))
 
     fun clearDesktopLiveWpFolder() {
@@ -1202,6 +1202,52 @@ class Prefs private constructor(context: Context) {
     fun setLiquidUltraPowerStoppedPkgs(pkgs: Set<String>) {
         setStr("liquid_ultra_stopped_pkgs", pkgs.sorted().joinToString(","))
     }
+
+    /** System-wide top-edge pull-down trigger for LiquidOS Control Center & Notifications. */
+    fun liquidGlobalShadeEnabled(): Boolean = bool("liquid_global_shade_enabled", false)
+    fun setLiquidGlobalShadeEnabled(v: Boolean) = setBool("liquid_global_shade_enabled", v)
+
+    /** 0 = Split (Kiri Notif / Kanan Control Center), 1 = Penuh (Control Center), 2 = Kanan Saja */
+    fun liquidShadeZoneMode(): Int = integer("liquid_shade_zone_mode", 0).coerceIn(0, 2)
+    fun setLiquidShadeZoneMode(v: Int) = setInt("liquid_shade_zone_mode", v.coerceIn(0, 2))
+
+    fun liquidShadeHeightDp(): Int = integer("liquid_shade_height_dp", 28).coerceIn(16, 52)
+    fun setLiquidShadeHeightDp(v: Int) = setInt("liquid_shade_height_dp", v.coerceIn(16, 52))
+
+    fun liquidShadeShowPill(): Boolean = bool("liquid_shade_show_pill", true)
+    fun setLiquidShadeShowPill(v: Boolean) = setBool("liquid_shade_show_pill", v)
+
+    /** Replace the stock OS top status bar visually with a live LiquidOS glass bar + hide stock bar via Shizuku/Root. */
+    fun liquidReplaceSystemBar(): Boolean = bool("liquid_replace_system_bar", false)
+    fun setLiquidReplaceSystemBar(v: Boolean) = setBool("liquid_replace_system_bar", v)
+
+    // ---- Game Space Slot (Horizontal Console) ----
+    /** Ordered list of package names explicitly added to Game Space Slot by the user. */
+    fun gameSpaceSlotPackages(): List<String> {
+        val raw = str("game_space_slot_pkgs", "")
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+    fun setGameSpaceSlotPackages(pkgs: List<String>) {
+        setStr("game_space_slot_pkgs", pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
+    }
+
+    /** Automatically enable & show the floating overlay whenever Game Space or a slotted game opens. */
+    fun gameSpaceAutoOverlay(): Boolean = bool("game_space_auto_overlay", true)
+    fun setGameSpaceAutoOverlay(v: Boolean) = setBool("game_space_auto_overlay", v)
+
+    /** Automatically enable & show Hardware HUD Monitor whenever a slotted game opens (inside or outside Game Space). */
+    fun gameSpaceAutoHud1(): Boolean = bool("game_space_auto_hud1", true)
+    fun setGameSpaceAutoHud1(v: Boolean) = setBool("game_space_auto_hud1", v)
+
+    fun gameSpaceAutoLowLatency(): Boolean = bool("game_space_auto_low_latency", false)
+    fun setGameSpaceAutoLowLatency(v: Boolean) = setBool("game_space_auto_low_latency", v)
+
+    fun gameSpaceClearRamOnLaunch(): Boolean = bool("game_space_clear_ram_launch", false)
+    fun setGameSpaceClearRamOnLaunch(v: Boolean) = setBool("game_space_clear_ram_launch", v)
+
+    fun gameSpaceLastPlayedPkg(): String = str("game_space_last_played_pkg", "")
+    fun setGameSpaceLastPlayedPkg(pkg: String) = setStr("game_space_last_played_pkg", pkg.trim())
 
     // ---- app ----
     fun lastSeenVersion(): Int = integer("last_seen_version", 0)

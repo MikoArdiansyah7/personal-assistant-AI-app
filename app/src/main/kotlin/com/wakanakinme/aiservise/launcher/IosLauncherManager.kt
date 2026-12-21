@@ -394,6 +394,7 @@ object IosLauncherManager {
     )
 
     fun launchApp(ctx: Context, entry: LauncherAppEntry): Boolean {
+        GameSpaceManager.onAppOpened(ctx, entry.packageName)
         return try {
             val i = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)

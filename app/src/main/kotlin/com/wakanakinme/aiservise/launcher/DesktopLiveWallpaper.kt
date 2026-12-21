@@ -467,15 +467,7 @@ fun DesktopLiveWallpaperHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF05070B).copy(alpha = (scrimAlpha + 0.12f).coerceAtMost(0.85f)),
-                                Color(0xFF05070B).copy(alpha = scrimAlpha),
-                                Color(0xFF030508).copy(alpha = (scrimAlpha + 0.18f).coerceAtMost(0.90f)),
-                            ),
-                        ),
-                    ),
+                    .background(Color(0xFF05070B).copy(alpha = scrimAlpha)),
             )
         }
 

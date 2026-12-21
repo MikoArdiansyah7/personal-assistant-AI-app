@@ -32,12 +32,14 @@ import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -71,12 +73,14 @@ data class LiquidTileMeta(
  * Live status snapshot read safely from Android system APIs (no fake/mocked values).
  */
 data class LiquidStatusSnapshot(
+    val wifiEnabled: Boolean = false,
     val wifiConnected: Boolean = false,
     val wifiLabel: String = "Wi-Fi",
     val wifiLevel: Int = 0, // 0..4
     val btEnabled: Boolean = false,
     val btDetail: String = "Mati",
     val mobileDataOn: Boolean = false,
+    val mobileDataEnabled: Boolean = false,
     val mobileLabel: String = "Data Seluler",
     val simCount: Int = 1,
     val simLabels: List<String> = emptyList(),
@@ -86,6 +90,8 @@ data class LiquidStatusSnapshot(
     val autoRotateOn: Boolean = false,
     val dndOn: Boolean = false,
     val darkModeOn: Boolean = false,
+    val lowPowerOn: Boolean = false,
+    val immersiveStatusOn: Boolean = false,
     val privateDnsMode: String = "Otomatis",
     val vpnActive: Boolean = false,
     val usbDebugOn: Boolean = false,
@@ -128,7 +134,9 @@ object LiquidOsSystemEngine {
         LiquidTileMeta("watchdog", "Watchdog", "Pantau RAM/CPU/FPS", Icons.Rounded.BugReport, "Sistem", defaultVisible = true, expandable = true),
         LiquidTileMeta("standby", "StandBy", "Jam meja OLED malam", Icons.Rounded.NightsStay, "Utama", defaultVisible = true),
         LiquidTileMeta("lock_screen", "Layar Kunci", "Mode OriginOS 7 Lock", Icons.Rounded.Lock, "Utama", defaultVisible = true),
-        LiquidTileMeta("battery_saver_sys", "Hemat Sistem", "Buka Hemat Baterai OS", Icons.Rounded.BatterySaver, "Daya", defaultVisible = false),
+        LiquidTileMeta("battery_saver_sys", "Hemat Sistem", "Toggle Hemat Baterai OS", Icons.Rounded.BatterySaver, "Daya", defaultVisible = true),
+        LiquidTileMeta("immersive_bar", "Bar Penuh", "Sembunyikan bar asli HP", Icons.Rounded.Fullscreen, "Layar", defaultVisible = true),
+        LiquidTileMeta("game_space", "Game Space", "Hub game horizontal", Icons.Rounded.SportsEsports, "Utama", defaultVisible = true),
     )
 
     private val TILE_MAP = DEFAULT_TILES.associateBy { it.id }
@@ -157,10 +165,16 @@ object LiquidOsSystemEngine {
         val vpnConn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
 
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val (wifiLabel, wifiLvl) = readWifiInfo(wm, wifiConn)
+        val wifiEnabled = try { wm?.isWifiEnabled == true } catch (_: Throwable) { wifiConn }
+        val (wifiLabel, wifiLvl) = readWifiInfo(wm, wifiConn, wifiEnabled)
         val (btOn, btDetail) = readBluetoothInfo()
         val (simCount, simLabels, simLevels) = readDualSimInfo(ctx, cellConn)
 
+        val mobileDataSetting = try {
+            Settings.Global.getInt(ctx.contentResolver, "mobile_data", if (cellConn) 1 else 0) == 1
+        } catch (_: Throwable) {
+            cellConn
+        }
         val airplane = try {
             Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
         } catch (_: Throwable) {
@@ -185,6 +199,17 @@ object LiquidOsSystemEngine {
             false
         }
         val darkMode = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val lowPower = try {
+            Settings.Global.getInt(ctx.contentResolver, "low_power", 0) == 1
+        } catch (_: Throwable) {
+            false
+        }
+        val immersiveStatus = try {
+            Settings.Global.getString(ctx.contentResolver, "policy_control")
+                ?.contains("immersive.status") == true
+        } catch (_: Throwable) {
+            false
+        }
         val dnsMode = try {
             when (Settings.Global.getString(ctx.contentResolver, "private_dns_mode")) {
                 "off" -> "Mati"
@@ -210,13 +235,15 @@ object LiquidOsSystemEngine {
         val shellOk = ShizukuManager.hasShellAccess(ctx)
 
         return LiquidStatusSnapshot(
+            wifiEnabled = wifiEnabled || wifiConn,
             wifiConnected = wifiConn,
             wifiLabel = wifiLabel,
             wifiLevel = wifiLvl,
             btEnabled = btOn,
             btDetail = btDetail,
-            mobileDataOn = cellConn,
-            mobileLabel = if (cellConn) (simLabels.firstOrNull() ?: "Aktif") else "Mati / Wi-Fi",
+            mobileDataOn = cellConn || mobileDataSetting,
+            mobileDataEnabled = mobileDataSetting,
+            mobileLabel = if (cellConn) (simLabels.firstOrNull() ?: "Aktif") else if (mobileDataSetting) "Siaga" else "Mati",
             simCount = simCount,
             simLabels = simLabels,
             simSignalLevels = simLevels,
@@ -225,6 +252,8 @@ object LiquidOsSystemEngine {
             autoRotateOn = autoRotate,
             dndOn = dnd,
             darkModeOn = darkMode,
+            lowPowerOn = lowPower,
+            immersiveStatusOn = immersiveStatus,
             privateDnsMode = dnsMode,
             vpnActive = vpnConn,
             usbDebugOn = usbDebug,
@@ -238,8 +267,9 @@ object LiquidOsSystemEngine {
     }
 
     @Suppress("DEPRECATION")
-    private fun readWifiInfo(wm: WifiManager?, connected: Boolean): Pair<String, Int> {
-        if (!connected) return "Ketuk atur" to 0
+    private fun readWifiInfo(wm: WifiManager?, connected: Boolean, enabled: Boolean): Pair<String, Int> {
+        if (!enabled && !connected) return "Mati" to 0
+        if (!connected) return "Aktif" to 1
         return try {
             val info = wm?.connectionInfo
             val rssi = info?.rssi ?: -65
@@ -561,6 +591,248 @@ object LiquidOsSystemEngine {
                 prefs.setLiquidUltraPowerStoppedPkgs(emptySet())
                 "Ultra Power dimatikan — semua aplikasi & Hz kembali normal"
             }
+        }
+    }
+
+    @Volatile
+    private var lastShellBrightnessMs = 0L
+
+    /** Writes system brightness directly via Shizuku/Root when WRITE_SETTINGS isn't granted (throttled). */
+    suspend fun applyBrightnessViaShellIfNeeded(ctx: Context, level: Float) {
+        if (Settings.System.canWrite(ctx)) return
+        val now = System.currentTimeMillis()
+        if (now - lastShellBrightnessMs < 110L) return
+        lastShellBrightnessMs = now
+        val raw = (level.coerceIn(0.08f, 1f) * 255f).roundToInt().coerceIn(8, 255)
+        withContext(Dispatchers.IO) {
+            if (!ShizukuManager.hasShellAccess(ctx)) return@withContext
+            ShellCommandRunner.runShell(
+                "settings put system screen_brightness_mode 0; settings put system screen_brightness $raw",
+                2500L,
+            )
+        }
+    }
+
+    suspend fun toggleWifi(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val cmd = if (enable) "svc wifi enable" else "svc wifi disable"
+            val res = ShellCommandRunner.runShell(cmd, 4000L)
+            if (res.ok()) return@withContext if (enable) "Wi-Fi dihidupkan" else "Wi-Fi dimatikan"
+        }
+        openTileSettings(ctx, "wifi")
+        "Aktifkan Shizuku/Root untuk toggle Wi-Fi langsung"
+    }
+
+    suspend fun toggleBluetooth(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val cmd = if (enable) {
+                "svc bluetooth enable 2>/dev/null || cmd bluetooth_manager enable"
+            } else {
+                "svc bluetooth disable 2>/dev/null || cmd bluetooth_manager disable"
+            }
+            val res = ShellCommandRunner.runShell(cmd, 4000L)
+            if (res.ok()) return@withContext if (enable) "Bluetooth dihidupkan" else "Bluetooth dimatikan"
+        }
+        openTileSettings(ctx, "bluetooth")
+        "Aktifkan Shizuku/Root untuk toggle Bluetooth langsung"
+    }
+
+    suspend fun toggleMobileData(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val cmd = if (enable) "svc data enable" else "svc data disable"
+            val res = ShellCommandRunner.runShell(cmd, 4000L)
+            if (res.ok()) return@withContext if (enable) "Data Seluler dihidupkan" else "Data Seluler dimatikan"
+        }
+        openTileSettings(ctx, "mobile_data")
+        "Aktifkan Shizuku/Root untuk toggle Data Seluler langsung"
+    }
+
+    suspend fun toggleAirplane(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val cmd = if (enable) {
+                "cmd connectivity airplane-mode enable 2>/dev/null || (settings put global airplane_mode_on 1 && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true)"
+            } else {
+                "cmd connectivity airplane-mode disable 2>/dev/null || (settings put global airplane_mode_on 0 && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false)"
+            }
+            val res = ShellCommandRunner.runShell(cmd, 4500L)
+            if (res.ok()) return@withContext if (enable) "Mode Pesawat aktif" else "Mode Pesawat mati"
+        }
+        openTileSettings(ctx, "airplane")
+        "Aktifkan Shizuku/Root untuk toggle Mode Pesawat langsung"
+    }
+
+    suspend fun toggleAutoBrightnessSystem(ctx: Context, enable: Boolean): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (Settings.System.canWrite(ctx)) {
+            return@withContext try {
+                Settings.System.putInt(
+                    ctx.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    if (enable) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+                )
+                enable to if (enable) "Auto Terang aktif" else "Auto Terang mati"
+            } catch (_: Throwable) {
+                !enable to "Gagal ubah Auto Terang"
+            }
+        }
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val v = if (enable) 1 else 0
+            val res = ShellCommandRunner.runShell("settings put system screen_brightness_mode $v", 3500L)
+            if (res.ok()) return@withContext enable to if (enable) "Auto Terang aktif" else "Auto Terang mati"
+        }
+        openIntentSafe(ctx, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS), "Izinkan Ubah Setelan Sistem")
+        !enable to "Aktifkan Shizuku atau izin Ubah Setelan"
+    }
+
+    suspend fun toggleAutoRotateSystem(ctx: Context, enable: Boolean): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (Settings.System.canWrite(ctx)) {
+            return@withContext try {
+                Settings.System.putInt(
+                    ctx.contentResolver,
+                    Settings.System.ACCELEROMETER_ROTATION,
+                    if (enable) 1 else 0,
+                )
+                enable to if (enable) "Rotasi otomatis aktif" else "Rotasi dikunci"
+            } catch (_: Throwable) {
+                !enable to "Gagal ubah Rotasi"
+            }
+        }
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val v = if (enable) 1 else 0
+            val res = ShellCommandRunner.runShell("settings put system accelerometer_rotation $v", 3500L)
+            if (res.ok()) return@withContext enable to if (enable) "Rotasi otomatis aktif" else "Rotasi dikunci"
+        }
+        openIntentSafe(ctx, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS), "Izinkan Ubah Setelan Sistem")
+        !enable to "Aktifkan Shizuku atau izin Ubah Setelan"
+    }
+
+    suspend fun toggleDndSystem(ctx: Context, enable: Boolean): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (nm?.isNotificationPolicyAccessGranted == true) {
+            return@withContext try {
+                nm.setInterruptionFilter(
+                    if (enable) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL,
+                )
+                enable to if (enable) "Jangan Ganggu aktif" else "Jangan Ganggu mati"
+            } catch (_: Throwable) {
+                !enable to "Gagal ubah DND"
+            }
+        }
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val mode = if (enable) "on" else "off"
+            val res = ShellCommandRunner.runShell("cmd notification set_dnd $mode", 3500L)
+            if (res.ok()) return@withContext enable to if (enable) "Jangan Ganggu aktif" else "Jangan Ganggu mati"
+        }
+        openIntentSafe(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), "Izinkan Akses Jangan Ganggu")
+        !enable to "Aktifkan Shizuku atau izin Jangan Ganggu"
+    }
+
+    suspend fun toggleBatterySaverSystem(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val v = if (enable) 1 else 0
+            val res = ShellCommandRunner.runShell("settings put global low_power $v", 3500L)
+            if (res.ok()) return@withContext if (enable) "Hemat Baterai OS aktif" else "Hemat Baterai OS mati"
+        }
+        openTileSettings(ctx, "battery_saver_sys")
+        "Aktifkan Shizuku/Root untuk toggle Hemat Baterai OS"
+    }
+
+    suspend fun toggleUsbDebug(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val v = if (enable) 1 else 0
+            val res = ShellCommandRunner.runShell("settings put global adb_enabled $v", 3500L)
+            if (res.ok()) return@withContext if (enable) "USB Debugging aktif" else "USB Debugging mati"
+        }
+        openTileSettings(ctx, "usb_debug")
+        "Aktifkan Shizuku/Root untuk toggle USB Debugging"
+    }
+
+    suspend fun toggleWirelessDebug(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val v = if (enable) 1 else 0
+            val res = ShellCommandRunner.runShell("settings put global adb_wifi_enabled $v", 3500L)
+            if (res.ok()) return@withContext if (enable) "Wireless ADB aktif" else "Wireless ADB mati"
+        }
+        openTileSettings(ctx, "wireless_debug")
+        "Aktifkan Shizuku/Root untuk toggle Wireless ADB"
+    }
+
+    suspend fun togglePrivateDns(ctx: Context, currentMode: String): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val nextOff = currentMode != "Mati"
+            val cmd = if (nextOff) {
+                "settings put global private_dns_mode off"
+            } else {
+                "settings put global private_dns_mode opportunistic"
+            }
+            val res = ShellCommandRunner.runShell(cmd, 3500L)
+            if (res.ok()) return@withContext if (nextOff) "Private DNS dimatikan" else "Private DNS: Otomatis"
+        }
+        openTileSettings(ctx, "private_dns")
+        "Aktifkan Shizuku/Root untuk toggle Private DNS"
+    }
+
+    suspend fun toggleImmersiveStatusBar(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        if (ShizukuManager.hasShellAccess(ctx)) {
+            val cmd = if (enable) {
+                "settings put global policy_control immersive.status=*"
+            } else {
+                "settings delete global policy_control 2>/dev/null || settings put global policy_control null*"
+            }
+            val res = ShellCommandRunner.runShell(cmd, 3500L)
+            if (res.ok()) {
+                return@withContext if (enable) {
+                    "Bar Penuh aktif (tergantung dukungan ROM)"
+                } else {
+                    "Status bar bawaan dikembalikan"
+                }
+            }
+        }
+        "Aktifkan Shizuku/Root untuk sembunyikan status bar asli"
+    }
+
+    /**
+     * Unified ON/OFF for replacing the stock OS top status bar & pull-down shade with LiquidOS.
+     * Enables the system-wide top-edge glass bar/overlay and applies Shizuku/Root immersive hide
+     * when privileged shell access is available, restoring cleanly when turned OFF.
+     */
+    suspend fun setReplaceSystemBarMode(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
+        val prefs = Prefs.get(ctx)
+        prefs.setLiquidReplaceSystemBar(enable)
+        if (enable) {
+            prefs.setLiquidGlobalShadeEnabled(true)
+        }
+        val shellOk = if (ShizukuManager.hasShellAccess(ctx)) {
+            val cmd = if (enable) {
+                "settings put global policy_control immersive.status=*"
+            } else {
+                "settings delete global policy_control 2>/dev/null || settings put global policy_control null*"
+            }
+            ShellCommandRunner.runShell(cmd, 3500L).ok()
+        } else {
+            false
+        }
+        if (enable) {
+            if (shellOk) {
+                "Bar & Tarik Atas LiquidOS aktif menggantikan bar bawaan OS"
+            } else {
+                "Bar kaca LiquidOS aktif di tepi atas · nyalakan Shizuku agar bar bawaan OS disembunyikan otomatis"
+            }
+        } else {
+            if (shellOk) {
+                "Status bar bawaan OS dikembalikan"
+            } else {
+                "Pengganti status bar LiquidOS dimatikan"
+            }
+        }
+    }
+
+    /** Best-effort collapse of the stock Android shade via Shizuku/Root so LiquidOS stays cleanly on top. */
+    suspend fun collapseSystemShadeIfAllowed(ctx: Context) = withContext(Dispatchers.IO) {
+        try {
+            if (ShizukuManager.hasShellAccess(ctx)) {
+                ShellCommandRunner.runShell("cmd statusbar collapse", 1200L)
+            }
+        } catch (_: Throwable) {
         }
     }
 

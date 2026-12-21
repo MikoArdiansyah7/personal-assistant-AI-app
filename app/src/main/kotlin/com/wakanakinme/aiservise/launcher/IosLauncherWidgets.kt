@@ -202,30 +202,12 @@ fun IosLiquidWallpaper(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0x8806080D), Color(0x5206080D), Color(0x9C05070B)),
-                        ),
-                    ),
-            )
         } else if (presetIndex == 5 || (presetIndex == 6 && customBmp == null)) {
             Image(
                 painter = painterResource(R.drawable.app_bg_custom),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0x8806080D), Color(0x5206080D), Color(0x9C05070B)),
-                        ),
-                    ),
             )
         } else if (presetIndex == 9) {
             // Minimalist Full Liquid Glass layered smoky graphite & silver refraction wallpaper

@@ -1,5 +1,50 @@
 # Riwayat perubahan
 
+## 1.9.46 - 2026-12-21
+Mengembalikan lapisan gelap latar **hanya di dalam aplikasi utama** (`MonochromeComponents`), sementara **wallpaper Launcher & Live Wallpaper Desktop** tetap tampil terang sesuai foto aslinya (`0%` lapisan gelap).
+
+## 1.9.45 - 2026-12-21
+Perbaikan **kecerahan asli wallpaper foto** tanpa lapisan gelap bawaan:
+- **Wallpaper Launcher & Aplikasi (`IosLauncherWidgets`, `MonochromeComponents`):** Menghapus lapisan gradasi hitam (`scrim` 32–68%) di atas wallpaper galeri maupun wallpaper bawaan sehingga warna dan tingkat terang foto tampil persis sesuai aslinya.
+- **Live Wallpaper Desktop (`DesktopLiveWallpaper`, `Prefs`):** Mengubah bawaan gelap latar menjadi **0%** dan menghapus tambahan gelap otomatis pada bagian atas/bawah agar sesuai persis dengan pilihan pengguna.
+- **Ikon Status Bar Adaptif (`OriginOs7Material`):** Menyesuaikan ambang kecerahan bagian atas (`0.72` → `0.56`) supaya foto terang otomatis menampilkan ikon/teks gelap yang jelas.
+
+## 1.9.44 - 2026-12-21
+Pemisahan penuh **Panel Notifikasi (Kiri)** dan **Quick Settings / Control Center (Kanan)** tanpa bilah tab gabungan:
+- **Dua Panel Terpisah (`OriginControlCenterOverlay`):** Menghapus bilah pil gabungan `[Quick Settings | Notifikasi]` dan menggantinya dengan header khusus tiap panel, indikator **2 titik spasial** tipis (kiri = Notifikasi, kanan = Quick Settings), serta tombol ikon pintas bulat di pojok kanan atas untuk berpindah cepat.
+- **Geser Horizontal & Scroll Lancar:** Geser layar **ke kiri** dari Notifikasi untuk membuka Quick Settings, atau **ke kanan** dari Quick Settings untuk kembali ke Notifikasi dengan animasi geser halus; daftar notifikasi kini dapat digulir vertikal penuh.
+- **Split 50/50 Status Bar (`TopEdgeShadeOverlay`, `LiquidStatusBar`, `LiquidOsTab`):** Mengetuk atau menarik **setengah kiri** status bar atas selalu membuka **Notifikasi**, dan **setengah kanan** selalu membuka **Quick Settings**.
+
+## 1.9.43 - 2026-12-21
+Penataan ulang layout **OriginOS 7 × Android 17 Bento Liquid Glass** pada Control Center:
+- **Bento Deck Simetris (`156 dp`):** Kolom kiri berisi kartu kaca **Wi-Fi & Bluetooth** bertumpuk (*shape-morphing* dengan sekat chevron), sejajar sempurna dengan 2 **slider vertikal kapsul kaca** di kanan (**Kecerahan** & **Volume**, isi kaca putih mutiara dari bawah ke atas, `%` di atas, ikon kontras otomatis di bawah).
+- **Grid 4 Kolom Rapi + Strip Mode Daya:** **Ultra Power** & **Data Saver** tampil menonjol sebagai 2 pil lebar di bawah Bento Deck, sementara seluruh tombol cepat lainnya tersusun rapi **4 kolom** dalam satu wadah kaca buram (*squircle* saat mati ↔ *lingkaran penuh putih mutiara* saat aktif).
+
+## 1.9.42 - 2026-12-21
+Peningkatan **Auto-HUD Monitor Game Space Slot**:
+- **Otomatis Muncul dari Mana Saja (`Prefs`, `GameSpaceManager`, `IosLauncherManager`, `WakanaAccessibilityService`):** Mengubah bawaan **Auto-tampil HUD Monitor** menjadi **aktif** (`true`). Begitu sebuah aplikasi sudah ditambahkan ke **Game Space Slot**, **HUD Monitor** dan **Overlay FPS** langsung muncul otomatis setiap kali aplikasi tersebut dibuka — baik dari dalam **Game Space**, dari **LiquidOS / iOS Launcher**, maupun dari **Beranda/drawer bawaan HP** (via layanan Aksesibilitas).
+
+## 1.9.41 - 2026-12-21
+Pembaruan besar **Android 17 Expressive Liquid Glass** & **Pengganti Status Bar + Tarik Tepi Atas Bawaan OS**:
+- **Tombol ON/OFF Langsung & Pengganti Status Bar OS (`TopEdgeShadeOverlay`, `LiquidOsSystemEngine`, `LiquidOsTab`, `BootReceiver`):** Menambahkan tombol besar 1-ketuk **`Aktifkan Pengganti Bar OS`** (plus tombol cepat **`Bar OS: ON/OFF`** di dalam Control Center). Saat aktif, tepi paling atas menampilkan **bar kaca LiquidOS live** (jam tabular, lencana jumlah notifikasi, jaringan, kapsul baterai) yang dapat diketuk atau ditarik turun di aplikasi mana pun, sekaligus menyembunyikan status bar asli dan menutup shade bawaan lewat **Shizuku/Root** (otomatis dikembalikan bersih saat dimatikan).
+- **Redesign Control Center Bergaya Android 17 Expressive + Full Liquid Glass (`OriginControlCenterOverlay`):** Header jam besar + tanggal + tombol bulat kaca, **slider kapsul tebal `56 dp`** untuk **Kecerahan & Volume** (tanpa garis tipis/titik thumb, isi kaca putih mutiara dinamis dengan ikon kontras otomatis), pil hero **Wi-Fi / Bluetooth** dengan garis pemisah chevron, serta grid **2 kolom** *shape-morphing* (**squircle** saat mati ↔ **kapsul penuh putih mutiara** saat aktif).
+
+## 1.9.40 - 2026-12-21
+Penambahan **Game Space Slot (Wajib Horizontal)** bergaya **Full Liquid Glass**:
+- **Hanya Game Pilihanmu (`GameSpaceActivity`, `GameSpaceManager`, `GameSpaceDialogs`):** Beranda **Game Space** terkunci **landscape/horizontal** (`sensorLandscape`) dan hanya menampilkan game yang kamu tambahkan sendiri lewat tombol **`+ Tambah Game`** (bisa cari & hapus kapan saja).
+- **Overlay Otomatis Muncul (`WakanaAccessibilityService`, `OverlayService`):** Setiap kali membuka **Game Space** atau game yang ada di dalam slot (termasuk bila dibuka dari luar lewat layanan Aksesibilitas), bola **Overlay FPS** otomatis aktif & tampil (dengan opsi ikut menyalakan **HUD Monitor**, **Wi-Fi Low-Latency**, dan **Bersihkan RAM** saat game dibuka).
+- **Pintasan Cepat:** Tersedia tombol **`Buka Game Space (Horizontal)`** di tab **`LiquidOS`** serta tile **`Game Space`** langsung di **Control Center**.
+
+## 1.9.39 - 2026-12-21
+Peningkatan **Kontrol Penuh Shizuku / Root (1-Ketuk ON/OFF)** pada seluruh tombol **LiquidOS Control Center**:
+- **Semua Toggle Langsung Hidup/Mati (`LiquidOsSystemEngine`, `OriginControlCenterOverlay`):** Ketuk sekali untuk langsung mengaktifkan/mematikan **Wi-Fi**, **Bluetooth**, **Data Seluler**, **Mode Pesawat**, **Auto Terang**, **Rotasi Otomatis**, **Jangan Ganggu (DND)**, **Mode Gelap**, **Hemat Baterai OS**, **USB Debugging**, **Wireless ADB**, **Private DNS**, serta **Slider Kecerahan Sistem** langsung lewat **Shizuku / Root** tanpa membuka halaman Setelan (tahan lama atau ketuk panah untuk buka Setelan lengkap).
+- **Tile Baru `Bar Penuh` (`immersive_bar`):** Menyembunyikan status bar bawaan Android (`policy_control`) lewat Shizuku / Root jika didukung ROM perangkat.
+
+## 1.9.38 - 2026-12-21
+Penambahan **Tarik dari Atas (System-Wide Pull-Down)** agar **Control Center & Notifikasi Full Liquid Glass** bisa langsung ditarik dari tepi atas layar di aplikasi mana saja (tanpa masuk Launcher):
+- **Area Tarik Tepi Atas (`TopEdgeShadeOverlay`, `OverlayService`):** Overlay ringan di tepi paling atas layar dengan gestur *swipe-down* (`Kiri/Kanan` — kiri Notifikasi, kanan Control Center; `Penuh`; atau `Kanan Saja`), garis pegangan putih halus opsional, dan tinggi area tarik `16–52 dp`.
+- **Panel Kaca Transparan Global (`LiquidShadeActivity`, `Theme.Wakana.ShadeOverlay`):** Membuka langsung `OriginControlCenterOverlay` (25 tile, slider Kecerahan & Volume, grup Notifikasi + Clear All) dan `OriginLockScreenDialog` tepat di atas aplikasi yang sedang aktif dengan efek **blur latar langsung** (Android 12+).
+
 ## 1.9.37 - 2026-12-20
 Penambahan **Navbar Baru Full Liquid Glass (5 Tab)** dan tab khusus **`LiquidOS`** agar aktivasi jadi 1 ketukan:
 - **Navbar Full Liquid Glass 5 Tab (`MainActivity`, `MainViewModel`, `strings.xml`):** Menambahkan tab **`LiquidOS`** tepat di samping **`Beranda`** (`Beranda · LiquidOS · Fitur · Launcher · Profil`) dengan kapsul kaca transparan, bingkai *hairline* putih halus, indikator aktif putih mutiara dengan ikon gelap kontras, serta penyesuaian `NavigationRail` layar lebar.

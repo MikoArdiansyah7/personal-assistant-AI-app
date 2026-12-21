@@ -183,8 +183,8 @@ fun extractAdaptiveColorsFromBitmap(bmp: Bitmap): OriginAdaptiveColors {
     }
 
     val topLum = if (topCount > 0) topLumSum / topCount else 0.2
-    // Wallpaper layer in launcher adds a subtle dark scrim, so require a higher threshold to flip to dark icons
-    val isLightTop = topLum > 0.72
+    // Photo wallpapers render at true original brightness without dark scrim
+    val isLightTop = topLum > 0.56
 
     val avgR = if (satWeight > 0) (rSum / satWeight).roundToInt().coerceIn(0, 255) else 100
     val avgG = if (satWeight > 0) (gSum / satWeight).roundToInt().coerceIn(0, 255) else 220

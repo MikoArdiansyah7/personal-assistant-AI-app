@@ -20,6 +20,7 @@ import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.fps.ForegroundTracker
+import com.wakanakinme.aiservise.launcher.GameSpaceManager
 import com.wakanakinme.aiservise.launcher.RecentAppsTracker
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.RecorderService
@@ -68,6 +69,7 @@ class WakanaAccessibilityService : AccessibilityService() {
                 RecentAppsTracker.record(this, p)
                 if (pkgChanged) {
                     schedulePreviewCapture(p)
+                    GameSpaceManager.onAppOpened(this, p)
                 }
             }
             if (isLeavingToSystem(p, cls)) {

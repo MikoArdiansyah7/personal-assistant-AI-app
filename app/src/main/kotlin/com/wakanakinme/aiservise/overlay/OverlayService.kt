@@ -34,6 +34,7 @@ class OverlayService : Service() {
     private var hud2Overlay: NetFpsGraphOverlay? = null
     private var autoTapOverlay: AutoTapOverlay? = null
     private var tintOverlay: ScreenTintOverlay? = null
+    private var topShadeOverlay: TopEdgeShadeOverlay? = null
     private var fpsHeld = false
     private var hidden = false
 
@@ -90,6 +91,7 @@ class OverlayService : Service() {
             hud1Overlay == null &&
             hud2Overlay == null &&
             autoTapOverlay == null &&
+            topShadeOverlay == null &&
             !hasProSvc
         ) {
             stopSelf()
@@ -168,6 +170,16 @@ class OverlayService : Service() {
             tintOverlay = null
         }
 
+        val wantTopShade = prefs.liquidGlobalShadeEnabled() && Perms.canDrawOverlays(this)
+        if (wantTopShade) {
+            val ts = topShadeOverlay ?: TopEdgeShadeOverlay(this).also { topShadeOverlay = it }
+            ts.show()
+            ts.applyPrefs()
+        } else if (topShadeOverlay != null) {
+            topShadeOverlay?.destroy()
+            topShadeOverlay = null
+        }
+
         ProFeaturesEngine.syncShakeDetector(this)
         AudioBoostEngine.sync(this)
         WifiLowLatencyEngine.sync(this)
@@ -200,6 +212,8 @@ class OverlayService : Service() {
         autoTapOverlay = null
         tintOverlay?.destroy()
         tintOverlay = null
+        topShadeOverlay?.destroy()
+        topShadeOverlay = null
         Prefs.get(this).let {
             if (!it.shakeActionEnabled()) ProFeaturesEngine.syncShakeDetector(this)
         }
@@ -263,9 +277,12 @@ class OverlayService : Service() {
         val hasHud2 = prefs.hud2Enabled()
         val hasAutoTap = prefs.autoTapEnabled()
         val hasLowLat = prefs.wifiLowLatencyEnabled()
+        val hasTopShade = prefs.liquidGlobalShadeEnabled()
         val statusMsg = when {
             hasAutoTap -> "Auto Tap (1–20 titik) aktif"
             hasBubble && hasIsland -> if (hidden) "Dynamic Island aktif (bola tersembunyi)" else "Bola melayang & Dynamic Island aktif"
+            hasTopShade && hasIsland -> "Dynamic Island & LiquidOS Tarik Atas aktif"
+            hasTopShade && !hasBubble -> "LiquidOS Tarik dari Atas aktif"
             hasIsland -> "Dynamic Island aktif"
             hasHud1 && hasHud2 -> "Overlay Monitor Hardware & Grafik FPS aktif"
             hasHud1 -> "Overlay Monitor Hardware aktif"
@@ -337,7 +354,8 @@ class OverlayService : Service() {
                 prefs.keepAwakeEnabled() || prefs.shakeActionEnabled() || prefs.wifiLowLatencyEnabled()
             val needGameTrans = prefs.gameTranslateOverlayEnabled() || GameScreenTranslator.current().panelVisible
             val needHud = prefs.hud1Enabled() || prefs.hud2Enabled() || prefs.autoTapEnabled()
-            if (prefs.overlayEnabled() || prefs.islandEnabled() || needGameTrans || needHud || needPro) {
+            val needTopShade = prefs.liquidGlobalShadeEnabled()
+            if (prefs.overlayEnabled() || prefs.islandEnabled() || needGameTrans || needHud || needPro || needTopShade) {
                 if (Perms.canDrawOverlays(c) || needPro) {
                     val inst = instance
                     if (inst != null) {
@@ -374,6 +392,7 @@ class OverlayService : Service() {
             inst.hud1Overlay?.applyPrefs()
             inst.hud2Overlay?.applyPrefs()
             inst.autoTapOverlay?.applyPrefs()
+            inst.topShadeOverlay?.applyPrefs()
             inst.updateNotification()
         }
 
@@ -398,6 +417,7 @@ class OverlayService : Service() {
             inst.hud1Overlay?.setCaptureHidden(hidden)
             inst.hud2Overlay?.setCaptureHidden(hidden)
             inst.autoTapOverlay?.setCaptureHidden(hidden)
+            inst.topShadeOverlay?.setCaptureHidden(hidden)
         }
 
         @JvmStatic

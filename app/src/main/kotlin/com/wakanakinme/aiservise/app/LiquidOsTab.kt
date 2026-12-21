@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,24 +59,29 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
+import com.wakanakinme.aiservise.launcher.GameSpaceManager
 import com.wakanakinme.aiservise.launcher.IosIconRenderer
 import com.wakanakinme.aiservise.launcher.IosLauncherManager
 import com.wakanakinme.aiservise.launcher.LauncherAppEntry
 import com.wakanakinme.aiservise.launcher.LiquidOsSystemEngine
 import com.wakanakinme.aiservise.launcher.LiquidOsTileCustomizerDialog
+import com.wakanakinme.aiservise.launcher.LiquidShadeActivity
 import com.wakanakinme.aiservise.launcher.OriginAdaptiveColors
 import com.wakanakinme.aiservise.launcher.OriginGlowCard
 import com.wakanakinme.aiservise.launcher.UltraPowerAppPickerDialog
+import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import com.wakanakinme.aiservise.ui.components.WakanaButton
 import com.wakanakinme.aiservise.ui.components.WakanaCard
 import com.wakanakinme.aiservise.ui.components.WakanaHairline
 import com.wakanakinme.aiservise.ui.components.WakanaSectionTitle
 import com.wakanakinme.aiservise.ui.components.WakanaSegmented
+import com.wakanakinme.aiservise.ui.components.WakanaSliderRow
 import com.wakanakinme.aiservise.ui.components.WakanaStatusRow
 import com.wakanakinme.aiservise.ui.components.WakanaSwitchRow
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -91,6 +98,7 @@ fun LiquidOsTab(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val prefs = remember { Prefs.get(context) }
+    val scope = rememberCoroutineScope()
     val adaptive = remember { OriginAdaptiveColors.forPreset(9) }
 
     var liquidActive by remember { mutableStateOf(IosLauncherManager.isLiquidOsActive(context)) }
@@ -99,9 +107,15 @@ fun LiquidOsTab(
     var showDualSim by remember { mutableStateOf(prefs.liquidShowDualSim()) }
     var showNetSpeed by remember { mutableStateOf(prefs.liquidShowNetSpeed()) }
     var hideSensitive by remember { mutableStateOf(prefs.liquidHideSensitiveMode()) }
+    var globalShadeEnabled by remember { mutableStateOf(prefs.liquidGlobalShadeEnabled()) }
+    var replaceSystemBar by remember { mutableStateOf(prefs.liquidReplaceSystemBar()) }
+    var shadeZoneMode by remember { mutableIntStateOf(prefs.liquidShadeZoneMode()) }
+    var shadeHeightDp by remember { mutableIntStateOf(prefs.liquidShadeHeightDp()) }
+    var shadeShowPill by remember { mutableStateOf(prefs.liquidShadeShowPill()) }
     var tileOrder by remember { mutableStateOf(LiquidOsSystemEngine.orderedTiles(prefs)) }
     var hiddenTiles by remember { mutableStateOf(LiquidOsSystemEngine.effectiveHiddenTiles(prefs)) }
     var ultraAllowedPkgs by remember { mutableStateOf(prefs.liquidUltraPowerAllowedPkgs()) }
+    var gameSpaceCount by remember { mutableIntStateOf(prefs.gameSpaceSlotPackages().size) }
     var showTileCustomizer by remember { mutableStateOf(false) }
     var showUltraPicker by remember { mutableStateOf(false) }
     var pickerApps by remember { mutableStateOf<List<LauncherAppEntry>>(emptyList()) }
@@ -113,9 +127,15 @@ fun LiquidOsTab(
         showDualSim = prefs.liquidShowDualSim()
         showNetSpeed = prefs.liquidShowNetSpeed()
         hideSensitive = prefs.liquidHideSensitiveMode()
+        globalShadeEnabled = prefs.liquidGlobalShadeEnabled()
+        replaceSystemBar = prefs.liquidReplaceSystemBar()
+        shadeZoneMode = prefs.liquidShadeZoneMode()
+        shadeHeightDp = prefs.liquidShadeHeightDp()
+        shadeShowPill = prefs.liquidShadeShowPill()
         tileOrder = LiquidOsSystemEngine.orderedTiles(prefs)
         hiddenTiles = LiquidOsSystemEngine.effectiveHiddenTiles(prefs)
         ultraAllowedPkgs = prefs.liquidUltraPowerAllowedPkgs()
+        gameSpaceCount = prefs.gameSpaceSlotPackages().size
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -304,32 +324,304 @@ fun LiquidOsTab(
             }
         }
 
-        // Instant Direct Launchers (Control Center / Notifikasi / Layar Kunci)
+        // System-Wide Top-Edge Pull-Down & OS Status Bar Replacement (WORKS IN ANY APP)
+        item(key = "liquidos_global_pull") {
+            WakanaCard {
+                WakanaSectionTitle("Tarik Tepi Atas & Ganti Bar Bawaan OS")
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Ganti status bar atas bawaan HP dengan bar kaca LiquidOS (jam, notif, jaringan, baterai live). Ketuk atau tarik turun dari tepi atas di aplikasi mana pun untuk buka Quick Settings Android 17 Liquid Glass.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WakanaPalette.Mist,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                // Big direct 1-tap ON/OFF pill button
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (globalShadeEnabled && replaceSystemBar && state.canDrawOverlays) {
+                                Color(0xF2FFFFFF)
+                            } else {
+                                Color(0x28FFFFFF)
+                            },
+                        )
+                        .border(
+                            width = 0.85.dp,
+                            brush = Brush.verticalGradient(listOf(Color(0x96FFFFFF), Color(0x26FFFFFF))),
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .clickable {
+                            val next = !(globalShadeEnabled && replaceSystemBar)
+                            if (next && !Perms.canDrawOverlays(context)) {
+                                onToast("Izinkan 'Tampil di atas aplikasi lain' lalu aktifkan kembali")
+                                try {
+                                    context.startActivity(Perms.overlaySettings(context))
+                                } catch (_: Throwable) {
+                                }
+                                return@clickable
+                            }
+                            replaceSystemBar = next
+                            globalShadeEnabled = next
+                            scope.launch {
+                                val msg = LiquidOsSystemEngine.setReplaceSystemBarMode(context, next)
+                                OverlayService.syncOrStop(context)
+                                OverlayService.applyNow()
+                                onToast(msg)
+                            }
+                        }
+                        .testTag("liquidos_replace_bar_big_btn")
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (globalShadeEnabled && replaceSystemBar && state.canDrawOverlays) {
+                            "Bar & Tarik Atas OS: AKTIF"
+                        } else {
+                            "Aktifkan Pengganti Bar OS"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (globalShadeEnabled && replaceSystemBar && state.canDrawOverlays) {
+                            Color(0xFF0B0E14)
+                        } else {
+                            Color.White
+                        },
+                    )
+                    Text(
+                        text = if (globalShadeEnabled && replaceSystemBar && state.canDrawOverlays) "MATIKAN" else "NYALAKAN",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (globalShadeEnabled && replaceSystemBar && state.canDrawOverlays) {
+                            Color(0xFF0B0E14)
+                        } else {
+                            Color(0xE0FFFFFF)
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                WakanaSwitchRow(
+                    title = "Tarik Tepi Atas (Semua Aplikasi)",
+                    subtitle = if (globalShadeEnabled && state.canDrawOverlays) {
+                        "Aktif · tarik turun dari tepi paling atas!"
+                    } else if (!state.canDrawOverlays) {
+                        "Perlu izin Tampil di Atas Aplikasi Lain"
+                    } else {
+                        "Mati"
+                    },
+                    checked = globalShadeEnabled && state.canDrawOverlays,
+                    onCheckedChange = { on ->
+                        if (on && !Perms.canDrawOverlays(context)) {
+                            onToast("Izinkan 'Tampil di atas aplikasi lain' lalu aktifkan kembali")
+                            try {
+                                context.startActivity(Perms.overlaySettings(context))
+                            } catch (_: Throwable) {
+                            }
+                            return@WakanaSwitchRow
+                        }
+                        globalShadeEnabled = on
+                        prefs.setLiquidGlobalShadeEnabled(on)
+                        if (!on && replaceSystemBar) {
+                            replaceSystemBar = false
+                            scope.launch {
+                                LiquidOsSystemEngine.setReplaceSystemBarMode(context, false)
+                            }
+                        }
+                        OverlayService.syncOrStop(context)
+                        OverlayService.applyNow()
+                        onToast(
+                            if (on) "Aktif! Tarik turun dari tepi paling atas layar" else "Tarik tepi atas dimatikan",
+                        )
+                    },
+                    switchTestTag = "liquidos_global_shade_switch",
+                )
+                WakanaSwitchRow(
+                    title = "Ganti Status Bar Bawaan OS",
+                    subtitle = "Tampilkan bar kaca LiquidOS di atas + sembunyikan bar asli lewat Shizuku/Root.",
+                    checked = replaceSystemBar && globalShadeEnabled && state.canDrawOverlays,
+                    onCheckedChange = { on ->
+                        if (on && !Perms.canDrawOverlays(context)) {
+                            onToast("Izinkan 'Tampil di atas aplikasi lain' lalu aktifkan kembali")
+                            try {
+                                context.startActivity(Perms.overlaySettings(context))
+                            } catch (_: Throwable) {
+                            }
+                            return@WakanaSwitchRow
+                        }
+                        replaceSystemBar = on
+                        if (on) globalShadeEnabled = true
+                        scope.launch {
+                            val msg = LiquidOsSystemEngine.setReplaceSystemBarMode(context, on)
+                            OverlayService.syncOrStop(context)
+                            OverlayService.applyNow()
+                            onToast(msg)
+                        }
+                    },
+                    switchTestTag = "liquidos_replace_bar_switch",
+                )
+                if (globalShadeEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Zona Tarik Atas",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSegmented(
+                        options = listOf("Kiri/Kanan", "Penuh", "Kanan"),
+                        selectedIndex = shadeZoneMode,
+                        onSelected = { idx ->
+                            shadeZoneMode = idx
+                            prefs.setLiquidShadeZoneMode(idx)
+                            OverlayService.applyNow()
+                        },
+                        testTagPrefix = "liquidos_shade_zone",
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = when (shadeZoneMode) {
+                            0 -> "Kiri atas → Notifikasi · Kanan atas → Quick Settings (terpisah)"
+                            1 -> "Tarik di mana saja sepanjang tepi atas → Quick Settings"
+                            else -> "Area tarik ringkas di pojok kanan atas saja"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xAAFFFFFF),
+                    )
+                    WakanaSwitchRow(
+                        title = "Tampilkan Garis Pegangan Tipis",
+                        subtitle = "Garis putih halus di tepi atas agar mudah terlihat.",
+                        checked = shadeShowPill,
+                        onCheckedChange = { on ->
+                            shadeShowPill = on
+                            prefs.setLiquidShadeShowPill(on)
+                            OverlayService.applyNow()
+                        },
+                        switchTestTag = "liquidos_shade_pill_switch",
+                    )
+                    WakanaSliderRow(
+                        label = "Tinggi Area Tarik",
+                        value = shadeHeightDp,
+                        min = 16,
+                        max = 52,
+                        unit = " dp",
+                        onValueChange = { iv ->
+                            val clamped = iv.coerceIn(16, 52)
+                            shadeHeightDp = clamped
+                            prefs.setLiquidShadeHeightDp(clamped)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "liquidos_shade_height_slider",
+                    )
+                }
+            }
+        }
+
+        // Dedicated Horizontal Game Space Slot Hub
+        item(key = "liquidos_game_space") {
+            OriginGlowCard(
+                adaptive = adaptive,
+                cornerRadius = 24.dp,
+                contentPadding = 16.dp,
+                glowStrength = 0.95f,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(Color(0xE8FFFFFF)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SportsEsports,
+                                    contentDescription = "Game Space",
+                                    tint = Color(0xFF0B0E14),
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Game Space Slot",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "$gameSpaceCount game di slot · wajib horizontal · overlay otomatis",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xCCFFFFFF),
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xF0FFFFFF))
+                            .clickable { GameSpaceManager.openGameSpace(context) }
+                            .testTag("liquidos_open_game_space_btn")
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = null,
+                            tint = Color(0xFF0B0E14),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Buka Game Space (Horizontal)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0B0E14),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Instant Direct Launchers (Opens translucent glass shade right over current screen!)
         item(key = "liquidos_quick_launch") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 QuickJumpTile(
-                    icon = Icons.Rounded.Tune,
-                    label = "Control Center",
-                    onClick = { openLiquidQuick(0, false) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("liquidos_open_cc_btn"),
-                )
-                QuickJumpTile(
                     icon = Icons.Rounded.Notifications,
-                    label = "Notifikasi",
-                    onClick = { openLiquidQuick(1, false) },
+                    label = "Notifikasi (Kiri)",
+                    onClick = { LiquidShadeActivity.launch(context, initialTab = 1) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("liquidos_open_notif_btn"),
                 )
                 QuickJumpTile(
+                    icon = Icons.Rounded.Tune,
+                    label = "Quick Settings",
+                    onClick = { LiquidShadeActivity.launch(context, initialTab = 0) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("liquidos_open_cc_btn"),
+                )
+                QuickJumpTile(
                     icon = Icons.Rounded.Lock,
                     label = "Layar Kunci",
-                    onClick = { openLiquidQuick(null, true) },
+                    onClick = { LiquidShadeActivity.launch(context, initialTab = 0, openLockScreen = true) },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("liquidos_open_lock_btn"),
@@ -344,7 +636,7 @@ fun LiquidOsTab(
                 Spacer(modifier = Modifier.height(6.dp))
                 GuideStepRow("1", "Ketuk \"Aktifkan & Buka LiquidOS\"", "Tema, Status Bar, ikon kaca, dan wallpaper langsung aktif otomatis.")
                 WakanaHairline()
-                GuideStepRow("2", "Ketuk Status Bar paling atas", "Saat di LiquidOS, ketuk area jam/baterai atas untuk buka Control Center & grup Notifikasi.")
+                GuideStepRow("2", "Kiri atas = Notif · Kanan atas = Quick Settings", "Tarik atau ketuk sisi kiri atas untuk panel Notifikasi, dan sisi kanan atas untuk Quick Settings (terpisah).")
                 WakanaHairline()
                 GuideStepRow("3", "Ketuk Jam / Tahan Beranda", "Ketuk widget jam besar untuk Layar Kunci, atau tahan area kosong untuk atur widget & foto.")
             }
@@ -452,18 +744,18 @@ fun LiquidOsTab(
                 )
                 WakanaHairline()
                 WakanaStatusRow(
-                    title = "Shizuku (ADB / 60 Hz / Ultra Power)",
-                    subtitle = if (shizukuReady) "Siap digunakan" else "Opsional untuk fitur kontrol sistem",
+                    title = "Shizuku (Kontrol Penuh Semua Tile)",
+                    subtitle = if (shizukuReady) "Aktif — Wi-Fi, BT, Data, Pesawat, DND, DNS, ADB & 60 Hz bisa langsung ON/OFF" else "Hubungkan Shizuku agar semua tombol langsung ON/OFF tanpa buka Setelan",
                     ready = shizukuReady,
                 )
                 WakanaStatusRow(
                     title = "Akses Root",
-                    subtitle = if (state.isRootActive) "Aktif" else "Opsional",
+                    subtitle = if (state.isRootActive) "Aktif — alternatif penuh selain Shizuku" else "Opsional",
                     ready = state.isRootActive,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Lapisan 1 (tampilan Full Liquid Glass, Status Bar, Control Center & Layar Kunci) langsung jalan tanpa Root maupun Shizuku.",
+                    text = "Dengan Shizuku/Root aktif, tekan sekali untuk langsung ON/OFF dan tahan lama untuk buka halaman Setelan lengkapnya.",
                     style = MaterialTheme.typography.bodySmall,
                     color = WakanaPalette.Mist,
                 )
