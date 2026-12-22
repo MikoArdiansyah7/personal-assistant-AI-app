@@ -16,6 +16,7 @@ import com.wakanakinme.aiservise.ai.GameScreenTranslator
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
+import com.wakanakinme.aiservise.core.MasterPowerController
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.AudioBoostEngine
@@ -63,14 +64,10 @@ class OverlayService : Service() {
         val action = intent?.action
         val prefs = Prefs.get(this)
         if (ACTION_STOP == action) {
-            prefs.setOverlayEnabled(false)
-            prefs.setIslandEnabled(false)
-            prefs.setGameTranslateOverlayEnabled(false)
-            prefs.setHud1Enabled(false)
-            prefs.setHud2Enabled(false)
-            prefs.setAutoTapEnabled(false)
-            prefs.setWifiLowLatencyEnabled(false)
+            MasterPowerController.disableOverlayModulePrefs(this)
+            AudioBoostEngine.release()
             WifiLowLatencyEngine.release()
+            ProFeaturesEngine.syncShakeDetector(this)
             GameScreenTranslator.hidePanel()
             stopSelf()
             return START_NOT_STICKY

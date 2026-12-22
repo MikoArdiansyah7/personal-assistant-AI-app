@@ -90,6 +90,8 @@ object FreeformControlBarOverlay {
         }
     }
 
+    fun isShowing(): Boolean = rootView != null
+
     private fun removeView() {
         val v = rootView
         val manager = wm
@@ -123,27 +125,27 @@ object FreeformControlBarOverlay {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = roundedBg(
-                fill = if (isMinimized) Color.parseColor("#E6101826") else Color.parseColor("#E00D1118"),
-                stroke = if (isMinimized) Color.parseColor("#997FD0FF") else Color.parseColor("#55FFFFFF"),
-                strokePx = dp(ctx, 1f).coerceAtLeast(1),
-                radiusPx = dp(ctx, 20f).toFloat(),
+                fill = if (isMinimized) Color.parseColor("#E0101826") else Color.parseColor("#CC0D1118"),
+                stroke = if (isMinimized) Color.parseColor("#887FD0FF") else Color.parseColor("#44FFFFFF"),
+                strokePx = dp(ctx, 0.8f).coerceAtLeast(1),
+                radiusPx = dp(ctx, 13f).toFloat(),
             )
-            setPadding(dp(ctx, 8f), dp(ctx, 2f), dp(ctx, 4f), dp(ctx, 2f))
-            elevation = dp(ctx, 8f).toFloat()
+            setPadding(dp(ctx, 3f), dp(ctx, 1.5f), dp(ctx, 3f), dp(ctx, 1.5f))
+            elevation = dp(ctx, 4f).toFloat()
         }
 
-        val shortName = activeLabel.let { if (it.length > 10) it.take(9) + "…" else it }
+        val shortName = activeLabel.let { if (it.length > 6) it.take(5) + "…" else it }
 
         if (isMinimized) {
-            // Compact minimized taskbar chip: tap to restore back to Freeform window, X to dismiss
+            // Ultra-compact minimized chip
             val restoreBtn = TextView(ctx).apply {
                 text = "▣ $shortName"
                 setTextColor(Color.parseColor("#F2F6FF"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                minHeight = dp(ctx, 40f)
-                setPadding(dp(ctx, 6f), 0, dp(ctx, 8f), 0)
+                minHeight = dp(ctx, 24f)
+                setPadding(dp(ctx, 5f), 0, dp(ctx, 4f), 0)
                 contentDescription = "Pulihkan $activeLabel"
                 setOnClickListener {
                     isMinimized = false
@@ -165,19 +167,19 @@ object FreeformControlBarOverlay {
                 },
             )
         } else {
-            // Full Windows-style floating control bar: [Title drag] [⇄] [_] [□] [✕]
-            val orientTag = if (activeOrientation == FreeformWindowLauncher.AppOrientation.LANDSCAPE) "H" else "V"
-            val titleView = TextView(ctx).apply {
-                text = "⋮ $shortName ($orientTag)"
-                setTextColor(Color.parseColor("#DCE6F5"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            // Ultra-slim micro control bar: [⋮] [⇄] [—] [□] [✕] (no bulky app name wasting width)
+            val gripView = TextView(ctx).apply {
+                text = "⋮"
+                setTextColor(Color.parseColor("#B8C6DC"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER_VERTICAL
-                minHeight = dp(ctx, 38f)
-                setPadding(dp(ctx, 2f), 0, dp(ctx, 6f), 0)
+                gravity = Gravity.CENTER
+                minWidth = dp(ctx, 16f)
+                minHeight = dp(ctx, 24f)
+                setPadding(dp(ctx, 2f), 0, dp(ctx, 1f), 0)
                 contentDescription = "Seret bilah kontrol $activeLabel"
             }
-            bar.addView(titleView)
+            bar.addView(gripView)
 
             // Quick orientation flip (Vertikal <-> Horizontal)
             bar.addView(
@@ -278,7 +280,7 @@ object FreeformControlBarOverlay {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
-            y = dp(ctx, 34f)
+            y = dp(ctx, 28f)
         }
 
         attachDragBehavior(ctx, bar, lp)
@@ -300,25 +302,25 @@ object FreeformControlBarOverlay {
     ): TextView = TextView(ctx).apply {
         text = glyph
         setTextColor(textColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        minWidth = dp(ctx, 38f)
-        minHeight = dp(ctx, 38f)
+        minWidth = dp(ctx, 26f)
+        minHeight = dp(ctx, 24f)
         background = roundedBg(
             fill = Color.parseColor("#18FFFFFF"),
             stroke = Color.TRANSPARENT,
             strokePx = 0,
-            radiusPx = dp(ctx, 14f).toFloat(),
+            radiusPx = dp(ctx, 10f).toFloat(),
         )
         contentDescription = desc
-        setPadding(dp(ctx, 6f), 0, dp(ctx, 6f), 0)
+        setPadding(dp(ctx, 4f), 0, dp(ctx, 4f), 0)
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply {
-            marginStart = dp(ctx, 3f)
+            marginStart = dp(ctx, 2f)
         }
     }
 

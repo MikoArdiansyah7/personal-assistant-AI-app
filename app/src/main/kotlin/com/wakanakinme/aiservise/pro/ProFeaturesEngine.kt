@@ -593,6 +593,23 @@ object ProFeaturesEngine {
         }
     }
 
+    /** Stops all active Pro suite background work (timers, SOS, torch, ambient audio, clipboard task, shake sensor). */
+    fun shutdownAll(c: Context) {
+        val appC = c.applicationContext
+        stopFocusTimer()
+        val wasTorch = torchOn || torchSosRunning
+        stopSos()
+        if (wasTorch) {
+            setTorchState(appC, false, Prefs.get(appC).torchStrengthPct())
+        }
+        stopAmbientSound()
+        main.removeCallbacks(clearClipTask)
+        Prefs.get(appC).setAmbientSoundType(0)
+        Prefs.get(appC).setAutoClearClipEnabled(false)
+        Prefs.get(appC).setShakeActionEnabled(false)
+        syncShakeDetector(appC)
+    }
+
     fun vibrateTick(c: Context) {
         vibrateOneShot(c, 22L)
     }

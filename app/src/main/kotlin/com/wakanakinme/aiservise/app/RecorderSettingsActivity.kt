@@ -482,8 +482,9 @@ private fun RecorderSettingsScreen(
                                 if (info.hardware) "hardware (hemat daya)" else "software (lebih berat dan hangat)",
                             )
                             if (!info.sizeAndRate(sz.w, sz.h, snappedFps)) {
-                                append("\nPerhatian: encoder HP ini tidak mendukung ").append(snappedFps)
-                                    .append(" fps pada ukuran ini; frame rate diturunkan otomatis saat merekam.")
+                                append("\nInfo: tabel encoder melaporkan batas di bawah ").append(snappedFps)
+                                    .append(" fps pada ukuran ini; perekaman tetap mencoba ").append(snappedFps)
+                                    .append(" fps terlebih dahulu dan hanya menurunkan jika ditolak encoder.")
                             }
                         }
                         append("\nKualitas perkiraan: ").append(

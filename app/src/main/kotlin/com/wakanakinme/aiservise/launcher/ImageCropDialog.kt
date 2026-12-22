@@ -190,7 +190,7 @@ fun ImageCropDialog(
                                     scale = scale,
                                     panXNorm = panXNorm,
                                     panYNorm = panYNorm,
-                                    maxOutDim = 1800,
+                                    maxOutDim = 3200,
                                 )
                                 onConfirmCrop(cropped)
                             }

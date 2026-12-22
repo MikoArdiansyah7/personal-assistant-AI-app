@@ -452,7 +452,7 @@ private fun IosLauncherScreen(
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) {
-                    CustomImageStore.loadRawBitmapFromUri(context, uri, maxDim = 2048)
+                    CustomImageStore.loadRawBitmapFromUri(context, uri, maxDim = 4096)
                 }
                 if (bmp != null) {
                     pendingWallpaperCropBmp = bmp

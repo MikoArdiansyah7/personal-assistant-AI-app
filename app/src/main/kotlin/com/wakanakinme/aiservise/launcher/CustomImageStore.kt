@@ -62,16 +62,16 @@ object CustomImageStore {
     }
 
     fun saveWallpaperFromUri(ctx: Context, uri: Uri): Boolean =
-        decodeDownsampledAndSave(ctx, uri, wallpaperFile(ctx), maxDim = 1600, quality = 90)
+        decodeDownsampledAndSave(ctx, uri, wallpaperFile(ctx), maxDim = 3200, quality = 98)
 
     fun saveWidgetPhotoFromUri(ctx: Context, uri: Uri): Boolean =
         decodeDownsampledAndSave(ctx, uri, widgetPhotoFile(ctx), maxDim = 1200, quality = 90)
 
-    fun saveWallpaperBitmap(ctx: Context, bmp: Bitmap, quality: Int = 92): Boolean =
-        saveBitmapToFile(bmp, wallpaperFile(ctx), maxDim = 1800, quality = quality)
+    fun saveWallpaperBitmap(ctx: Context, bmp: Bitmap, quality: Int = 98): Boolean =
+        saveBitmapToFile(bmp, wallpaperFile(ctx), maxDim = 3200, quality = quality)
 
     fun saveWallpaperOrigBitmap(ctx: Context, bmp: Bitmap): Boolean =
-        saveBitmapToFile(bmp, wallpaperOrigFile(ctx), maxDim = 2048, quality = 90)
+        saveBitmapToFile(bmp, wallpaperOrigFile(ctx), maxDim = 4096, quality = 98)
 
     fun saveCleanPhotoBitmap(
         ctx: Context,
@@ -87,10 +87,11 @@ object CustomImageStore {
     ): Boolean = saveBitmapToFile(bmp, cleanPhotoOrigFile(ctx, key), maxDim = 2048, quality = 90)
 
     fun loadWallpaperBitmap(ctx: Context): Bitmap? =
-        loadFileBitmap(wallpaperFile(ctx), maxDim = 1800)
+        loadFileBitmap(wallpaperFile(ctx), maxDim = 3200)
+            ?: loadFileBitmap(wallpaperFile(ctx), maxDim = 2048)
 
     fun loadWallpaperOrigBitmap(ctx: Context): Bitmap? =
-        loadFileBitmap(wallpaperOrigFile(ctx), maxDim = 2048) ?: loadWallpaperBitmap(ctx)
+        loadFileBitmap(wallpaperOrigFile(ctx), maxDim = 4096) ?: loadWallpaperBitmap(ctx)
 
     fun loadWidgetPhotoBitmap(ctx: Context, maxDim: Int = 960): Bitmap? =
         loadFileBitmap(widgetPhotoFile(ctx), maxDim = maxDim)
@@ -110,7 +111,7 @@ object CustomImageStore {
     /**
      * Loads a software Bitmap from a Photo Picker URI, respecting EXIF orientation on API 28+.
      */
-    fun loadRawBitmapFromUri(ctx: Context, uri: Uri, maxDim: Int = 2048): Bitmap? {
+    fun loadRawBitmapFromUri(ctx: Context, uri: Uri, maxDim: Int = 4096): Bitmap? {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val src = ImageDecoder.createSource(ctx.contentResolver, uri)
@@ -162,7 +163,7 @@ object CustomImageStore {
         scale: Float,
         panXNorm: Float,
         panYNorm: Float,
-        maxOutDim: Int = 1800,
+        maxOutDim: Int = 3200,
     ): Bitmap {
         val sw = src.width.toFloat().coerceAtLeast(1f)
         val sh = src.height.toFloat().coerceAtLeast(1f)

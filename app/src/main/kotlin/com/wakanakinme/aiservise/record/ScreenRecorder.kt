@@ -418,6 +418,18 @@ internal class ScreenRecorder(
                     aw, ah, info.minW, info.maxW, info.minH, info.maxH
                 )
                 val wanted = sz
+                // Try the user's exact requested fps/size directly once when CTS sizeAndRate() is
+                // overly conservative (common on tall 20:9 displays like 1080x2400 @ 60 fps).
+                if (!info.sizeAndRate(sz.w, sz.h, fps) && alignIdx == 0) {
+                    for (level in 2 downTo 0) {
+                        val err = tryVideo(info, codec, sz, fps, level)
+                        if (err == null) {
+                            finishVideoStart(codec, sz, fps, wanted, silentWarnings)
+                            return
+                        }
+                        lastErr = err
+                    }
+                }
                 while (!info.sizeAndRate(sz.w, sz.h, fps) && fps > min(30, cfg.fps)) {
                     fps = lowerFps(fps)
                 }
@@ -437,48 +449,7 @@ internal class ScreenRecorder(
                 for (level in startLevel downTo 0) {
                     val err = tryVideo(info, codec, sz, fps, level)
                     if (err == null) {
-                        outW = sz.w
-                        outH = sz.h
-                        outFps = fps
-                        outCodec = codec
-                        val rawSurface = inSurface
-                        if (rawSurface != null) {
-                            if (cfg.cfrGlEnabled) {
-                                val pacer = CfrSurfacePacer(
-                                    encoderSurface = rawSurface,
-                                    width = sz.w,
-                                    height = sz.h,
-                                    targetFps = fps,
-                                    onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
-                                )
-                                if (pacer.start() && pacer.inputSurface != null) {
-                                    cfrPacer = pacer
-                                    captureSurface = pacer.inputSurface
-                                    encoderLine += " [CFR GL $fps fps]"
-                                    Dbg.d(TAG, "CFR GL aktif: $fps fps (${sz.w}x${sz.h})")
-                                } else {
-                                    cfrPacer = null
-                                    captureSurface = rawSurface
-                                    Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
-                                }
-                            } else {
-                                cfrPacer = null
-                                captureSurface = rawSurface
-                                encoderLine += " [Langsung tanpa GL]"
-                                Dbg.d(TAG, "Mode langsung zero-copy aktif: $fps fps (${sz.w}x${sz.h})")
-                            }
-                        }
-                        if (!silentWarnings) {
-                            if (codec != cfg.codec) {
-                                warn("${RecorderMath.codecName(cfg.codec)} tidak bisa dipakai, memakai H.264")
-                            }
-                            if (fps != cfg.fps) {
-                                warn("Frame rate diturunkan ke $fps fps (batas encoder untuk ukuran ini)")
-                            }
-                            if (sz.w != wanted.w || sz.h != wanted.h) {
-                                warn("Ukuran video diperkecil ke $sz (batas encoder)")
-                            }
-                        }
+                        finishVideoStart(codec, sz, fps, wanted, silentWarnings)
                         return
                     }
                     lastErr = err
@@ -486,6 +457,57 @@ internal class ScreenRecorder(
             }
         }
         throw IOException("Encoder video gagal dibuat: $lastErr")
+    }
+
+    private fun finishVideoStart(
+        codec: Int,
+        sz: RecorderMath.Size,
+        fps: Int,
+        wanted: RecorderMath.Size,
+        silentWarnings: Boolean,
+    ) {
+        outW = sz.w
+        outH = sz.h
+        outFps = fps
+        outCodec = codec
+        val rawSurface = inSurface
+        if (rawSurface != null) {
+            if (cfg.cfrGlEnabled) {
+                val pacer = CfrSurfacePacer(
+                    encoderSurface = rawSurface,
+                    width = sz.w,
+                    height = sz.h,
+                    targetFps = fps,
+                    onFramePaced = { lastFrameMs = SystemClock.elapsedRealtime() },
+                )
+                if (pacer.start() && pacer.inputSurface != null) {
+                    cfrPacer = pacer
+                    captureSurface = pacer.inputSurface
+                    encoderLine += " [CFR GL $fps fps]"
+                    Dbg.d(TAG, "CFR GL aktif: $fps fps (${sz.w}x${sz.h})")
+                } else {
+                    cfrPacer = null
+                    captureSurface = rawSurface
+                    Dbg.d(TAG, "CFR fallback ke inputSurface langsung")
+                }
+            } else {
+                cfrPacer = null
+                captureSurface = rawSurface
+                encoderLine += " [Langsung tanpa GL]"
+                Dbg.d(TAG, "Mode langsung zero-copy aktif: $fps fps (${sz.w}x${sz.h})")
+            }
+        }
+        if (!silentWarnings) {
+            if (codec != cfg.codec) {
+                warn("${RecorderMath.codecName(cfg.codec)} tidak bisa dipakai, memakai H.264")
+            }
+            if (fps != cfg.fps) {
+                warn("Frame rate diturunkan ke $fps fps (batas encoder untuk ukuran ini)")
+            }
+            if (sz.w != wanted.w || sz.h != wanted.h) {
+                warn("Ukuran video diperkecil ke $sz (batas encoder)")
+            }
+        }
     }
 
     private fun tryVideo(
@@ -504,9 +526,9 @@ internal class ScreenRecorder(
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             if (level >= 1) {
-                if (!cfg.cfrGlEnabled && Build.VERSION.SDK_INT >= 29) {
-                    f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
-                }
+                // Do NOT set KEY_MAX_FPS_TO_ENCODER in Direct mode: GraphicBufferSource uses strict
+                // minInterval gating that drops jittery 60 fps YouTube/Cloud Gaming frames and 3:2
+                // pulldown frames on 90/120 Hz screens, dragging recordings down to 30-48 fps.
                 if (!cfg.cfrGlEnabled) {
                     // Use 1s idle repeat instead of 100ms so static frames don't burn GPU/CPU.
                     f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L)
@@ -520,9 +542,15 @@ internal class ScreenRecorder(
             }
             if (level >= 2) {
                 if (Build.VERSION.SDK_INT >= 23) {
-                    // Realtime encoder priority + matching operating rate prevents FPS drops during games.
+                    // Realtime priority + operating-rate headroom prevents encoder backpressure
+                    // when decoding 60 fps YouTube or Cloud Gaming streams simultaneously.
                     f.setInteger(MediaFormat.KEY_PRIORITY, 0)
-                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
+                    val opRate = when {
+                        info.sizeAndRate(sz.w, sz.h, max(fps, 120)) -> max(fps, 120)
+                        info.sizeAndRate(sz.w, sz.h, max(fps, 90)) -> max(fps, 90)
+                        else -> fps
+                    }
+                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, opRate)
                 }
             }
             enc = MediaCodec.createByCodecName(info.name)

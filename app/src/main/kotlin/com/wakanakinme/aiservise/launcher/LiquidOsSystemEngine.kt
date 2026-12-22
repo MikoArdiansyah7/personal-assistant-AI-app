@@ -798,9 +798,7 @@ object LiquidOsSystemEngine {
     suspend fun setReplaceSystemBarMode(ctx: Context, enable: Boolean): String = withContext(Dispatchers.IO) {
         val prefs = Prefs.get(ctx)
         prefs.setLiquidReplaceSystemBar(enable)
-        if (enable) {
-            prefs.setLiquidGlobalShadeEnabled(true)
-        }
+        prefs.setLiquidGlobalShadeEnabled(enable)
         val shellOk = if (ShizukuManager.hasShellAccess(ctx)) {
             val cmd = if (enable) {
                 "settings put global policy_control immersive.status=*"
@@ -819,9 +817,9 @@ object LiquidOsSystemEngine {
             }
         } else {
             if (shellOk) {
-                "Status bar bawaan OS dikembalikan"
+                "Bar Quick Settings dimatikan sepenuhnya · bar bawaan OS dikembalikan"
             } else {
-                "Pengganti status bar LiquidOS dimatikan"
+                "Bar Quick Settings & tarik tepi atas dimatikan sepenuhnya"
             }
         }
     }

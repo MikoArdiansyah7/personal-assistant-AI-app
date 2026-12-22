@@ -72,11 +72,16 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -115,6 +120,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
+import com.wakanakinme.aiservise.core.MasterPowerController
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.overlay.OverlayService
@@ -174,6 +180,8 @@ fun OriginControlCenterOverlay(
     var expandedTileId by remember { mutableStateOf<String?>(null) }
     var showTileCustomizer by remember { mutableStateOf(false) }
     var showUltraPicker by remember { mutableStateOf(false) }
+    var showMasterOffDialog by remember { mutableStateOf(false) }
+    var shuttingDown by remember { mutableStateOf(false) }
 
     var notifs by remember { mutableStateOf(WakanaNotificationService.Bridge.recentNotifs) }
     var notifConnected by remember { mutableStateOf(WakanaNotificationService.Bridge.isConnected()) }
@@ -939,12 +947,13 @@ fun OriginControlCenterOverlay(
                                         }
                                     }
                                 }
-                                // Bottom utility row with direct ON/OFF Bar OS replacement pill
+                                // Bottom utility row with direct ON/OFF Bar OS replacement pill + Power Off button
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(top = 4.dp, bottom = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     BottomGlassActionPill(
                                         label = if (replaceBarOn && globalShadeOn) "Bar OS: ON" else "Bar OS: OFF",
@@ -958,13 +967,15 @@ fun OriginControlCenterOverlay(
                                                 Perms.launch(context, Perms.overlaySettings(context))
                                                 return@BottomGlassActionPill
                                             }
+                                            val appCtx = context.applicationContext
                                             replaceBarOn = next
                                             globalShadeOn = next
                                             scope.launch {
-                                                val msg = LiquidOsSystemEngine.setReplaceSystemBarMode(context, next)
-                                                OverlayService.syncOrStop(context)
+                                                val msg = LiquidOsSystemEngine.setReplaceSystemBarMode(appCtx, next)
+                                                OverlayService.syncOrStop(appCtx)
                                                 OverlayService.applyNow()
-                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                                if (!next) onDismiss()
                                             }
                                         },
                                         testTag = "origin_cc_toggle_bar_os",
@@ -976,7 +987,7 @@ fun OriginControlCenterOverlay(
                                         adaptive = adaptive,
                                         onClick = { showTileCustomizer = true },
                                         testTag = "origin_cc_manage_tiles",
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(0.95f),
                                     )
                                     BottomGlassActionPill(
                                         label = "Setelan",
@@ -991,8 +1002,24 @@ fun OriginControlCenterOverlay(
                                             }
                                         },
                                         testTag = "origin_cc_settings",
-                                        modifier = Modifier.weight(0.9f),
+                                        modifier = Modifier.weight(0.95f),
                                     )
+                                    IconButton(
+                                        onClick = { showMasterOffDialog = true },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0x38FF5252))
+                                            .border(0.85.dp, Color(0x88FF7A7A), CircleShape)
+                                            .testTag("origin_cc_power_off_bar"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PowerSettingsNew,
+                                            contentDescription = "Matikan semua layanan latar belakang & komponen melayang",
+                                            tint = Color(0xFFFFA0A0),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -1121,6 +1148,164 @@ fun OriginControlCenterOverlay(
             onDismiss = { showUltraPicker = false },
         )
     }
+
+    if (showMasterOffDialog) {
+        val activeItems = remember(showMasterOffDialog) {
+            MasterPowerController.activeComponentLabels(context)
+        }
+        MasterPowerOffDialog(
+            activeItems = activeItems,
+            shuttingDown = shuttingDown,
+            onConfirm = {
+                if (shuttingDown) return@MasterPowerOffDialog
+                val appCtx = context.applicationContext
+                shuttingDown = true
+                replaceBarOn = false
+                globalShadeOn = false
+                scope.launch {
+                    val report = MasterPowerController.shutdownAll(appCtx)
+                    shuttingDown = false
+                    showMasterOffDialog = false
+                    Toast.makeText(appCtx, report.summaryMessage, Toast.LENGTH_LONG).show()
+                    onDismiss()
+                }
+            },
+            onDismiss = {
+                if (!shuttingDown) showMasterOffDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun MasterPowerOffDialog(
+    activeItems: List<String>,
+    shuttingDown: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xEC0C1018),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x38FF5252))
+                        .border(0.85.dp, Color(0x88FF7A7A), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = null,
+                        tint = Color(0xFFFF8F8F),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Text(
+                    text = "Matikan Semua Layanan?",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (activeItems.isEmpty()) {
+                        "Tidak ada layanan latar belakang atau komponen melayang lain yang terdeteksi aktif. Tetap matikan total bar Quick Settings dan reset semua overlay?"
+                    } else {
+                        "Semua layanan latar belakang, overlay melayang, sensor, audio DSP, dan bar Quick Settings berikut akan dihentikan bersih:"
+                    },
+                    fontSize = 12.5.sp,
+                    color = Color(0xCCFFFFFF),
+                )
+                if (activeItems.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x18FFFFFF))
+                            .border(0.6.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        activeItems.forEach { label ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF7A7A)),
+                                )
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    color = Color(0xEEFFFFFF),
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "Fitur tidak akan aktif otomatis lagi sampai Anda menyalakannya kembali.",
+                    fontSize = 11.sp,
+                    color = Color(0x99FFFFFF),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !shuttingDown,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("origin_cc_master_off_cancel"),
+            ) {
+                Text("Batal", color = Color(0xCCFFFFFF))
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = !shuttingDown,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD93B3B),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("origin_cc_master_off_confirm"),
+            ) {
+                if (shuttingDown) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Mematikan…")
+                } else {
+                    Text("Matikan Semua")
+                }
+            }
+        },
+    )
 }
 
 private fun isTileActive(

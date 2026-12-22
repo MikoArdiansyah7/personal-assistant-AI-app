@@ -1,5 +1,28 @@
 # Riwayat perubahan
 
+## 1.9.53 - 2026-12-22
+Perbaikan **bug rekaman & performa FPS turun di bawah 60 fps** saat merekam video YouTube 60 fps maupun main Cloud Gaming:
+- **Hapus Pemotongan Frame Ketat (`KEY_MAX_FPS_TO_ENCODER`) di `ScreenRecorder`:** Sebelumnya `GraphicBufferSource` membuang paksa frame yang datang sedikit lebih cepat akibat jitter decode video / WebRTC atau pulldown 3:2 di layar 90/120 Hz sehingga rekaman 60 fps ikut jatuh ke 30–48 fps.
+- **Headroom Clock Encoder (`KEY_OPERATING_RATE`):** Menaikkan target clock encoder hardware (`120` / `90` fps bila didukung) agar tidak terjadi backpressure saat HP menjalankan decode video YouTube/Cloud Gaming bersamaan dengan encode rekaman.
+- **Coba FPS Pilihan Terlebih Dahulu (`ScreenRecorder`):** Tidak lagi langsung menurunkan 60 fps ke 45/30 fps hanya karena tabel CTS konservatif pada layar tinggi (`1080×2400` dll.).
+- **Pacing CFR OpenGL Anti-Jitter (`CfrSurfacePacer`):** Menambahkan toleransi burst 36% terkunci pada grid interval dan kompensasi slack timer Android agar video 60 fps di layar 60/90/120 Hz tetap mulus 60 fps.
+
+## 1.9.52 - 2026-12-22
+Meningkatkan tombol Power Off di bar Quick Settings menjadi **Master Power Off** untuk menghentikan seluruh layanan latar belakang & komponen melayang secara bersih:
+- **Pengendali Shutdown Terpusat (`MasterPowerController`):** Menghentikan bersih seluruh layanan (`OverlayService`, `WakanaVoiceService`, `RecorderService`, `FirewallVpnService`), seluruh overlay melayang (Bola Melayang, Dynamic Island, Bar OS & Tarik Atas, HUD Monitor/Grafik, Auto Tap, Terjemah Game, Bilah Jendela Mengambang, Lapisan Night Shift/Redup/Tetap Menyala), sensor goyangan, Audio Boost DSP, Wi-Fi Low-Latency, Timer Fokus, Suara Latar, Senter/SOS, serta mengembalikan status bar bawaan OS bila Shizuku/Root aktif.
+- **Dialog Konfirmasi Komponen Aktif (`OriginControlCenterOverlay`):** Tombol daya merah kini menampilkan daftar layanan dan komponen melayang yang sedang berjalan sebelum dimatikan total agar tidak tertekan tanpa sengaja.
+- **Sinkronisasi `OverlayService` & `ProFeaturesEngine`:** Tombol *Hentikan* pada notifikasi overlay turut membersihkan seluruh preferensi modul overlay (termasuk tarik tepi atas, tint layar, audio boost, dan sensor goyangan) serta mematikan seluruh task aktif di `ProFeaturesEngine`.
+
+## 1.9.51 - 2026-12-22
+Menambahkan **tombol Power Off** pada bar Quick Settings agar mati sepenuhnya:
+- **Tombol OFF Merah di Bar Quick Settings (`OriginControlCenterOverlay`):** Menambahkan tombol ikon daya bundar **`48.dp`** berwarna merah kaca di kanan baris bawah Quick Settings untuk langsung mematikan seluruh bar Quick Settings & overlay tepi atas lalu menutup panel.
+- **Shutdown Total Pengganti Bar OS (`LiquidOsSystemEngine`):** Memperbaiki `setReplaceSystemBarMode(false)` agar turut mematikan `liquidGlobalShadeEnabled` (menghapus `TopEdgeShadeOverlay` sepenuhnya) sekaligus mengembalikan status bar bawaan OS bila Shizuku/Root aktif; mengetuk `Bar OS: ON` juga ikut mematikan dan menutup panel.
+
+## 1.9.50 - 2026-12-21
+Perbaikan **wallpaper HD tajam** dan **bilah kontrol jendela mengambang super ramping**:
+- **Wallpaper Tidak Burem Lagi (`CustomImageStore`, `ImageCropDialog`, `IosLauncherActivity`, `IosLauncherWidgets`):** Menaikkan batas resolusi dari `1800 px` menjadi **`3200–4096 px`** (JPEG kualitas **`98`**) beserta `FilterQuality.High` agar wallpaper tampil tajam setara launcher bawaan HP di layar 1080p maupun QHD+. (Pilih ulang / crop ulang wallpaper sekali agar tersimpan dalam kualitas HD baru.)
+- **Bilah Kontrol Jendela Mengambang Ramping (`FreeformControlBarOverlay`):** Menghapus label nama aplikasi yang boros ruang pada bilah kontrol melayang dan menggantinya dengan kapsul mikro **`⋮ [⇄] [—] [□] [✕]`** (`~27 dp` tinggi, jauh lebih sempit & tidak menutupi layar).
+
 ## 1.9.49 - 2026-12-21
 Pengecilan **ukuran jendela mengambang (Freeform / Pop-Up) ~50%** agar ringkas ala Samsung One UI:
 - **Preset & Mode Multi Lebih Kecil (`FreeformWindowLauncher`, `Prefs`, `DesktopWorkspace`, `ProSuiteSection`):** Memperkecil seluruh preset `Mini / Kecil / Sedang / Besar` (baik horizontal maupun vertikal di layar potret/landscape), menurunkan batas minimum kustom ke **`84 × 96 dp`** (bawaan `148 × 186 dp`), serta memperkecil skala mode multi-aplikasi & tinggi minimum DeX.

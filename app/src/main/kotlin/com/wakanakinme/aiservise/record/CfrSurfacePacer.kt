@@ -211,8 +211,11 @@ internal class CfrSurfacePacer(
             initReady.countDown()
 
             val intervalNs = 1_000_000_000L / targetFps
+            // Allow 36% early-burst tolerance (~6 ms at 60 fps) so 60 Hz jitter and 90/120 Hz 3:2
+            // pulldown frames (e.g. 11.1 ms) pass immediately while keeping 120 fps games capped.
+            val burstNs = (intervalNs * 36L) / 100L
             val idleKeepaliveNs = 250_000_000L
-            var nextTickNs = System.nanoTime()
+            var nextTickNs = 0L
             var gotFirstFrame = false
             var lastDrawNs = 0L
             var lastPtsNs = 0L
@@ -223,9 +226,10 @@ internal class CfrSurfacePacer(
                 if (!hasPending && gotFirstFrame) {
                     val sinceDrawNs = nowNs - lastDrawNs
                     val remainingIdleNs = idleKeepaliveNs - sinceDrawNs
-                    if (remainingIdleNs > 1_000_000L) {
-                        val ms = remainingIdleNs / 1_000_000L
-                        val ns = (remainingIdleNs % 1_000_000L).toInt()
+                    if (remainingIdleNs > 1_500_000L) {
+                        val waitNs = remainingIdleNs - 1_000_000L
+                        val ms = waitNs / 1_000_000L
+                        val ns = (waitNs % 1_000_000L).toInt()
                         synchronized(frameSignal) {
                             if (running.get() && !frameAvailable.get()) {
                                 try {
@@ -236,9 +240,26 @@ internal class CfrSurfacePacer(
                         }
                         if (!running.get()) break
                     }
-                } else {
-                    val waitNs = nextTickNs - nowNs
-                    if (waitNs > 500_000L) {
+                } else if (gotFirstFrame && nextTickNs > 0L) {
+                    val allowAtNs = nextTickNs - burstNs
+                    val waitNs = allowAtNs - nowNs
+                    if (waitNs > 1_500_000L) {
+                        val adjNs = waitNs - 1_000_000L
+                        val ms = adjNs / 1_000_000L
+                        val ns = (adjNs % 1_000_000L).toInt()
+                        synchronized(frameSignal) {
+                            if (running.get()) {
+                                try {
+                                    frameSignal.wait(ms, ns)
+                                } catch (_: InterruptedException) {
+                                }
+                            }
+                        }
+                        if (!running.get()) break
+                        if (frameAvailable.get() && System.nanoTime() < allowAtNs) {
+                            continue
+                        }
+                    } else if (waitNs > 0L && hasPending) {
                         val ms = waitNs / 1_000_000L
                         val ns = (waitNs % 1_000_000L).toInt()
                         synchronized(frameSignal) {
@@ -268,16 +289,21 @@ internal class CfrSurfacePacer(
                 val elapsedSinceDraw = renderNowNs - lastDrawNs
                 if (gotFirstFrame && (hasNewFrame || lastDrawNs == 0L || elapsedSinceDraw >= idleKeepaliveNs)) {
                     val ptsNs = if (lastPtsNs == 0L) renderNowNs else max(lastPtsNs + 1_000_000L, renderNowNs)
+                    val prevTickNs = nextTickNs
+                    lastDrawNs = renderNowNs
+                    // Advance on a fixed grid (never past driver swap latency) to prevent drift below targetFps.
+                    nextTickNs = if (prevTickNs == 0L || elapsedSinceDraw >= idleKeepaliveNs) {
+                        renderNowNs + intervalNs
+                    } else {
+                        max(prevTickNs + intervalNs, renderNowNs)
+                    }
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
                     EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, ptsNs)
                     EGL14.eglSwapBuffers(eglDisplay, eglSurface)
                     lastPtsNs = ptsNs
-                    lastDrawNs = renderNowNs
                     renderedFrames++
                     onFramePaced?.invoke()
                 }
-                // Snap nextTickNs forward so slow frames never cause a 100%-CPU catch-up spin burst.
-                nextTickNs = max(nextTickNs + intervalNs, System.nanoTime())
             }
         } catch (t: Throwable) {
             initError = t
