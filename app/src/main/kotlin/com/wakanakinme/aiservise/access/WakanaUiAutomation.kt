@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
  * 2. Auto-search a WhatsApp contact, type the message, and tap Send (both phone numbers & contact names).
  */
 object WakanaUiAutomation {
+    private val WS_REGEX = Regex("\\s+")
+    private val DURATION_REGEX = Regex("\\b\\d{1,2}:\\d{2}\\b")
     private val mainH = Handler(Looper.getMainLooper())
     private val taskSeq = AtomicLong(0L)
     @Volatile
@@ -42,7 +44,7 @@ object WakanaUiAutomation {
         val gen = taskSeq.get()
         val startedAt = SystemClock.elapsedRealtime()
         val queryTokens = cleanQuery.lowercase(Locale.ROOT)
-            .split(Regex("\\s+"))
+            .split(WS_REGEX)
             .filter { it.length >= 2 }
 
         val task = object : Runnable {
@@ -365,7 +367,7 @@ object WakanaUiAutomation {
                 "lalu" in combined ||
                 "ago" in combined ||
                 "live" in combined ||
-                Regex("\\b\\d{1,2}:\\d{2}\\b").containsMatchIn(combined)
+                DURATION_REGEX.containsMatchIn(combined)
 
             val inScrollParent = node.parent?.className?.toString()?.let {
                 it.contains("RecyclerView") || it.contains("ViewGroup")
@@ -537,6 +539,7 @@ object WakanaUiAutomation {
         val minRowH = (42 * dm.density).toInt()
         val minRowW = (sw * 0.50f).toInt()
         val q = recipient.lowercase(Locale.ROOT)
+        val wordRegex = Regex("\\b${Regex.escape(q)}\\b")
 
         val all = collectNodes(root, maxCount = 280)
         var best: AccessibilityNodeInfo? = null
@@ -559,7 +562,7 @@ object WakanaUiAutomation {
             var score = 0
             if (n.isClickable) score += 15
             if (txt.startsWith(q)) score += 30
-            if (Regex("\\b${Regex.escape(q)}\\b").containsMatchIn(txt)) score += 25
+            if (wordRegex.containsMatchIn(txt)) score += 25
             // Prefer tighter row containers over tall parent wrappers
             score -= (rect.height() / 20)
             score -= (rect.top / 35)

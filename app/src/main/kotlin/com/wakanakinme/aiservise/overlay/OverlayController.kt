@@ -343,9 +343,7 @@ class OverlayController(private val ctx: Context) : MenuHost, FpsRepository.List
             return
         }
         main.postDelayed({
-            if (action == WakanaAccessibilityService.RECENTS && prefs.iosRecentsEnabled()) {
-                com.wakanakinme.aiservise.launcher.IosRecentsActivity.launch(ctx)
-            } else if (!WakanaAccessibilityService.perform(action)) {
+            if (!WakanaAccessibilityService.perform(action)) {
                 toast("Layanan aksesibilitas belum aktif")
             }
         }, delay)

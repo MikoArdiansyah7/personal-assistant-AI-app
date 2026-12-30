@@ -18,9 +18,9 @@ import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.RamCleaner
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
-import com.wakanakinme.aiservise.launcher.IosRecentsActivity
-import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import java.util.Locale
 
@@ -344,13 +344,31 @@ object WakanaCommandExecutor {
 
         return when {
             "flash" in target || "senter" in target || "torch" in target -> {
-                if ((wantOn && !ProFeaturesEngine.torchOn) ||
-                    (wantOff && ProFeaturesEngine.torchOn) ||
-                    (!wantOn && !wantOff)
-                ) {
-                    ProFeaturesEngine.toggleTorch(ctx)
+                val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                val camId = cm?.let { mgr ->
+                    try {
+                        mgr.cameraIdList.firstOrNull { id ->
+                            val ch = mgr.getCameraCharacteristics(id)
+                            ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                                ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+                        } ?: mgr.cameraIdList.firstOrNull { id ->
+                            mgr.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                        }
+                    } catch (_: Throwable) {
+                        null
+                    }
                 }
-                if (ProFeaturesEngine.torchOn) "Senter dinyalakan" else "Senter dimatikan"
+                if (cm == null || camId == null) {
+                    "Perangkat tidak mendukung lampu senter"
+                } else {
+                    val enable = wantOn || (!wantOff)
+                    try {
+                        cm.setTorchMode(camId, enable)
+                        if (enable) "Senter dinyalakan" else "Senter dimatikan"
+                    } catch (_: Throwable) {
+                        "Gagal mengubah lampu senter"
+                    }
+                }
             }
 
             "wifi" in target -> {
@@ -410,21 +428,6 @@ object WakanaCommandExecutor {
                 if (r.limited) "Pembersihan dasar dijalankan" else if (mb >= 10) "RAM dibersihkan ~$mb MB" else "RAM dibersihkan"
             }
 
-            "standby" in target -> {
-                ProFeaturesEngine.launchStandBy(ctx)
-                "Mode StandBy OLED dibuka"
-            }
-
-            "focus" in target || "timer" in target -> {
-                ProFeaturesEngine.toggleFocusTimer(ctx)
-                if (ProFeaturesEngine.isTimerRunning()) "Timer Fokus dimulai" else "Timer Fokus dihentikan"
-            }
-
-            "camera" in target || "kamera" in target -> {
-                ProFeaturesEngine.launchCamera(ctx, video = "video" in arg)
-                "Membuka kamera"
-            }
-
             "volume_up" in target || "naik" in target -> {
                 val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 am?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
@@ -459,10 +462,7 @@ object WakanaCommandExecutor {
             }
 
             "recent" in target || "terbaru" in target -> {
-                if (Prefs.get(ctx).iosRecentsEnabled()) {
-                    IosRecentsActivity.launch(ctx)
-                    "Membuka Aplikasi Terbaru"
-                } else if (WakanaAccessibilityService.perform(WakanaAccessibilityService.RECENTS)) {
+                if (WakanaAccessibilityService.perform(WakanaAccessibilityService.RECENTS)) {
                     "Membuka Terbaru"
                 } else {
                     "Aktifkan Aksesibilitas untuk Terbaru"

@@ -1,5 +1,77 @@
 # Riwayat perubahan
 
+## 1.9.69 - 2026-12-29
+- **Peringatan Merah Beban/Panas & Variasi GPU Virtual hingga 5 GHz (`HardwareHudOverlay`, `HardwareHudSampler`, `HardwareVirtualSensorControls`, `Prefs`):** Ring CPU, GPU, Baterai, dan garis tepi kartu Monitor Hardware kini otomatis berubah **oranye/merah** saat beban berat atau panas berlebih (CPU ≥70%/85% atau ≥65°C/75°C; GPU ≥70%/85% atau ≥62°C/72°C; RAM ≥78%/88% pada baris `#RAM` dan bingkai merah saat kritis; Baterai mendekati/melewati batas suhu atau ≤15%). Menambahkan preset dan batas input **GPU Virtual hingga 5 GHz (5000 MHz)** lengkap dengan format tampilan **`GHz`** otomatis di Overlay 1.
+
+## 1.9.68 - 2026-12-29
+- **Sensor Virtual GPU & Suhu Otomatis (`HardwareHudSampler`, `HardwareHudOverlay`, `HardwareVirtualSensorControls`, `Prefs`):** Menambahkan mode **Sensor Virtual (Auto-Fallback)** yang bisa dinyalakan/dimatikan pada **Overlay 1 (Monitor Hardware)** untuk chipset MediaTek Helio maupun Snapdragon lawas seperti **Redmi 5 Plus (SD625)**. Deteksi topologi otomatis menyesuaikan rumus beban GPU virtual (**Big.LITTLE** dominan core besar + rasio clock; **Octa-Core simetris** gabungan core aktif teratas + rata-rata + clock; tanpa Shizuku memakai rasio clock CPU), memindai **zona suhu GPU asli** serta menambahkan baris **`#GPU`** di Mode Detail, memakai suhu baterai sebagai acuan estimasi suhu CPU/GPU yang dihaluskan EMA, mendukung **batas maksimum GPU (MHz)** dari kernel asli maupun **preset/input manual (`0` = Auto, `200–1600` MHz)**, serta memberi penanda **`~`** dan indikator status **Asli / Virtual** agar transparan.
+
+## 1.9.67 - 2026-12-29
+- **Hapus Sisa Launcher, Mode DeX & Recents ala iPhone (`IosRecentsActivity`, `RecentAppsTracker`, `DynamicIslandController`, `WakanaAccessibilityService`, `NavigationFeature`, `OverlayController`, `Prefs`):** Menghapus pengecekan Mode DeX yang tertinggal di Dynamic Island (mencegah Dynamic Island macet tersembunyi), menghapus pengalih kartu **Recents ala iPhone** beserta perekam preview screenshot otomatis di layanan Aksesibilitas, serta membersihkan ~670 baris preferensi launcher, widget, desktop, freeform, dan utilitas lama yang tidak terpakai (pilihan kota & cache **Wakana Cuaca** tetap dipertahankan).
+- **Hapus Utilitas Gaya iPhone & Jendela Mengambang Freeform (`StandByActivity`, `ProFeaturesEngine`, `ProFeatures`, `ScreenTintOverlay`, `FreeformWindowLauncher`, `FreeformControlBarOverlay`, `ProSuiteSection`):** Menghapus Waterpass & Kompas, Suara Latar, StandBy OLED, Timer Fokus, Senter/SOS & pintasan kamera, Night Shift / Extra Dim / Keep Awake, Action Button & sensor goyangan, Batas Cas / Kesehatan Baterai, Auto-Hapus Papan Klip, dan Jendela Mengambang Freeform beserta tombol terkait di Dynamic Island, `FeatureRegistry`, `MasterPowerController`, `WakanaCommandExecutor`, dan `AndroidManifest.xml`.
+
+## 1.9.66 - 2026-12-29
+- **Hapus Total Fitur Launcher & Widget Non-Cuaca (`IosLauncherActivity`, `IosLauncherWidgets`, `IosHomeWidgets`, `DesktopModeScreen`, `DesktopLiveWallpaper`, `CustomImageStore`, dll):** Menghapus tab **Launcher** (kini navigasi 4 tab: **Beranda**, **Game Space**, **Fitur**, **Profil**), alias Beranda, tema/ikon launcher, serta semua 9 widget lama (Jam/FPS, Kontrol Cepat, Foto 4×4/6×4/4×6, Android 17/18 Glance, Waifu Companion, Info Spek 4×4 & Panjang) untuk meringankan aplikasi.
+- **Widget Cuaca Mandiri untuk Launcher Lain (`WeatherWidgetProvider`, `WeatherWidgetConfigActivity`, `widget_weather.xml`):** Mempertahankan dan mengekspor **Widget Cuaca Indonesia & Jepang (`Wakana Cuaca`)** sebagai Android AppWidget asli sehingga bisa langsung dipasang di launcher mana pun (dengan pembaruan otomatis tiap 30 menit, tombol muat ulang, dan pemilih kota dengan pencarian). Tombol cepat pasang/atur kota tersedia di tab **Fitur**.
+
+## 1.9.65 - 2026-12-26
+- **Optimasi Performa, Hemat Baterai & Perbaikan Bug (`NetFpsGraphOverlay`, `GameSpaceTab`, `GameSpaceActivity`, `RecorderSettingsActivity`, `StandByActivity`, `DesktopModeScreen`, `ProcessHudSampler`, `HardwareHudSampler`, `WakanaNotificationService`, `WakanaUiAutomation`, `WakanaVoiceService`, `RecentAppsTracker`, `CustomImageStore`):**
+  - Menghentikan loop polling latar belakang (`Hz`, `RAM`, jam, status perekam, dan timer StandBy) secara otomatis saat layar di-pause agar lebih hemat CPU & baterai.
+  - Melepas `FrameMonitor` dan listener FPS di `GameSpaceActivity` saat pengguna keluar ke game/latar belakang, lalu memasangnya kembali saat `ON_RESUME`.
+  - Mengurangi beban alokasi memori & GC pada `ProcessHudSampler` dengan memakai ulang `HashMap` antar tick dan membatasi ukuran cache metadata (`metaCache <= 512`), serta menyimpan cache `BatteryManager` di `HardwareHudSampler` dan `StandByActivity`.
+  - Mengompilasi ulang pola `Regex` yang sering dipakai ke konstanta `private val` (termasuk pencarian node UI di `WakanaUiAutomation`, wake-word `WakanaVoiceService`, dan sanitasi nama file di `RecentAppsTracker` & `CustomImageStore`).
+  - Memperbaiki teks FPS `"-1.0"` saat data belum tersedia di `NetFpsGraphOverlay` menjadi `"–"`, menambahkan guard `isRecycled` / `maxPx <= 0` pada helper bitmap `WakanaNotificationService`, dan menyeragamkan `ContextCompat.registerReceiver(..., RECEIVER_NOT_EXPORTED)` di `GameSpaceTab` & `GameSpaceActivity`.
+
+## 1.9.64 - 2026-12-23
+- **Detail Lengkap RAM, zRAM & Swap di Game Space (`RamDetailsReader`, `RamDetailsCard`, `GameSpaceTab`):** Menambahkan kartu inspeksi memori **on-demand** (hanya membaca saat tombol **`Cek Detail RAM Sekarang`** ditekan, **0% beban latar belakang** saat ditutup). Menampilkan total dan pemakaian dalam **GB & MB** untuk **RAM Fisik** (`MemTotal`, `MemAvailable`, `MemFree`, `Cached`, `Buffers`, `AnonPages`, `Shmem`, `Slab`, `PageTables`, `KernelStack`), **Swap & zRAM** (`SwapTotal/Used/Free`, kapasitas zRAM, RAM fisik terpakai zRAM, rasio kompresi, serta daftar `/proc/swaps` termasuk file RAM Expansion), dan rincian `dumpsys meminfo` (`Used RAM`, `Free RAM`, `Lost RAM`) saat Shizuku/Root aktif.
+
+## 1.9.63 - 2026-12-23
+- **Tampilkan Baris `OS` (Sistem & Kernel) di Monitor Proses (`ProcessHudSampler`, `ProcessHudOverlay`):** Menambahkan baris tetap berlabel **`OS`** (`Sistem & Kernel`) di bagian bawah Overlay 3 (pada filter **`Semua`** & **`Bloat/Sys`**) yang menampilkan pemakaian RAM non-APK asli (`system_server`, layanan native/HAL, dan `kernel` dari `dumpsys meminfo`) dalam **MB** beserta **CPU %**, sekaligus menampilkan total RAM terpakai HP di header filter **`Semua`**.
+
+## 1.9.62 - 2026-12-23
+- **Perbaiki Perhitungan RAM Monitor Proses (`ProcessHudSampler`, `ProcessHudOverlay`):** Mengganti pembacaan **RSS** (`ps`, yang menghitung ulang library bersama Zygote/ART di setiap aplikasi sehingga total membengkak ke ~7000 MB) menjadi **PSS asli** (`dumpsys meminfo`, `Total PSS by process:`) yang membagi rata memori bersama sehingga sesuai pemakaian RAM asli HP. Label metrik (`PSS` / fallback `RSS`) kini ditampilkan jujur di header dan judul kolom Overlay 3, dengan interval polling lebih ringan (`3 dtk` normal, `5 dtk` saat merekam).
+
+## 1.9.61 - 2026-12-23
+- **Hapus Total Widget Bar Atas & Panel Tarik Kiri/Kanan (`LiquidStatusBar`, `LiquidShadeActivity`, `OriginControlCenterOverlay`, `LiquidOsTileCustomizerDialog`, `LiquidOsSystemEngine`):** Menghapus seluruh widget status bar atas di launcher, panel tarik kiri (Notifikasi) & kanan (Quick Settings), Control Center, pengatur tile, serta semua tombol/menu/picker terkait di `IosLauncherActivity`, `IosLauncherWidgets`, `ProSuiteSection`, `GameSpaceActivity`, dan `AndroidManifest.xml` agar sepenuhnya memakai status bar dan panel notifikasi bawaan OS.
+
+## 1.9.60 - 2026-12-23
+- **Monitor Proses di Tab `Alat` Menu Bola FPS & Tab `Fitur` (`HudOverlayFeatures`, `FeatureRegistry`, `MainActivity`):** Menambahkan **`Monitor Proses`** (Overlay 3: RAM MB & CPU %) tepat di bawah *Grafik FPS & Net* pada bagian **Alat** di menu bola melayang FPS — lengkap dengan tombol ganti filter cepat (`Semua` / `Bloat` / `App`) dan sakelar ON/OFF, serta panel pengaturan inline (ON/OFF, filter, ukuran, transparansi, reset posisi) di tab **Fitur**.
+
+## 1.9.59 - 2026-12-23
+- **Ganti Tab `LiquidOS` Menjadi `Game Space` (`GameSpaceTab`, `MainActivity`, `strings.xml`):** Menghapus seluruh halaman tab `LiquidOS` (termasuk kartu panduan tarik atas, pengaturan status bar, Dual SIM, gaya baterai, dan daftar izin LiquidOS) lalu menggantinya menjadi tab khusus **`Game Space`**. Halaman baru menampilkan telemetri langsung (Hz layar, RAM bebas dalam **MB**, RAM pakai, baterai & suhu), tombol cepat buka konsol Game Space horizontal, kelola **Slot Game**, bersihkan RAM, otomasi saat game dibuka, sakelar cepat semua overlay (termasuk **Overlay 3 Monitor Proses**), dan status izin terkait.
+
+## 1.9.58 - 2026-12-23
+- **Mode CFR GPU Aktif Bawaan (`Prefs`, `RecorderSettingsActivity`):** Mengaktifkan stabilisasi frame **CFR via GPU OpenGL** secara bawaan agar ritme rekaman 60 fps lebih stabil di layar 90/120 Hz.
+- **Hapus Bar Status Pengganti Atas OS (`OverlayService`, `LiquidOsTab`, `OriginControlCenterOverlay`, `BootReceiver`):** Menghapus `TopEdgeShadeOverlay` beserta tombol **Bar OS: ON/OFF** dan pengaturannya agar status bar bawaan OS tetap dipakai tanpa tumpukan overlay atas.
+- **Overlay 3 — Monitor Proses Aplikasi (`ProcessHudOverlay`, `ProcessHudSampler`, `OverlaySettingsActivity`):** Overlay baru bergaya kartu ringkas yang menampilkan proses aplikasi berjalan dengan **RAM dalam angka MB** (bukan persen) dan **CPU (%)** real-time via Shizuku/Root. Mendukung filter **`Semua`**, **`Bloat/Sys`** (bloatware XOS/Transsion berlabel `XOS` & aplikasi sistem `SYS`), dan **`App Sendiri`** (`APP`) — bisa diubah di *Atur Overlay FPS* atau langsung dengan mengetuk overlay. Saat dimatikan, thread pemantauan dan jendela overlay langsung berhenti total tanpa membebani RAM, CPU, GPU, maupun baterai.
+
+## 1.9.57 - 2026-12-22
+Perbaikan khusus berdasarkan laporan **`Infinix X697` (MediaTek, Android 11, 120 Hz, `OMX.MTK.VIDEO.ENCODER.AVC`, `1230×540`)**:
+- **Prioritaskan Encoder Codec2 (`EncoderProbe`):** Mengutamakan encoder hardware modern **`c2.*`** (seperti `c2.mtk.avc.encoder` bila tersedia) dibanding **`OMX.*`** lama, dan menampilkan daftar *Encoder tersedia* di laporan rekaman.
+- **Perataan Makroblok 16 px untuk `OMX.*` (`ScreenRecorder`):** Memilih ukuran kelipatan **16 px** terlebih dahulu untuk encoder `OMX.*` lama (misal `1230×540` → `1216×528`) agar tidak terkena beban *stride/crop* internal `OMX.MTK.VIDEO.ENCODER.AVC`.
+- **Pengukuran FPS Aktif yang Akurat (`ScreenRecorder`):** Menambahkan hitungan `~XX.X fps aktif` (di luar jeda mulai & rotasi orientasi) pada *Laporan rekaman*.
+
+## 1.9.56 - 2026-12-22
+Audit menyeluruh jalur rekaman & pemantauan sistem + **kembalikan animasi bintang rekaman agar mulus**:
+- **Animasi Bintang Bola Melayang (`FpsBubbleView`):** Mengembalikan interval animasi bintang RGB saat merekam dari `120 ms` kembali ke **`60 ms`** agar kembali halus dan tidak patah-patah.
+- **Penulisan Muxer Asinkron (`SegmentRotator`, `ScreenRecorder`):** Memindahkan proses `MediaMuxer.writeSampleData()` dan rotasi segmen ke thread khusus **`wk-rec-mux`** (dengan pool buffer `64` sampel) agar jeda tulis penyimpanan/SAF tidak lagi menahan `wk-rec-video` (`MediaCodec.dequeueOutputBuffer()`) yang memicu backpressure dan drop FPS ke 45–50 fps.
+- **Pangkas Badai `dumpsys` Saat Rekam (`FrameMonitor`, `TimeStatsDetector`):** Memakai pelacakan foreground Aksesibilitas tanpa `dumpsys window`/`activity` saat merekam, serta memberi jeda *cooldown* (`15–30 dtk`) untuk detektor `SurfaceFlinger`/`gfxinfo` yang gagal pada layar video (`SurfaceView`) agar tidak terus mengunci `mStateLock` SurfaceFlinger tiap detik.
+- **Optimasi Tambahan (`WifiLowLatencyEngine`, `DynamicIslandView`):** Menyimpan cache hasil refleksi `isLowLatencyLockSupported` (sebelumnya dipanggil tiap detik) dan melewati `invalidate()` berulang di Dynamic Island bila angka FPS tidak berubah atau tidak tampil.
+- **Diagnostik Laporan Rekaman (`ScreenRecorder`):** Menambahkan info jeda frame maks, waktu tulis mux maks, kedalaman antrean video maks, dan daftar komponen/filter aktif (termasuk `nightShift`/`extraDim`) ke *Laporan rekaman* untuk memudahkan pelacakan batas hardware/OEM.
+
+## 1.9.55 - 2026-12-22
+Warna **`#PWR` adaptif di Monitor Hardware** dan **pangkas beban penyebab FPS mentok ~50 fps saat merekam**:
+- **Warna `#PWR` Hijau / Putih (`HardwareHudSampler`, `HardwareHudOverlay`):** Angka daya `#PWR` kini berwarna **hijau** saat arus baterai bersih **bertambah (mengisi)** dan **putih biasa** saat **berkurang (dipakai)**, termasuk ketika sedang dicas tapi beban berat membuat arus turun negatif.
+- **Pangkas 120–160 Fork Shell/Detik (`HardwareHudSampler`):** Mengganti seluruh `$(cat ...)` di skrip monitoring CPU/GPU/thermal dengan `read` bawaan shell (tanpa fork subshell), menyimpan cache topologi core & path sensor suhu CPU, serta menjarangkan polling saat merekam layar (`2000 ms`).
+- **Hapus Rebutan VPU di `ScreenRecorder`:** Menghentikan paksaan `KEY_PRIORITY = 0` dan `KEY_OPERATING_RATE = 90` pada rekaman `≤60 fps` agar encoder tidak mencekik decoder hardware YouTube/Cloud Gaming maupun memicu limit termal ~50 fps, serta mengatur `KEY_MAX_B_FRAMES = 0` (Android 10+).
+- **Kurangi Beban Background Saat Rekam (`DynamicIslandController`, `LatencyDetector`, `FrameMonitor`, `FpsBubbleView`):** Melewati pengecekan `dumpsys display`/`media_projection` saat perekam sendiri aktif, menjarangkan pemindaian ulang layer SurfaceFlinger (`30 dtk`, maks 6 kandidat & berhenti dini), menjaga interval minimum FPS monitor `1000 ms` saat merekam, dan memperlambat animasi bintang RGB bola (`120 ms`).
+
+## 1.9.54 - 2026-12-22
+Audit lanjutan jalur rekaman layar 60 fps (`CfrSurfacePacer` & `ScreenRecorder`):
+- **Hapus Spin CPU 100% di Awal CFR GL (`CfrSurfacePacer`):** Menambahkan tunggu aman (`wait`) sebelum frame pertama masuk dari `VirtualDisplay` agar tidak langsung memanaskan CPU saat mulai merekam.
+- **Termal Encoder Lebih Adem (`ScreenRecorder`):** Menurunkan headroom `KEY_OPERATING_RATE` dari `120` menjadi `90` fps (bila didukung) untuk rekaman ≤60 fps agar VPU bersama tetap adem saat decode YouTube/Cloud Gaming bersamaan.
+- **FPS Rata-Rata di Laporan Rekaman (`ScreenRecorder`):** Menambahkan hitungan `(~XX.X fps rata-rata)` pada laporan akhir rekaman agar mudah mengecek FPS hasil rekam asli di perangkat.
+
 ## 1.9.53 - 2026-12-22
 Perbaikan **bug rekaman & performa FPS turun di bawah 60 fps** saat merekam video YouTube 60 fps maupun main Cloud Gaming:
 - **Hapus Pemotongan Frame Ketat (`KEY_MAX_FPS_TO_ENCODER`) di `ScreenRecorder`:** Sebelumnya `GraphicBufferSource` membuang paksa frame yang datang sedikit lebih cepat akibat jitter decode video / WebRTC atau pulldown 3:2 di layar 90/120 Hz sehingga rekaman 60 fps ikut jatuh ke 30–48 fps.

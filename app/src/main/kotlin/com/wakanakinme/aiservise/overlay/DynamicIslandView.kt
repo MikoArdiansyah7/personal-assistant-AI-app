@@ -24,7 +24,6 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
 import com.wakanakinme.aiservise.fps.FpsState
-import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.ui.overlay.Ui
 import java.util.Locale
@@ -60,7 +59,6 @@ class DynamicIslandView(
         const val MODE_CHARGE = 3
         const val MODE_NOTIF = 4
         const val MODE_EXPANDED = 5
-        const val MODE_TIMER = 6
 
         fun recDotColorValue(idx: Int): Int = when (idx) {
             1 -> 0xFFFFCC00.toInt() // Kuning
@@ -108,7 +106,6 @@ class DynamicIslandView(
     private var lastCompactArt: android.graphics.Bitmap? = null
     private var lastExpArt: android.graphics.Bitmap? = null
     private var firewallOn = false
-    private var torchOn = false
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -168,9 +165,6 @@ class DynamicIslandView(
     private val expChipFw: TextView
     private val expBtnRec: TextView
     private val expBtnFw: TextView
-    private val expBtnTorch: TextView
-    private val expBtnTimer: TextView
-    private val expBtnNight: TextView
 
     init {
         setWillNotDraw(false)
@@ -362,9 +356,6 @@ class DynamicIslandView(
         expBtnFw = quickActionBtn(context, "Firewall") {
             toggleFirewallFromIsland()
         }
-        expBtnTorch = quickActionBtn(context, "Senter") {
-            toggleTorch()
-        }
         val appBtn = quickActionBtn(context, "Aplikasi") {
             actions.onCollapse()
             actions.onLaunchIntent(
@@ -373,38 +364,8 @@ class DynamicIslandView(
         }
         actionRow.addView(expBtnRec, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
         actionRow.addView(expBtnFw, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
-        actionRow.addView(expBtnTorch, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
         actionRow.addView(appBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         expandedCol.addView(actionRow, sectionLp())
-
-        // Quick action bar 2 (Pro Tools)
-        val proRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val actBtn = quickActionBtn(context, "Action") {
-            actions.onCollapse()
-            ProFeaturesEngine.executeActionButton(context)
-        }
-        val standByBtn = quickActionBtn(context, "StandBy") {
-            actions.onCollapse()
-            ProFeaturesEngine.launchStandBy(context)
-        }
-        expBtnTimer = quickActionBtn(context, "Timer") {
-            ProFeaturesEngine.toggleFocusTimer(context)
-            syncProState()
-        }
-        expBtnNight = quickActionBtn(context, "Night") {
-            val p = Prefs.get(context)
-            p.setNightShiftEnabled(!p.nightShiftEnabled())
-            OverlayService.syncOrStop(context)
-            OverlayService.applyNow()
-            updateDynamicTexts()
-        }
-        styleQuickAction(actBtn, false, "Action")
-        styleQuickAction(standByBtn, false, "StandBy")
-        proRow.addView(actBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
-        proRow.addView(standByBtn, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
-        proRow.addView(expBtnTimer, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6f) })
-        proRow.addView(expBtnNight, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        expandedCol.addView(proRow, sectionLp())
 
         addView(expandedCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         applyPrefs()
@@ -454,8 +415,18 @@ class DynamicIslandView(
         }
     }
 
+    private var lastFpsOk = false
+    private var lastFpsShownText = ""
+
     fun setFps(s: FpsState) {
+        val nextOk = s.ok()
+        val nextText = if (nextOk) "${min(999, s.fps.roundToInt())}" else "–"
+        val changed = nextOk != lastFpsOk || nextText != lastFpsShownText
         fpsState = s
+        lastFpsOk = nextOk
+        lastFpsShownText = nextText
+        if (!changed || visibility != VISIBLE) return
+        if (mode == MODE_NOTIF || (!showFps && mode != MODE_EXPANDED)) return
         updateDynamicTexts()
         invalidate()
     }
@@ -528,24 +499,16 @@ class DynamicIslandView(
         invalidate()
     }
 
-    fun syncProState() {
-        torchOn = ProFeaturesEngine.torchOn
-        recomputeMode()
-        invalidate()
-    }
-
     fun recomputeMode() {
         if (mode == MODE_EXPANDED) {
             updateDynamicTexts()
             applyVisibilityForMode()
             return
         }
-        val timerActive = ProFeaturesEngine.isTimerRunning()
         val hasRenderableNotif = notif?.icon != null && showNotif
         val target = when {
             hasRenderableNotif -> MODE_NOTIF
             recording -> MODE_RECORDING
-            timerActive -> MODE_TIMER
             isMediaVisible() -> MODE_MEDIA
             else -> MODE_IDLE
         }
@@ -576,7 +539,6 @@ class DynamicIslandView(
                     w to len
                 }
                 MODE_CHARGE -> thickPx to min(maxH, (dp(122f) * s).roundToInt())
-                MODE_TIMER -> thickPx to min(maxH, (dp(112f) * s).roundToInt())
                 MODE_MEDIA -> {
                     val baseLen = if (media.art != null) 126f else 104f
                     thickPx to min(maxH, (dp(baseLen) * s).roundToInt())
@@ -603,10 +565,6 @@ class DynamicIslandView(
                 val w = min(maxW, (dp(198f) * s).roundToInt())
                 w to max(thickPx, dp(30f))
             }
-            MODE_TIMER -> {
-                val w = min(maxW, (dp(152f) * s).roundToInt())
-                w to max(thickPx, dp(28f))
-            }
             MODE_MEDIA -> {
                 val hasMeta = media.art != null || media.title.isNotEmpty()
                 val baseW = if (hasMeta) 186f else 120f
@@ -625,7 +583,7 @@ class DynamicIslandView(
             showMedia && (media.isPlaying || musicActive)
 
     private fun applyVisibilityForMode() {
-        val compactVisible = mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE || mode == MODE_TIMER
+        val compactVisible = mode == MODE_IDLE || mode == MODE_RECORDING || mode == MODE_MEDIA || mode == MODE_CHARGE
         compactRow.visibility = if (compactVisible) VISIBLE else GONE
         notifRow.visibility = if (mode == MODE_NOTIF) VISIBLE else GONE
         expandedCol.visibility = if (mode == MODE_EXPANDED) VISIBLE else GONE
@@ -786,15 +744,6 @@ class DynamicIslandView(
                 val badge = if (!vert && abs(battWatts) > 0.2) String.format(Locale.US, "+%.1fW", abs(battWatts)) else ""
                 setTextIfChanged(compactBadge, badge)
             }
-            MODE_TIMER -> {
-                val rem = ProFeaturesEngine.remainingTimerSeconds()
-                updateSpacers(dotLead, dotTrail)
-                compactArt.visibility = GONE
-                val timeStr = String.format(Locale.US, "%02d:%02d", rem / 60, rem % 60)
-                setTextIfChanged(compactTitle, if (vert) timeStr else "⏳ $timeStr")
-                compactTitle.setTextColor(0xFFFFD666.toInt())
-                setTextIfChanged(compactBadge, if (!vert && showFps && fpsState.ok()) fpsText else "")
-            }
             MODE_NOTIF -> {
                 val n = notif
                 if (n?.icon != null) {
@@ -866,9 +815,6 @@ class DynamicIslandView(
 
                 styleQuickAction(expBtnRec, recording, "Rekam")
                 styleQuickAction(expBtnFw, firewallOn, "Firewall")
-                styleQuickAction(expBtnTorch, ProFeaturesEngine.torchOn, "Senter")
-                styleQuickAction(expBtnTimer, ProFeaturesEngine.isTimerRunning(), "Timer")
-                styleQuickAction(expBtnNight, Prefs.get(context).nightShiftEnabled(), "Night")
             }
             else -> {
                 updateSpacers(dotLead, dotTrail)
@@ -1057,12 +1003,6 @@ class DynamicIslandView(
             firewallOn = FirewallVpnService.running
             updateDynamicTexts()
         }, 250)
-    }
-
-    private fun toggleTorch() {
-        ProFeaturesEngine.toggleTorch(context)
-        torchOn = ProFeaturesEngine.torchOn
-        updateDynamicTexts()
     }
 
     private fun dp(v: Float): Int = (v * density).roundToInt()

@@ -25,9 +25,12 @@ import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
+import com.wakanakinme.aiservise.access.WakanaAccessibilityService
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.core.Dbg
+import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.fps.ForegroundTracker
+import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -149,7 +152,7 @@ internal class ScreenRecorder(
     @Volatile private var cachedAudioFormat: MediaFormat? = null
     @Volatile private var audioActive = false
     private var segIndexOffset = 0
-    private val samplePool = SamplePool(28)
+    private val samplePool = SamplePool(64)
     private var vThread: Thread? = null
     private var aThread: Thread? = null
     private var monitor: HandlerThread? = null
@@ -177,6 +180,20 @@ internal class ScreenRecorder(
     private var videoSamples = 0L
     @Volatile
     private var audioChunks = 0L
+    @Volatile
+    private var maxVideoGapMs = 0L
+    @Volatile
+    private var lastVideoSampleMs = 0L
+    @Volatile
+    private var activeVideoMs = 0L
+    @Volatile
+    private var activeVideoFrames = 0L
+    @Volatile
+    private var lastMuxWriteMs = 0L
+    @Volatile
+    private var lastMuxQueueDepth = 0
+    @Volatile
+    private var availableEncodersLine = ""
     @Volatile
     private var lastFreeCheckMs = 0L
     @Volatile
@@ -403,11 +420,17 @@ internal class ScreenRecorder(
                 lastErr = "${RecorderMath.codecName(codec)} tidak didukung HP ini"
                 continue
             }
-            // Prefer the encoder's real alignment (often 2 or 4 px) to avoid softening 1080->1072.
-            val alignCandidates = if (max(info.alignW, info.alignH) < 16) {
-                intArrayOf(max(2, info.alignW), 16)
+            if (availableEncodersLine.isEmpty()) {
+                availableEncodersLine = info.availableEncoders
+            }
+            // Legacy OMX.* encoders (especially OMX.MTK.VIDEO.ENCODER.AVC) internally operate on 16x16
+            // macroblocks and suffer stride/crop overhead on non-16-aligned sizes like 1230x540.
+            // Modern Codec2 (c2.*) encoders keep their native 2/4 px alignment first for sharpness.
+            val isLegacyOmx = info.name.startsWith("OMX.", ignoreCase = true)
+            val alignCandidates = if (isLegacyOmx || max(info.alignW, info.alignH) >= 16) {
+                intArrayOf(max(16, info.alignW), max(2, info.alignW)).distinct().toIntArray()
             } else {
-                intArrayOf(max(16, info.alignW))
+                intArrayOf(max(2, info.alignW), 16)
             }
             for ((alignIdx, alignBase) in alignCandidates.withIndex()) {
                 var fps = cfg.fps
@@ -539,18 +562,17 @@ internal class ScreenRecorder(
                         MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
                     )
                 }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                }
             }
-            if (level >= 2) {
+            if (level >= 2 && fps > 60) {
                 if (Build.VERSION.SDK_INT >= 23) {
-                    // Realtime priority + operating-rate headroom prevents encoder backpressure
-                    // when decoding 60 fps YouTube or Cloud Gaming streams simultaneously.
+                    // Only request realtime priority/operating rate for high-speed >60 fps capture.
+                    // At <=60 fps, forcing KEY_PRIORITY=0 / higher operating rate can starve concurrent
+                    // hardware video decoders (YouTube/Cloud Gaming) and trigger VPU thermal caps (~50 fps).
                     f.setInteger(MediaFormat.KEY_PRIORITY, 0)
-                    val opRate = when {
-                        info.sizeAndRate(sz.w, sz.h, max(fps, 120)) -> max(fps, 120)
-                        info.sizeAndRate(sz.w, sz.h, max(fps, 90)) -> max(fps, 90)
-                        else -> fps
-                    }
-                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, opRate)
+                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps)
                 }
             }
             enc = MediaCodec.createByCodecName(info.name)
@@ -725,7 +747,20 @@ internal class ScreenRecorder(
                     val pooled = samplePool.acquire(bi.size)
                     out.get(pooled, 0, bi.size)
                     videoSamples++
-                    lastFrameMs = SystemClock.elapsedRealtime()
+                    val sampleNow = SystemClock.elapsedRealtime()
+                    val prevSample = lastVideoSampleMs
+                    if (prevSample > 0L && !orientationSwitching.get()) {
+                        val gap = sampleNow - prevSample
+                        if (gap in 1L..999L) {
+                            activeVideoMs += gap
+                            activeVideoFrames++
+                        }
+                        if (sampleNow - startedElapsed > 2000L && gap > maxVideoGapMs) {
+                            maxVideoGapMs = gap
+                        }
+                    }
+                    lastVideoSampleMs = sampleNow
+                    lastFrameMs = sampleNow
                     if (!avSync.known()) avSync.onFirstVideo(bi.presentationTimeUs, System.nanoTime() / 1000)
                     r.video(pooled, bi.size, bi.presentationTimeUs, bi.flags)
                 }
@@ -1099,11 +1134,20 @@ internal class ScreenRecorder(
             joinThread(oldVThread, 2200L)
 
             val prevSegIdx = oldRot?.segmentIndex() ?: 0
+            oldRot?.let {
+                if (it.maxWriteMs() > lastMuxWriteMs) lastMuxWriteMs = it.maxWriteMs()
+                if (it.maxVideoQueue() > lastMuxQueueDepth) lastMuxQueueDepth = it.maxVideoQueue()
+            }
             try {
                 oldRot?.finish(8000L)
             } catch (t: Throwable) {
                 Dbg.d(TAG, "rotasi finish lama: $t")
             }
+            oldRot?.let {
+                if (it.maxWriteMs() > lastMuxWriteMs) lastMuxWriteMs = it.maxWriteMs()
+                if (it.maxVideoQueue() > lastMuxQueueDepth) lastMuxQueueDepth = it.maxVideoQueue()
+            }
+            lastVideoSampleMs = 0L
             segIndexOffset += prevSegIdx + 1
 
             try { oldEnc?.stop() } catch (_: Throwable) {}
@@ -1280,6 +1324,10 @@ internal class ScreenRecorder(
         } catch (t: Throwable) {
             Dbg.d(TAG, "finish: $t")
         }
+        rot?.let {
+            if (it.maxWriteMs() > lastMuxWriteMs) lastMuxWriteMs = it.maxWriteMs()
+            if (it.maxVideoQueue() > lastMuxQueueDepth) lastMuxQueueDepth = it.maxVideoQueue()
+        }
         try { vEnc?.stop() } catch (_: Throwable) {}
         try { vEnc?.release() } catch (_: Throwable) {}
         try { aEnc?.stop() } catch (_: Throwable) {}
@@ -1392,8 +1440,40 @@ internal class ScreenRecorder(
             .append(" kali, layar virtual dibuat ulang ").append(recreateCount)
             .append(" kali, adaptasi rotasi ").append(rotationCount).append(" kali\n")
         append("Encoder video: ").append(encoderLine.ifEmpty { "belum dibuat" }).append('\n')
+        if (availableEncodersLine.isNotEmpty()) {
+            append("Encoder tersedia: ").append(availableEncodersLine).append('\n')
+        }
         append("Audio: ").append(audioReportLine()).append('\n')
-        append("Durasi sekitar ").append(secs).append(" detik; sampel video ").append(videoSamples).append('\n')
+        val avgFpsNote = if (secs > 0L && videoSamples > 0L) {
+            val totalAvg = videoSamples.toDouble() / secs.toDouble()
+            if (activeVideoMs >= 1000L && activeVideoFrames > 0L) {
+                val activeAvg = activeVideoFrames.toDouble() / (activeVideoMs.toDouble() / 1000.0)
+                String.format(Locale.US, " (~%.1f fps total, ~%.1f fps aktif)", totalAvg, activeAvg)
+            } else {
+                String.format(Locale.US, " (~%.1f fps rata-rata)", totalAvg)
+            }
+        } else {
+            ""
+        }
+        append("Durasi sekitar ").append(secs).append(" detik; sampel video ")
+            .append(videoSamples).append(avgFpsNote).append('\n')
+        append("Jalur tulis (async mux): jeda frame maks ").append(maxVideoGapMs)
+            .append(" ms, tulis mux maks ").append(lastMuxWriteMs)
+            .append(" ms, antrean video maks ").append(lastMuxQueueDepth).append('\n')
+        val prefs = Prefs.get(ctx)
+        val activeFlags = buildList {
+            if (prefs.overlayEnabled()) add("bola")
+            if (prefs.islandEnabled()) add("island")
+            if (prefs.hud1Enabled()) add("hud1")
+            if (prefs.hud2Enabled()) add("hud2")
+            if (prefs.hud3Enabled()) add("hud3")
+            if (prefs.gameTranslateOverlayEnabled()) add("translate")
+            if (prefs.autoTapEnabled()) add("autoTap")
+            if (WakanaAccessibilityService.instance != null) add("a11y")
+            if (ShizukuManager.hasShellAccess(ctx)) add("shell")
+            if (cfg.cfrGlEnabled) add("cfrGL") else add("direct")
+        }.joinToString(", ")
+        append("Komponen aktif: ").append(activeFlags.ifEmpty { "-" }).append('\n')
         val sorted = TreeMap(names)
         append("File (").append(sorted.size).append("): ")
         var i = 0

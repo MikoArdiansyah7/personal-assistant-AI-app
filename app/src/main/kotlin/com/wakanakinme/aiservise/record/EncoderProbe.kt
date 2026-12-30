@@ -14,6 +14,7 @@ object EncoderProbe {
         @JvmField var hardware = false
         @JvmField var vbr = false
         @JvmField var name = ""
+        @JvmField var availableEncoders = ""
         @JvmField var minW = 64
         @JvmField var maxW = 4096
         @JvmField var minH = 64
@@ -50,6 +51,7 @@ object EncoderProbe {
         try {
             var best: MediaCodecInfo? = null
             var bestScore = Long.MIN_VALUE
+            val found = ArrayList<String>()
             for (ci in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
                 if (!ci.isEncoder) continue
                 if (!ci.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
@@ -61,16 +63,22 @@ object EncoderProbe {
                 if (!surface) continue
                 val lower = ci.name.lowercase(Locale.ROOT)
                 val hw = isHardware(ci)
+                val isCodec2 = lower.startsWith("c2.")
+                found.add("${ci.name}(${if (hw) "hw" else "sw"})")
                 val lowPowerPenalty = if (lower.contains("low_power") || lower.contains(".lp.")) -1L else 0L
                 val maxPixels = vc.supportedWidths.upper.toLong() * vc.supportedHeights.upper.toLong()
+                // Prefer hardware encoders, avoid low-power variants, and prefer modern Codec2 (c2.*)
+                // over legacy OMX.* (e.g. OMX.MTK.*) when both are hardware encoders.
                 val score = (if (hw) 1_000_000_000_000L else 0L) +
                     lowPowerPenalty * 100_000_000_000L +
-                    (maxPixels.coerceAtMost(99_999_999_999L))
+                    (if (hw && isCodec2) 50_000_000_000L else 0L) +
+                    (maxPixels.coerceAtMost(49_999_999_999L))
                 if (best == null || score > bestScore) {
                     best = ci
                     bestScore = score
                 }
             }
+            out.availableEncoders = found.joinToString(", ")
             if (best != null) {
                 val cc = best.getCapabilitiesForType(mime)
                 val vc = cc.videoCapabilities

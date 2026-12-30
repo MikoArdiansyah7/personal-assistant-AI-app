@@ -30,9 +30,9 @@ import kotlin.math.roundToInt
  * Floating FPS dashboard card:
  * - Slim top header with live FPS pill + Open App / Hide Ball shortcuts.
  * - Tab 0 (Aksi): untouched 3x3 AssistiveTouch accessibility grid.
- * - Tab 1 (Layar): Brightness, Refresh Rate, 1x4 quick screen toggles, Night Shift & StandBy.
+ * - Tab 1 (Layar): Brightness, Refresh Rate, 1x4 quick screen toggles.
  * - Tab 2 (Alat): grouped Liquid Glass cards for HUD overlays, Low-Latency, Auto Tap, Translate & AI.
- * - Tab 3 (Suara): clean grouped cards for audio sliders, ringer mode, boost & ambient sound.
+ * - Tab 3 (Suara): clean grouped cards for audio sliders, ringer mode & boost.
  * - Tab 4 (Info): live FPS hero banner + RAM/CPU/Power/Temp 2x2 grid + Ping/Net + RAM cleaner.
  * - Spacious 5-tab pill bottom navbar (Aksi, Layar, Alat, Suara, Info).
  */
@@ -320,7 +320,7 @@ object OverlayMenu {
         return col
     }
 
-    /** Tab 1 (Layar): Brightness + Refresh Rate cards, 1x4 quick screen tiles, Night Shift & StandBy. */
+    /** Tab 1 (Layar): Brightness + Refresh Rate cards and 1x4 quick screen tiles. */
     private fun buildScreenPage(c: Context, host: MenuHost, sorted: List<Feature>): View {
         val col = Kit.vbox(c)
         val pad = Ui.dp(c, 10f)
@@ -334,13 +334,9 @@ object OverlayMenu {
                 if (rows != null) {
                     flushTiles(c, col, pending, cols = 4, fill = false)
                     gap(c, col, 8f)
-                    if (f.id() == "standby") {
-                        col.addView(rows)
-                    } else {
-                        val card = glassCard(c)
-                        card.addView(rows)
-                        col.addView(card)
-                    }
+                    val card = glassCard(c)
+                    card.addView(rows)
+                    col.addView(card)
                     any = true
                 }
                 val t = f.menuTiles(host)

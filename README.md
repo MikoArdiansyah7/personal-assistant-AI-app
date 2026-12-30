@@ -1,54 +1,48 @@
 # Wakana Kinme Ai Servise
 
-Utilitas sistem Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, firewall privasi offline ketat, perekam layar multi-segmen, serta 11 fitur produktivitas Pro Max.
+Utilitas sistem & gaming Android bergaya **Liquid Glass** (OLED gelap) yang ringan dan modular: **Dynamic Island ala iPhone 17 / 18 Pro Max** (Android 8–17, Portrait & Landscape), bola melayang AssistiveTouch dengan pemantau FPS real-time (Shizuku & Root) dan ring baterai, **Game Space**, **Overlay HUD Hardware (dengan Sensor Virtual GPU & Suhu opsional)**, firewall privasi offline ketat, perekam layar multi-segmen, asisten suara AI, serta widget mandiri **Wakana Cuaca**.
 
-> **Versi saat ini:** `1.9.53` (`versionCode 10953`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
+> **Versi saat ini:** `1.9.69` (`versionCode 10969`) · Paket: `com.WakanaKinme.Khimdev` (namespace `com.wakanakinme.aiservise`) · Android 8.0 sampai 17 (`minSdk 26`, `targetSdk 36`).
 
-## 1. Fitur Utama (hingga v1.9.53)
+## 1. Fitur Utama (hingga v1.9.69)
 
-### Dynamic Island ("Tompel" Gaya iPhone 17 / 18 Pro Max)
-- **Kapsul OLED mulus:** Hitam pekat tanpa titik palsu saat idle; memanjang/melebar mulus dengan animasi spring saat ada notifikasi, musik/video, timer fokus, atau pengisian daya.
-- **3 Mode Terpisah Total (Berdiri, Miring Kiri, Miring Kanan):** Setiap orientasi (`Portrait`, `ROTATION_90`, `ROTATION_270`) punya pengaturan sendiri-sendiri — On/Off per mode, panjang (`65–150%`), tebal (`20–48 dp`), perataan kamera, geser X/Y, posisi titik indikator rekam (`0–100%`), serta tembus sentuhan tanpa saling memengaruhi.
-- **Pratinjau Langsung & Otomatis Ikuti Posisi HP:** Atur tiap mode secara aman lewat tab khusus & pratinjau langsung sementara; saat pratinjau dimatikan, Island otomatis mengikuti posisi HP sekarang dan bersembunyi di orientasi yang dimatikan.
-- **Pelacakan Kamera Presisi & Flip 180° Instan:** Cache `DisplayCutout` terpisah per orientasi dan dipantau dengan `DisplayListener` sehingga pergantian Miring Kiri ↔ Miring Kanan langsung akurat.
-- **Musik & Video Dinamis Tanpa Tarik Logo Apk Lain:** Saat memutar musik atau menonton video (termasuk tanpa izin notifikasi), kapsul tetap beranimasi dinamis dengan equalizer bersih tanpa menarik ikon peluncur aplikasi lain.
-- **Titik indikator rekam gaya iPhone:** Pilihan warna **Oranye iPhone (bawaan)**, Kuning, Merah, atau Hijau. Posisi bawaan berada dekat tengah agak kanan (`58%` di mode berdiri, dekat tengah di mode miring) dan kini bisa digeser bebas per orientasi (`0–100%`).
-- **Privasi notifikasi (Logo saja, tanpa teks):** Notifikasi masuk (termasuk WhatsApp/chat) tidak pernah menampilkan isi pesan; jika ikon tidak tersedia, kapsul tetap hitam kosong.
-- **Expanded Liquid Glass Hub:** Ketuk tompel untuk membuka panel cepat (FPS, RAM, baterai/suhu/Watt, kontrol musik, status firewall, Rekam, Senter, Action Button, StandBy, Timer Fokus, Night Shift).
+### Dynamic Island (Portrait & Landscape)
+- **Kapsul OLED mulus:** Hitam pekat saat idle; memanjang/melebar dengan animasi spring saat ada notifikasi, musik/video, atau pengisian daya.
+- **3 Mode Terpisah Total (Berdiri, Miring Kiri, Miring Kanan):** Setiap orientasi (`Portrait`, `ROTATION_90`, `ROTATION_270`) punya pengaturan sendiri — On/Off per mode, panjang (`65–150%`), tebal (`20–48 dp`), perataan kamera, geser X/Y, posisi titik indikator rekam (`0–100%`), serta tembus sentuhan.
+- **Pratinjau Langsung & Flip 180° Instan:** Cache `DisplayCutout` terpisah per orientasi dengan `DisplayListener` sehingga pergantian Miring Kiri ↔ Miring Kanan tetap presisi.
+- **Titik indikator rekam & privasi notifikasi:** Pilihan warna indikator rekam (Oranye, Kuning, Merah, Hijau). Notifikasi masuk hanya menampilkan logo tanpa isi teks demi privasi.
+- **Expanded Liquid Glass Hub:** Ketuk kapsul untuk membuka panel ringkas berisi FPS, RAM, baterai/suhu/Watt, kontrol musik, status firewall, dan 3 tombol cepat (**Rekam**, **Firewall**, **Aplikasi**).
 
 ### Bola Melayang & Menu AssistiveTouch
-- **Bola FPS + Ring Baterai:** Lingkaran Hitam / Putih / Perak (36–96 dp, transparansi 30–100%), ring baterai berkode warna (pink, ungu, hijau, kuning, merah) lengkap dengan kedipan suhu tinggi dan pengisian daya, serta bintang RGB berputar perlahan saat merekam layar.
+- **Bola FPS + Ring Baterai:** Lingkaran Hitam / Putih / Perak (36–96 dp, transparansi 30–100%), ring baterai berkode warna dengan indikator suhu tinggi dan pengisian daya, serta bintang RGB saat merekam layar.
 - **Menu bola 5 Tab (`Aksi`, `Layar`, `Alat`, `Suara`, `Info`) + Header FPS Live:**
-  - **Aksi (3×3 AssistiveTouch tetap):** Tangkapan layar, Menu daya, Senter / Notifikasi, Panel cepat, Kunci layar / Kembali, Beranda, Terbaru.
-  - **Layar:** Kecerahan (+ otomatis) & Refresh Rate (Hz) dalam kartu kaca, baris ikon cepat 1×4 simetris (`Rotasi`, `Auto FPS`, `Firewall`, `Rekam`), Night Shift, dan StandBy OLED.
-  - **Alat:** Kartu **Overlay HUD** (**Monitor Hardware**, **Grafik FPS & Net**) serta **Utilitas Game & AI** (**Wi-Fi Low-Latency**, **Auto Tap 1–20**, **Terjemah Game**, **Istri AI Wakana**).
-  - **Suara:** Volume media (+ lepas batas aman headset), dering, notifikasi, alarm, Ring/Getar/Mute, **Penguat Suara (+0..+12 dB) & Bass Boost** berbasis DSP bawaan Android (0% beban CPU), serta pemutar suara latar fokus.
-  - **Info:** Kartu hero **Live FPS & Hz**, RAM, CPU, daya Watt, suhu baterai, **Bersihkan RAM**, Ping TCP & kecepatan jaringan real-time.
-- **Kontrol Visibilitas SS & Rekam:** Saklar On/Off terpisah untuk menampilkan atau menyembunyikan otomatis bola & Dynamic Island saat tangkap layar (SS) maupun saat perekaman layar.
+  - **Aksi:** Tangkapan layar, Menu daya, Senter / Notifikasi, Panel cepat, Kunci layar / Kembali, Beranda, Terbaru.
+  - **Layar:** Kecerahan (+ otomatis) & Refresh Rate (Hz), serta ikon cepat (`Rotasi`, `Auto FPS`, `Firewall`, `Rekam`).
+  - **Alat:** **Overlay HUD** (**Monitor Hardware**, **Grafik FPS & Net**, **Monitor Proses**) serta **Utilitas Game & AI** (**Wi-Fi Low-Latency**, **Auto Tap 1–20**, **Terjemah Game**, **Istri AI Wakana**).
+  - **Suara:** Volume media (+ lepas batas aman headset), dering, notifikasi, alarm, Ring/Getar/Mute, serta **Penguat Suara (+0..+12 dB) & Bass Boost** berbasis DSP bawaan Android.
+  - **Info:** Kartu **Live FPS & Hz**, RAM, CPU, daya Watt, suhu baterai, **Bersihkan RAM**, Ping TCP & kecepatan jaringan real-time.
+- **Kontrol Visibilitas SS & Rekam:** Saklar On/Off terpisah untuk menampilkan atau menyembunyikan otomatis bola & Dynamic Island saat tangkap layar (SS) maupun perekaman layar.
 
-### Suite iPhone 17 / 18 Pro Max (11 Fitur Terintegrasi)
-1. **Action Button Kustom & Shake Action:** Pilih 1 dari 10 aksi cepat (Senter, Kamera Foto/Video, Rekam Layar, Mode Hening, Kunci Layar, SS, Firewall, StandBy OLED, Timer Fokus) dari hub atau goyangan ponsel.
-2. **Live Activity Timer Fokus:** Hitung mundur langsung di Dynamic Island beserta notifikasi & getaran selesai.
-3. **Mode StandBy OLED:** Jam meja layar penuh hitam pekat dengan mode merah malam, watt pengisian, suhu baterai, dan FPS.
-4. **Night Shift & Redup Ekstra + Always Awake:** Filter layar hangat & peredup tambahan tanpa root, serta pengunci layar tetap menyala.
-5. **Background Sounds (Offline):** Pemutar suara fokus (Hujan, White Noise, Brown Noise, Ombak) 100% lokal tanpa internet.
-6. **Pengingat Batas Cas (70–95%) & Kesehatan Tegangan:** Peringatan getar + notifikasi saat baterai mencapai target pengisian.
-7. **Senter Pro & SOS:** Atur tingkat kecerahan flash (Android 13+) dan kedipan darurat SOS.
-8. **Peluncur Kamera Instan:** Akses cepat mode foto maupun video.
-9. **Waterpass Level & Kompas:** Pengukur kemiringan dan arah kompas langsung dari sensor asli perangkat.
-10. **Clipboard Privacy Guard:** Pembersih papan klip sekali ketuk dan auto-clear 60 detik.
-11. **Launcher, Widget & Ikon (iPhone 18 · Android 17/18 · Waifu, 100% Opsional):** Launcher Liquid Glass dengan 3 tema (**iPhone 18**, **Android 17/18 Expressive**, **Waifu Sakura**), **Gaya Icon Bar Sistem** terpisah, Dock mengambang, Spotlight Search, halaman kustom, Perpustakaan Aplikasi berkategori, & **Ganti Wallpaper Galeri**; widget **Info Spesifikasi HP `4×4`, `Panjang`, atau `Kombo`** berlayout padat penuh layar (Model HP, Hz maks layar terdeteksi, 4 ring Baterai/RAM/CPU/GPU, Watt/°C/V/FPS, Ping/Net, & **Bersih RAM**), **Android 17/18 At-a-Glance**, **Waifu Companion & Widget Foto 4×4 / 6×4 / 4×6** lengkap dengan **kata semangat harian ("Sayang" & "Ayank") + foto Wakana**, serta **CPU & GPU Tiap Core** saat Shizuku/ADB/Root aktif (total 9 widget Android asli siap pasang ke beranda HP biasa); 6 gaya ikon (**Asli HP**, **Squircle**, **Dark Glass**, **Tinted**, **Android 18**, **Waifu Pastel**) dengan proporsi natural tanpa zoom; serta penyesuaian refresh rate maksimum layar (120–244+ Hz) dan polling 2.0–5.0 detik yang berhenti otomatis saat di latar belakang.
+### Overlay HUD, Sensor Virtual & Game Space
+- **Overlay 1 — Monitor Hardware:** Menampilkan CPU, GPU, baterai, suhu, dan Mode Detail (`#RAM` & Swap, `#CPU`, **`#GPU`**, frekuensi cluster, beban per core, `#FPS`, `#PWR`). Ring CPU, GPU, Baterai, bingkai kartu, dan baris `#RAM`/`#CPU`/`#GPU` otomatis berubah oranye/merah saat beban tinggi atau suhu berlebih.
+- **Sensor Virtual (Auto-Fallback) pada Overlay 1:** Saklar ON/OFF agar perangkat dengan sensor kernel terbatas (seperti MediaTek Helio atau **Redmi 5 Plus / SD625**) tetap bisa memantau estimasi beban GPU, frekuensi GPU, dan suhu CPU/GPU berbasis suhu baterai:
+  - Prioritas selalu **sensor asli HP** saat terbaca; estimasi virtual diberi tanda **`~`** (`~GPU`, `~xxxMHz` / `~x.xGHz`, `~xx.x°C`) dengan chip status **Asli / Virtual (~) / Kosong**.
+  - Menyesuaikan otomatis arsitektur **Big.LITTLE** (dominan core besar + rasio clock) dan **Octa-Core simetris** (gabungan core aktif teratas + rata-rata + clock).
+  - **Batas Maksimum GPU (MHz / GHz):** otomatis membaca `max_freq` asli kernel, atau bisa dikunci manual lewat preset/input angka (`0` = Auto, `200–5000` MHz / hingga **5 GHz**).
+- **Overlay 2 — Grafik FPS & Jaringan:** FPS desimal, frame time (ms), PING, kecepatan UP/DOWN, dan grafik FPS real-time.
+- **Overlay 3 — Monitor Proses:** Pemakaian RAM (MB) & CPU (%) per aplikasi dengan filter Semua / Sistem / Pengguna.
+- **Game Space & Rincian RAM Lengkap:** Peluncur khusus game dengan pintasan cepat overlay/performa dan kartu rincian RAM fisik, terpakai, tersedia, zRAM, dan Swap.
 
-### Perekam Layar, FPS Real-Time & Firewall Privasi
-- **Perekam Layar (Android 8+):** Video MP4 (H.264 / H.265 HEVC / MPEG_4_SP), audio internal (Android 10+), mikrofon, atau campuran keduanya dengan pemotong segmen file otomatis (100–4000 MB).
-- **FPS Terukur (Shizuku & Root):** Mengambil data frame SurfaceFlinger asli aplikasi aktif (atau page flip layar); menampilkan `–` jika izin belum tersedia (tidak pernah menampilkan angka palsu).
-- **Firewall Privasi Offline Ketat (VPN lokal, tanpa root):** Memutus akses internet seluruh aplikasi termasuk sistem/Google kecuali aplikasi yang sedang dibuka di layar (serta daftar pengecualian pengguna).
+### Perekam Layar, FPS Real-Time, Firewall, AI & Widget Cuaca
+- **Perekam Layar (Android 8+):** Video MP4 (H.264 / H.265 HEVC / MPEG_4_SP), audio internal (Android 10+), mikrofon, atau campuran keduanya dengan pemotong segmen otomatis (100–4000 MB).
+- **FPS Terukur (Shizuku & Root):** Mengambil data frame SurfaceFlinger asli aplikasi aktif; menampilkan `–` jika izin belum tersedia.
+- **Firewall Privasi Offline Ketat (VPN lokal, tanpa root):** Memutus akses internet seluruh aplikasi kecuali aplikasi yang sedang dibuka dan daftar pengecualian pengguna.
+- **Wakana AI & Terjemah Game:** Asisten suara opsional dengan perintah perangkat cepat serta terjemahan layar game sesuai permintaan.
+- **Widget Cuaca Mandiri (`Wakana Cuaca`):** Widget Android asli yang bisa dipasang di launcher mana pun (kota Indonesia & Jepang dengan pencarian dan pembaruan otomatis).
 
-### Ringan, Hemat Sumber Daya & Cadangan Pengaturan (.json)
-- Pengukuran RAM hanya aktif saat panel/hub dibuka; interval pembaruan latar belakang efisien.
-- Loop animasi equalizer dan bintang RGB berhenti otomatis ketika overlay disembunyikan.
-- Ikon notifikasi dan sampul media diperkecil secara otomatis demi menekan pemakaian RAM dan tekstur GPU.
-- **Cadangan Pengaturan (.json):** Simpan dan muat ulang seluruh setelan secara manual lewat pemilih file sistem (di tab **Profil**) tanpa izin penyimpanan tambahan; file cadangan dari versi lama langsung terbaca pada APK versi baru.
+### Ringan & Cadangan Pengaturan (.json)
+- Pengukuran RAM hanya aktif saat panel/kartu dibuka; seluruh loop overlay berhenti otomatis saat fitur dimatikan atau di latar belakang.
+- **Cadangan Pengaturan (`.json`):** Ekspor & impor otomatis mencakup seluruh preferensi aktif termasuk setelan **Sensor Virtual** & **batas maksimum GPU MHz** lewat pemilih file sistem (di tab **Profil**), tanpa izin penyimpanan tambahan. File cadangan dari versi lama tetap bisa dibaca dengan aman.
 
 ## 2. Struktur Project
 ```text
@@ -56,7 +50,8 @@ WakanaKinmeAiServise
 ├─ gradle/                    libs.versions.toml, Gradle Wrapper
 ├─ build.gradle.kts           konfigurasi root Gradle
 ├─ settings.gradle.kts        modul `:app`
-├─ version.properties         VERSION_NAME & VERSION_CODE (1.9.9 / 10909)
+├─ version.properties         VERSION_NAME & VERSION_CODE (1.9.69 / 10969)
+├─ metadata.json              metadata aplikasi platform
 ├─ app/
 │  ├─ build.gradle.kts        konfigurasi Android & Jetpack Compose Material 3
 │  └─ src/main/
@@ -64,20 +59,21 @@ WakanaKinmeAiServise
 │     ├─ aidl/                AIDL Shizuku (moe/shizuku/server)
 │     ├─ assets/              changelog.txt
 │     └─ kotlin/com/wakanakinme/aiservise/
-│        ├─ app/              MainActivity, MainViewModel, OverlaySettingsActivity, RecorderSettingsActivity
+│        ├─ app/              MainActivity, MainViewModel, GameSpaceTab, OverlaySettingsActivity, RecorderSettingsActivity, ProSuiteSection, RamDetailsCard
 │        ├─ access/           WakanaAccessibilityService
-│        ├─ ai/               AppCheckInit, WakanaAiClient, WakanaCommandExecutor, WakanaVoiceService, WakanaSubtitleOverlay, WakanaAssistantState
-│        ├─ core/             ApiCompat, Changelog, CpuMath, Dbg, Diag, NetMath, Perms, PowerMath
+│        ├─ ai/               AppCheckInit, GameScreenTranslator, WakanaAiClient, WakanaCommandExecutor, WakanaVoiceService, WakanaSubtitleOverlay, WakanaAssistantState
+│        ├─ core/             ApiCompat, Changelog, CpuMath, Dbg, Diag, DisplayRefresh, MasterPowerController, NetMath, Perms, PowerMath
 │        ├─ data/             Prefs, PrefsBackup
-│        ├─ features/         FeatureRegistry, AudioBoostEngine/Feature & modul kontrol cepat
+│        ├─ features/         FeatureRegistry, AudioBoostEngine/Feature, HudOverlayFeatures, RamDetailsReader & modul kontrol cepat
 │        ├─ firewall/         FirewallVpnService, VpnPermissionActivity
-│        ├─ fps/              FpsDetector, FrameMonitor, FpsRepository, ForegroundTracker
-│        ├─ launcher/         IosLauncherActivity, IosLauncherManager, IosIconRenderer, IosLauncherWidgets, IosHomeWidgets, IosRecentsActivity, WeatherRepository, CustomImageStore, SystemTelemetryReader
-│        ├─ overlay/          OverlayService, OverlayController, DynamicIslandController, DynamicIslandView, CutoutDetector, WakanaNotificationService, FpsBubbleView, ScreenTintOverlay
-│        ├─ pro/              ProFeatures, ProFeaturesEngine, StandByActivity
+│        ├─ fps/              FpsDetector, FrameMonitor, FpsRepository, ForegroundTracker & detektor SurfaceFlinger
+│        ├─ launcher/         GameSpaceActivity, GameSpaceDialogs, GameSpaceManager, IosIconRenderer, IosLauncherManager, OriginOs7Material, WeatherRepository
+│        ├─ overlay/          OverlayService, OverlayController, DynamicIslandController, DynamicIslandView, CutoutDetector, WakanaNotificationService, FpsBubbleView, HardwareHudOverlay, HardwareHudSampler, NetFpsGraphOverlay, ProcessHudOverlay, ProcessHudSampler, AutoTapOverlay, GameTranslateOverlay
+│        ├─ pro/              WifiLowLatencyEngine
 │        ├─ record/           ScreenRecorder, CfrSurfacePacer, RecorderService, MediaSegmentSink, SegmentRotator
 │        ├─ shizuku/          ShizukuManager, ShellCommandRunner
-│        └─ ui/               theme, components, overlay custom views
+│        ├─ ui/               theme, components (MonochromeComponents, HardwareVirtualSensorControls), overlay custom views
+│        └─ weather/          WeatherWidgetProvider, WeatherWidgetConfigActivity
 ├─ docs/                      INSTALASI.md, SHIZUKU.md, KOMPATIBILITAS.md, PEREKAM.md
 └─ CHANGELOG.md
 ```

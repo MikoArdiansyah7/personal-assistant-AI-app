@@ -7,13 +7,10 @@ import com.wakanakinme.aiservise.ai.WakanaVoiceService
 import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.features.AudioBoostEngine
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
-import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
-import com.wakanakinme.aiservise.launcher.LiquidOsSystemEngine
 import com.wakanakinme.aiservise.overlay.OverlayService
-import com.wakanakinme.aiservise.pro.FreeformControlBarOverlay
-import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.pro.WifiLowLatencyEngine
 import com.wakanakinme.aiservise.record.RecorderService
+import com.wakanakinme.aiservise.shizuku.ShellCommandRunner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -37,39 +34,24 @@ object MasterPowerController {
 
         if (prefs.overlayEnabled()) items.add("Bola Melayang (AssistiveTouch)")
         if (prefs.islandEnabled()) items.add("Dynamic Island")
-        if (prefs.liquidReplaceSystemBar() || prefs.liquidGlobalShadeEnabled()) {
-            items.add("Bar Status & Tarik Tepi Atas LiquidOS")
-        }
         if (prefs.hud1Enabled()) items.add("HUD Monitor Hardware")
         if (prefs.hud2Enabled()) items.add("HUD Grafik FPS & Jaringan")
+        if (prefs.hud3Enabled()) items.add("HUD Monitor Proses Aplikasi")
         if (prefs.autoTapEnabled()) items.add("Auto Tap Melayang")
         if (prefs.gameTranslateOverlayEnabled() || GameScreenTranslator.current().panelVisible) {
             items.add("Terjemah Game Melayang")
         }
-        if (FreeformControlBarOverlay.isShowing()) items.add("Bilah Jendela Mengambang")
         if (WakanaVoiceService.running || prefs.wakanaAiAssistantEnabled()) {
             items.add("Asisten Suara Wakana AI")
         }
         if (RecorderService.running) items.add("Perekam Layar")
         if (FirewallVpnService.running) items.add("Firewall Privasi (VPN)")
-        if (prefs.nightShiftEnabled() || prefs.extraDimLevel() > 0 || prefs.keepAwakeEnabled()) {
-            items.add("Lapisan Layar (Night Shift / Redup / Tetap Menyala)")
-        }
         if (prefs.audioBoostEnabled() || AudioBoostEngine.isActive()) {
             items.add("Penguat Suara & Bass")
         }
         if (prefs.wifiLowLatencyEnabled() || WifiLowLatencyEngine.isHeld) {
             items.add("Wi-Fi Low-Latency")
         }
-        if (prefs.shakeActionEnabled()) items.add("Sensor Goyangan Aksi")
-        if (ProFeaturesEngine.isTimerRunning()) items.add("Timer Fokus")
-        if (ProFeaturesEngine.ambientPlayingType != 0 || prefs.ambientSoundType() != 0) {
-            items.add("Suara Latar Fokus")
-        }
-        if (ProFeaturesEngine.torchSosRunning || ProFeaturesEngine.torchOn) {
-            items.add("Senter / SOS")
-        }
-        if (prefs.autoClearClipEnabled()) items.add("Auto-Hapus Papan Klip")
 
         if (items.isEmpty() && OverlayService.running) {
             items.add("Layanan Overlay Latar Belakang")
@@ -88,12 +70,9 @@ object MasterPowerController {
             .putBoolean("game_translate_overlay", false)
             .putBoolean("hud1_enabled", false)
             .putBoolean("hud2_enabled", false)
+            .putBoolean("hud3_enabled", false)
             .putBoolean("auto_tap_enabled", false)
             .putBoolean("wifi_low_latency_on", false)
-            .putBoolean("pro_night_shift", false)
-            .putInt("pro_extra_dim", 0)
-            .putBoolean("pro_keep_awake", false)
-            .putBoolean("pro_shake_action", false)
             .putBoolean("audio_boost_on", false)
             .apply()
     }
@@ -104,8 +83,6 @@ object MasterPowerController {
         disableOverlayModulePrefs(appCtx)
         Prefs.get(appCtx).rawPrefs().edit()
             .putBoolean("wakana_ai_assistant_on", false)
-            .putInt("pro_ambient_type", 0)
-            .putBoolean("pro_auto_clear_clip", false)
             .apply()
     }
 
@@ -123,10 +100,8 @@ object MasterPowerController {
 
         // 2. Dismiss floating non-service overlays and cancel in-process loops/sensors/DSP.
         withContext(Dispatchers.Main.immediate) {
-            FreeformControlBarOverlay.dismiss()
             GameScreenTranslator.hidePanel()
             WakanaUiAutomation.cancelPending()
-            ProFeaturesEngine.shutdownAll(appCtx)
             AudioBoostEngine.release()
             WifiLowLatencyEngine.release()
         }
@@ -141,16 +116,20 @@ object MasterPowerController {
         WakanaVoiceService.setEnabled(appCtx, false)
         OverlayService.stop(appCtx)
 
-        // 4. Restore stock OS status bar (policy_control delete) if Shizuku/Root is available.
-        val barMsg = LiquidOsSystemEngine.setReplaceSystemBarMode(appCtx, false)
-        val stockBarRestored = hadReplacedBar && barMsg.contains("dikembalikan", ignoreCase = true)
-
-        // 5. Refresh home screen widgets so they reflect the fully stopped state.
-        withContext(Dispatchers.IO) {
-            try {
-                IosWidgetUpdater.refreshAll(appCtx)
-            } catch (_: Throwable) {
+        // 4. Restore stock OS status bar (policy_control delete) if it had been hidden previously.
+        val stockBarRestored = if (hadReplacedBar) {
+            withContext(Dispatchers.IO) {
+                try {
+                    ShellCommandRunner.runShell(
+                        "settings delete global policy_control 2>/dev/null || settings put global policy_control null*",
+                        3500L,
+                    ).ok()
+                } catch (_: Throwable) {
+                    false
+                }
             }
+        } else {
+            false
         }
 
         val msg = when {

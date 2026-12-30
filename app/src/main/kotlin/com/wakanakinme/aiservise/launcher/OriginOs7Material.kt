@@ -111,26 +111,9 @@ data class OriginAdaptiveColors(
 @Composable
 fun rememberOriginAdaptiveColors(
     wallpaperIdx: Int,
-    wallpaperVersion: Int,
+    @Suppress("UNUSED_PARAMETER") wallpaperVersion: Int,
 ): OriginAdaptiveColors {
-    val context = LocalContext.current
-    var adaptive by remember(wallpaperIdx) { mutableStateOf(OriginAdaptiveColors.forPreset(wallpaperIdx)) }
-
-    LaunchedEffect(wallpaperIdx, wallpaperVersion) {
-        adaptive = if (wallpaperIdx == 6) {
-            withContext(Dispatchers.IO) {
-                extractFromCustomWallpaper(context) ?: OriginAdaptiveColors.forPreset(6)
-            }
-        } else {
-            OriginAdaptiveColors.forPreset(wallpaperIdx)
-        }
-    }
-    return adaptive
-}
-
-private fun extractFromCustomWallpaper(ctx: Context): OriginAdaptiveColors? {
-    val bmp = CustomImageStore.loadWallpaperBitmap(ctx) ?: return null
-    return extractAdaptiveColorsFromBitmap(bmp)
+    return remember(wallpaperIdx) { OriginAdaptiveColors.forPreset(wallpaperIdx) }
 }
 
 /**

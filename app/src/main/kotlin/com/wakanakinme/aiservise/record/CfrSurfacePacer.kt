@@ -223,7 +223,18 @@ internal class CfrSurfacePacer(
             while (running.get()) {
                 val nowNs = System.nanoTime()
                 val hasPending = frameAvailable.get()
-                if (!hasPending && gotFirstFrame) {
+                if (!hasPending && !gotFirstFrame) {
+                    synchronized(frameSignal) {
+                        if (running.get() && !frameAvailable.get()) {
+                            try {
+                                frameSignal.wait(100L)
+                            } catch (_: InterruptedException) {
+                            }
+                        }
+                    }
+                    if (!running.get()) break
+                    if (!frameAvailable.get()) continue
+                } else if (!hasPending && gotFirstFrame) {
                     val sinceDrawNs = nowNs - lastDrawNs
                     val remainingIdleNs = idleKeepaliveNs - sinceDrawNs
                     if (remainingIdleNs > 1_500_000L) {

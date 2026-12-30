@@ -379,7 +379,7 @@ class NetFpsGraphOverlay(private val ctx: Context) : FpsRepository.Listener {
 
             // ---- Row 1: FPS + ms (left)  |  PING (right) ----
             val hasFps = fpsState.ok() && fpsState.fps > 0f
-            val fpsText = if (hasFps) String.format(Locale.US, "%.1f", fpsState.fps) else "-1.0"
+            val fpsText = if (hasFps) String.format(Locale.US, "%.1f", fpsState.fps) else "–"
             val msText = if (hasFps) {
                 String.format(Locale.US, "%.1fms", 1000f / fpsState.fps)
             } else {

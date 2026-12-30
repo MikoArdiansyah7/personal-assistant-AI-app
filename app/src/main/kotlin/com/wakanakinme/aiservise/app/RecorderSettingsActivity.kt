@@ -188,6 +188,9 @@ private fun RecorderSettingsScreen(
     var recRunning by remember { mutableStateOf(RecorderService.running) }
     var recFileCount by remember { mutableIntStateOf(max(1, RecorderService.fileCount)) }
     var tickNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
     var ignoringBattery by remember { mutableStateOf(Perms.ignoringBattery(context)) }
     var duraSpeed by remember { mutableIntStateOf(Perms.duraSpeedEnabled(context)) }
     val oemDevice = remember { Perms.isTranssionOrMtk(context) }
@@ -236,6 +239,7 @@ private fun RecorderSettingsScreen(
         val obs = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
                     RecorderService.addListener(listener)
                     listener.run()
                     showOverlayOnShot = prefs.showOverlayOnShot()
@@ -244,6 +248,7 @@ private fun RecorderSettingsScreen(
                     duraSpeed = Perms.duraSpeedEnabled(context)
                 }
                 Lifecycle.Event.ON_PAUSE -> {
+                    isResumed = false
                     RecorderService.removeListener(listener)
                     commitSplit()
                 }
@@ -257,7 +262,8 @@ private fun RecorderSettingsScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
         while (true) {
             recRunning = RecorderService.running
             recFileCount = max(1, RecorderService.fileCount)
@@ -449,15 +455,15 @@ private fun RecorderSettingsScreen(
                     WakanaHairline()
                     WakanaValueRow(
                         title = "Target frame rate",
-                        subtitle = "Batas FPS video. Mode Langsung hemat CPU/GPU; nyalakan CFR OpenGL di bawah hanya jika butuh frame ketat.",
+                        subtitle = "Batas FPS video. Mode CFR GPU (aktif bawaan) membantu mengunci 60 fps agar stabil di layar 90/120 Hz.",
                         value = "$snappedFps fps",
                         onClick = { activeDialog = RecorderDialogKind.FPS },
                         testTag = "recorder_fps_row",
                     )
                     WakanaHairline()
                     WakanaSwitchRow(
-                        title = "Kunci frame CFR via OpenGL (Mode Berat)",
-                        subtitle = "Mati (disarankan): rekam langsung dari layar ke encoder (ringan, adem, hemat baterai). Nyala: paksa salin ulang frame konstan via OpenGL.",
+                        title = "Stabilisasi CFR via GPU OpenGL (Disarankan)",
+                        subtitle = "Nyala (bawaan): pakai GPU OpenGL agar ritme frame stabil di 60 fps (mencegah turun ke 45–50 fps di layar 120 Hz). Mati: rekam langsung tanpa GL.",
                         checked = cfrGlEnabled,
                         onCheckedChange = {
                             cfrGlEnabled = it
@@ -471,7 +477,7 @@ private fun RecorderSettingsScreen(
                     val bps = RecorderMath.bytesPerSecond(snappedVideoKbps, audioOn, audioKbpsUsed)
                     val summaryText = buildString {
                         append("Hasil: ").append(sz).append(" (tegak) · ").append(snappedFps)
-                            .append(" fps").append(if (cfrGlEnabled) " (CFR GL)" else " (Langsung Ringan)")
+                            .append(" fps").append(if (cfrGlEnabled) " (CFR GPU)" else " (Langsung tanpa GL)")
                             .append(" · ").append(RecorderMath.codecName(codec))
                             .append(" · ").append(RecorderText.mbps(snappedVideoKbps))
                         if (!info.supported) {

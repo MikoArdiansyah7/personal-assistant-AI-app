@@ -228,6 +228,14 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
     var hud2ShowSignal by remember { mutableStateOf(prefs.hud2ShowSignal()) }
     var wifiLowLatency by remember { mutableStateOf(prefs.wifiLowLatencyEnabled()) }
 
+    // Overlay 3: Monitor Proses Aplikasi (RAM in MB, CPU in %, All / Bloatware & System / User)
+    var hud3Enabled by remember { mutableStateOf(prefs.hud3Enabled()) }
+    var hud3Filter by remember { mutableIntStateOf(prefs.hud3Filter()) }
+    var hud3Scale by remember { mutableIntStateOf(prefs.hud3Scale()) }
+    var hud3Opacity by remember { mutableIntStateOf(prefs.hud3Opacity()) }
+    var hud3MaxRows by remember { mutableIntStateOf(prefs.hud3MaxRows()) }
+    var shellAccessOk by remember { mutableStateOf(com.wakanakinme.aiservise.shizuku.ShizukuManager.hasShellAccess(context)) }
+
     // Auto Tap (1..20 sequential targets, ms interval, 2s human-touch auto pause)
     var autoTapEnabled by remember { mutableStateOf(prefs.autoTapEnabled()) }
     var autoTapIntervalMs by remember { mutableIntStateOf(prefs.autoTapIntervalMs()) }
@@ -311,6 +319,12 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                 hud2Opacity = prefs.hud2Opacity()
                 hud2ShowSignal = prefs.hud2ShowSignal()
                 wifiLowLatency = prefs.wifiLowLatencyEnabled()
+                hud3Enabled = prefs.hud3Enabled()
+                hud3Filter = prefs.hud3Filter()
+                hud3Scale = prefs.hud3Scale()
+                hud3Opacity = prefs.hud3Opacity()
+                hud3MaxRows = prefs.hud3MaxRows()
+                shellAccessOk = com.wakanakinme.aiservise.shizuku.ShizukuManager.hasShellAccess(context)
                 autoTapEnabled = prefs.autoTapEnabled()
                 autoTapIntervalMs = prefs.autoTapIntervalMs()
                 autoTapHumanPauseOn = prefs.autoTapHumanPauseEnabled()
@@ -1198,6 +1212,12 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                         },
                         modifier = Modifier.testTag("hud1_reset_pos_button"),
                     )
+                    com.wakanakinme.aiservise.ui.components.HardwareVirtualSensorControls(
+                        prefs = prefs,
+                        hud1Active = hud1Enabled,
+                        testTagPrefix = "hud1",
+                        onFeedback = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                    )
                 }
 
                 // Overlay 2: FPS, ms, PING, UP/DOWN & Grafik FPS (independent)
@@ -1278,6 +1298,125 @@ private fun OverlaySettingsScreen(onBack: () -> Unit) {
                             OverlayService.applyNow()
                         },
                         modifier = Modifier.testTag("hud2_reset_pos_button"),
+                    )
+                }
+
+                // Overlay 3: Monitor Proses Aplikasi (RAM MB, CPU %, filter Bloatware/Sistem/Semua/Sendiri)
+                WakanaCard {
+                    WakanaSectionTitle("Overlay 3: Monitor Proses Aplikasi (RAM MB & CPU %)")
+                    WakanaSwitchRow(
+                        title = "Aktifkan Overlay Proses Aplikasi",
+                        subtitle = "Menampilkan proses aplikasi berjalan dengan RAM dalam angka MB (bukan persen) dan penggunaan CPU (%). Ketuk overlay untuk ganti filter cepat. Saat mati, berhenti total (0% RAM/CPU/GPU/baterai).",
+                        checked = hud3Enabled,
+                        onCheckedChange = { on ->
+                            if (on && !Perms.canDrawOverlays(context)) {
+                                Perms.launch(context, Perms.overlaySettings(context))
+                                Toast.makeText(context, "Izinkan tampil di atas aplikasi lain dulu", Toast.LENGTH_SHORT).show()
+                            } else {
+                                hud3Enabled = on
+                                prefs.setHud3Enabled(on)
+                                OverlayService.syncOrStop(context)
+                            }
+                        },
+                        switchTestTag = "hud3_enabled_switch",
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaStatusRow(
+                        title = "Akses baca proses (Shizuku / Root)",
+                        subtitle = if (shellAccessOk) "Aktif" else "Belum aktif",
+                        ready = shellAccessOk,
+                    )
+                    if (!shellAccessOk) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Android membatasi pembacaan RAM/CPU aplikasi lain tanpa Shizuku atau Root. Aktifkan Shizuku/Root agar daftar proses asli muncul.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WakanaPalette.Mist,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Filter aplikasi yang ditampilkan",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSegmented(
+                        options = listOf("Semua", "Bloat/Sys", "App Sendiri"),
+                        selectedIndex = hud3Filter.coerceIn(0, 2),
+                        onSelected = { idx ->
+                            hud3Filter = idx
+                            prefs.setHud3Filter(idx)
+                            OverlayService.applyNow()
+                        },
+                        testTagPrefix = "hud3_filter",
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = when (hud3Filter) {
+                            1 -> "Menampilkan bloatware bawaan XOS/Transsion (label XOS) dan aplikasi sistem (label SYS)."
+                            2 -> "Hanya menampilkan aplikasi yang dipasang sendiri (label APP)."
+                            else -> "Menampilkan semua aplikasi berjalan: bloatware XOS, sistem, dan aplikasi sendiri."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Jumlah baris maksimum",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WakanaPalette.Mist,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val rowChoices = listOf(5, 7, 10, 12)
+                    val rowSelIdx = rowChoices.indexOf(hud3MaxRows).let { if (it >= 0) it else 1 }
+                    WakanaSegmented(
+                        options = rowChoices.map { "$it app" },
+                        selectedIndex = rowSelIdx,
+                        onSelected = { idx ->
+                            val cnt = rowChoices[idx]
+                            hud3MaxRows = cnt
+                            prefs.setHud3MaxRows(cnt)
+                            OverlayService.applyNow()
+                        },
+                        testTagPrefix = "hud3_rows",
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaSliderRow(
+                        label = "Ukuran",
+                        value = hud3Scale,
+                        min = 30,
+                        max = 160,
+                        unit = "%",
+                        onValueChange = {
+                            hud3Scale = it
+                            prefs.setHud3Scale(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "hud3_scale_slider",
+                    )
+                    WakanaSliderRow(
+                        label = "Transparansi",
+                        value = hud3Opacity,
+                        min = 15,
+                        max = 100,
+                        unit = "%",
+                        onValueChange = {
+                            hud3Opacity = it
+                            prefs.setHud3Opacity(it)
+                            OverlayService.applyNow()
+                        },
+                        sliderTestTag = "hud3_opacity_slider",
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    WakanaButton(
+                        text = "Reset posisi Overlay 3",
+                        primary = false,
+                        onClick = {
+                            prefs.setHud3Pos(0.06f, 0.34f)
+                            OverlayService.applyNow()
+                        },
+                        modifier = Modifier.testTag("hud3_reset_pos_button"),
                     )
                 }
 

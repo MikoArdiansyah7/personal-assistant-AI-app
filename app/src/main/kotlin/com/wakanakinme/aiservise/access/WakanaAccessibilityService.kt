@@ -21,7 +21,6 @@ import com.wakanakinme.aiservise.data.Prefs
 import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.launcher.GameSpaceManager
-import com.wakanakinme.aiservise.launcher.RecentAppsTracker
 import com.wakanakinme.aiservise.overlay.OverlayService
 import com.wakanakinme.aiservise.record.RecorderService
 import java.util.concurrent.Executors
@@ -29,15 +28,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Performs AssistiveTouch-style system actions, tells the firewall which app is in front,
- * captures lightweight recent-app frame previews (API 30+), and revives the overlay if killed.
+ * captures on-demand screen bitmaps for Game Translate (API 30+), and revives the overlay if killed.
  */
 @SuppressLint("AccessibilityPolicy")
 class WakanaAccessibilityService : AccessibilityService() {
     private var lastWatch = 0L
     private val mainH = Handler(Looper.getMainLooper())
     private val shotExecutor = Executors.newSingleThreadExecutor()
-    private var pendingShotRunnable: Runnable? = null
-    private var pendingFollowUpRunnable: Runnable? = null
     @Volatile
     private var homePackagesCache: Set<String> = emptySet()
     private var homePackagesLoadedMs = 0L
@@ -60,15 +57,12 @@ class WakanaAccessibilityService : AccessibilityService() {
             val p = cs.toString()
             val cls = e.className?.toString() ?: ""
             if (isNonAppWindow(p, cls)) {
-                cancelPendingShots()
                 currentLiveAppPkg = ""
             } else {
                 val pkgChanged = currentLiveAppPkg != p
                 currentLiveAppPkg = p
                 ForegroundTracker.onWindowChanged(p)
-                RecentAppsTracker.record(this, p)
                 if (pkgChanged) {
-                    schedulePreviewCapture(p)
                     GameSpaceManager.onAppOpened(this, p)
                 }
             }
@@ -81,37 +75,9 @@ class WakanaAccessibilityService : AccessibilityService() {
         watchdog()
     }
 
-    private fun cancelPendingShots() {
-        pendingShotRunnable?.let { mainH.removeCallbacks(it) }
-        pendingShotRunnable = null
-        pendingFollowUpRunnable?.let { mainH.removeCallbacks(it) }
-        pendingFollowUpRunnable = null
-    }
-
-    private fun schedulePreviewCapture(pkg: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        if (!Prefs.get(this).iosRecentsEnabled()) return
-        cancelPendingShots()
-        val firstShot = Runnable {
-            if (currentLiveAppPkg == pkg && instance === this && !isNonAppWindow(pkg, "")) {
-                capturePreviewFor(pkg)
-            }
-        }
-        val followUpShot = Runnable {
-            if (currentLiveAppPkg == pkg && instance === this && !isNonAppWindow(pkg, "")) {
-                capturePreviewFor(pkg)
-            }
-        }
-        pendingShotRunnable = firstShot
-        pendingFollowUpRunnable = followUpShot
-        mainH.postDelayed(firstShot, 950L)
-        mainH.postDelayed(followUpShot, 2800L)
-    }
-
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        cancelPendingShots()
         WakanaUiAutomation.cancelPending()
         currentLiveAppPkg = ""
         RecorderService.unbindKeepAliveFrom(this)
@@ -121,7 +87,6 @@ class WakanaAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        cancelPendingShots()
         WakanaUiAutomation.cancelPending()
         currentLiveAppPkg = ""
         shotExecutor.shutdown()
@@ -209,7 +174,7 @@ class WakanaAccessibilityService : AccessibilityService() {
         lastWatch = now
         try {
             val p = Prefs.get(this)
-            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled() || p.hud1Enabled() || p.hud2Enabled() || p.autoTapEnabled()) &&
+            if ((p.overlayEnabled() || p.islandEnabled() || p.gameTranslateOverlayEnabled() || p.hud1Enabled() || p.hud2Enabled() || p.hud3Enabled() || p.autoTapEnabled()) &&
                 !OverlayService.running &&
                 Perms.canDrawOverlays(this)
             ) {
@@ -228,9 +193,6 @@ class WakanaAccessibilityService : AccessibilityService() {
 
         @Volatile
         private var currentLiveAppPkg: String = ""
-
-        @Volatile
-        private var lastShotElapsedMs = 0L
 
         const val BACK = GLOBAL_ACTION_BACK
         const val HOME = GLOBAL_ACTION_HOME
@@ -254,119 +216,6 @@ class WakanaAccessibilityService : AccessibilityService() {
             }
             if (activeWin != null && activeWin != live) return ""
             return live
-        }
-
-        @JvmStatic
-        fun capturePreviewFor(
-            pkg: String,
-            hideOverlays: Boolean = false,
-            onDone: (() -> Unit)? = null,
-        ) {
-            val s = instance
-            if (s == null || pkg.isBlank() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                onDone?.invoke()
-                return
-            }
-            if (s.isNonAppWindow(pkg, "") || currentLiveAppPkg != pkg) {
-                onDone?.invoke()
-                return
-            }
-            val now = SystemClock.elapsedRealtime()
-            val minGap = if (onDone != null) 350L else 1200L
-            if (now - lastShotElapsedMs < minGap) {
-                onDone?.invoke()
-                return
-            }
-            lastShotElapsedMs = now
-            takeScreenApi30(s, pkg, hideOverlays, onDone)
-        }
-
-        @RequiresApi(30)
-        private fun takeScreenApi30(
-            service: WakanaAccessibilityService,
-            pkg: String,
-            hideOverlays: Boolean,
-            onDone: (() -> Unit)?,
-        ) {
-            val restored = AtomicBoolean(false)
-            val restoreOverlays = {
-                if (hideOverlays && restored.compareAndSet(false, true)) {
-                    service.mainH.post {
-                        OverlayService.setCaptureHidden(false)
-                        WakanaVoiceService.setCaptureHidden(false)
-                    }
-                }
-            }
-            val safetyRestore = Runnable {
-                restoreOverlays()
-                onDone?.invoke()
-            }
-
-            service.mainH.post {
-                if (currentLiveAppPkg != pkg || service.isNonAppWindow(pkg, "")) {
-                    onDone?.invoke()
-                    return@post
-                }
-                if (hideOverlays) {
-                    OverlayService.setCaptureHidden(true)
-                    WakanaVoiceService.setCaptureHidden(true)
-                    service.mainH.postDelayed(safetyRestore, 420L)
-                }
-
-                Choreographer.getInstance().postFrameCallback {
-                    Choreographer.getInstance().postFrameCallback {
-                        if (currentLiveAppPkg != pkg || service.isNonAppWindow(pkg, "")) {
-                            service.mainH.removeCallbacks(safetyRestore)
-                            restoreOverlays()
-                            onDone?.invoke()
-                            return@postFrameCallback
-                        }
-                        try {
-                            service.takeScreenshot(
-                                Display.DEFAULT_DISPLAY,
-                                service.shotExecutor,
-                                object : TakeScreenshotCallback {
-                                    override fun onSuccess(screenshot: ScreenshotResult) {
-                                        service.mainH.removeCallbacks(safetyRestore)
-                                        restoreOverlays()
-                                        val hb = screenshot.hardwareBuffer
-                                        try {
-                                            if (currentLiveAppPkg == pkg && !service.isNonAppWindow(pkg, "")) {
-                                                val wrapped = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
-                                                if (wrapped != null) {
-                                                    val soft = wrapped.copy(Bitmap.Config.ARGB_8888, false)
-                                                    wrapped.recycle()
-                                                    if (soft != null) {
-                                                        RecentAppsTracker.savePreviewBitmap(service, pkg, soft)
-                                                        soft.recycle()
-                                                    }
-                                                }
-                                            }
-                                        } catch (_: Throwable) {
-                                        } finally {
-                                            try {
-                                                hb.close()
-                                            } catch (_: Throwable) {
-                                            }
-                                            onDone?.invoke()
-                                        }
-                                    }
-
-                                    override fun onFailure(errorCode: Int) {
-                                        service.mainH.removeCallbacks(safetyRestore)
-                                        restoreOverlays()
-                                        onDone?.invoke()
-                                    }
-                                },
-                            )
-                        } catch (_: Throwable) {
-                            service.mainH.removeCallbacks(safetyRestore)
-                            restoreOverlays()
-                            onDone?.invoke()
-                        }
-                    }
-                }
-            }
         }
 
         /**

@@ -427,6 +427,7 @@ class WakanaNotificationService : NotificationListenerService() {
         }
 
         private fun downscaleBitmap(bmp: Bitmap, maxPx: Int): Bitmap {
+            if (maxPx <= 0 || bmp.isRecycled) return bmp
             return if (bmp.width > maxPx || bmp.height > maxPx) {
                 Bitmap.createScaledBitmap(bmp, maxPx, maxPx, true)
             } else {
@@ -435,7 +436,7 @@ class WakanaNotificationService : NotificationListenerService() {
         }
 
         private fun drawableToBitmap(d: Drawable, size: Int): Bitmap {
-            if (d is BitmapDrawable && d.bitmap != null) {
+            if (d is BitmapDrawable && d.bitmap != null && !d.bitmap.isRecycled) {
                 return Bitmap.createScaledBitmap(d.bitmap, size, size, true)
             }
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

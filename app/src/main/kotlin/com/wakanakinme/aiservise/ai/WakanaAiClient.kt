@@ -81,7 +81,7 @@ object WakanaAiClient {
                 description = "Aksi Android. Gunakan 'translate_screen' jika Anata meminta terjemahkan layar/game/teks Jepang/asing. Gunakan 'ignore' hanya bila audio siaga tidak memanggil Wakana.",
             ),
             "target" to Schema.string(
-                description = "Target aksi: nama app (open_app), nama/nomor penerima (send_message), kueri (search_web/play_youtube), judul alarm (set_alarm), kosong atau 'game' (translate_screen), atau fitur (flashlight, wifi, bluetooth, recorder, firewall, ram, standby, focus, camera, volume_up, volume_down, mute, home, back, recents, notifications, quick_settings, lock, screenshot).",
+                description = "Target aksi: nama app (open_app), nama/nomor penerima (send_message), kueri (search_web/play_youtube), judul alarm (set_alarm), kosong atau 'game' (translate_screen), atau fitur (flashlight, wifi, bluetooth, recorder, firewall, ram, volume_up, volume_down, mute, home, back, recents, notifications, quick_settings, lock, screenshot).",
             ),
             "argument" to Schema.string(
                 description = "Isi pesan (send_message), 'play' (default) atau 'list' (play_youtube), HH:MM (set_alarm), atau on/off (device_toggle).",

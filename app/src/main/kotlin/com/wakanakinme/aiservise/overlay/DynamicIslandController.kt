@@ -41,7 +41,6 @@ import com.wakanakinme.aiservise.firewall.FirewallVpnService
 import com.wakanakinme.aiservise.fps.ForegroundTracker
 import com.wakanakinme.aiservise.fps.FpsRepository
 import com.wakanakinme.aiservise.fps.FpsState
-import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.ui.overlay.Ui
 import kotlin.math.hypot
@@ -94,7 +93,6 @@ class DynamicIslandController(private val ctx: Context) :
     private var battCharging = false
     private var battWatts = 0.0
     private var lastWasCharging = false
-    private var chargeLimitAlerted = false
     private var cachedRamPct = 0
 
     private var cfgReceiver: BroadcastReceiver? = null
@@ -139,9 +137,6 @@ class DynamicIslandController(private val ctx: Context) :
     private val fwListener = Runnable {
         pushSystemStats(measureRam = false)
     }
-    private val proListener = Runnable {
-        main.post { island?.syncProState() }
-    }
     private var lastMusicActive = false
     private var lastNonHomePkg = ""
     private var sessionPlayStartedMs = 0L
@@ -162,11 +157,6 @@ class DynamicIslandController(private val ctx: Context) :
     private val statsTick = object : Runnable {
         override fun run() {
             if (!shown) return
-            if (previewModeOverride == null && prefs.launcherDexModeEnabled()) {
-                syncIslandVisibility()
-                main.postDelayed(this, 2400L)
-                return
-            }
             val iv = island
             val isExp = iv?.mode == DynamicIslandView.MODE_EXPANDED
             pushSystemStats(measureRam = isExp)
@@ -186,7 +176,6 @@ class DynamicIslandController(private val ctx: Context) :
         RecorderService.addListener(recListener)
         FirewallVpnService.addListener(fwListener)
         WakanaNotificationService.Bridge.addListener(this)
-        ProFeaturesEngine.addListener(proListener)
         ForegroundTracker.addListener(fgListener)
         val curFg = ForegroundTracker.raw().ifEmpty { ForegroundTracker.pkg() }
         if (curFg.isNotEmpty() && !MediaFilter.isLauncherOrSystem(ctx, curFg)) {
@@ -202,7 +191,6 @@ class DynamicIslandController(private val ctx: Context) :
         refreshMirrorIndicator()
         island?.setRecording(RecorderService.running, RecorderService.startedAt)
         evaluateMediaState()
-        island?.syncProState()
         syncIslandVisibility()
         main.post(statsTick)
     }
@@ -215,7 +203,6 @@ class DynamicIslandController(private val ctx: Context) :
         RecorderService.removeListener(recListener)
         FirewallVpnService.removeListener(fwListener)
         WakanaNotificationService.Bridge.removeListener(this)
-        ProFeaturesEngine.removeListener(proListener)
         ForegroundTracker.removeListener(fgListener)
         playbackCallback?.let {
             try {
@@ -296,9 +283,8 @@ class DynamicIslandController(private val ctx: Context) :
 
     private fun syncIslandVisibility() {
         val iv = island ?: return
-        val hiddenForDex = (previewModeOverride == null) && prefs.launcherDexModeEnabled()
         val modeEnabled = (previewModeOverride != null) || isModeEnabled(anchor.orientationMode)
-        val shouldHide = hiddenForDex || !modeEnabled || hiddenForShot || hiddenForCapture || (RecorderService.running && !prefs.showOverlayOnRecord())
+        val shouldHide = !modeEnabled || hiddenForShot || hiddenForCapture || (RecorderService.running && !prefs.showOverlayOnRecord())
         if (shouldHide) {
             if (iv.mode == DynamicIslandView.MODE_EXPANDED && !hiddenForCapture) onCollapse()
             if (iv.visibility != View.GONE) iv.visibility = View.GONE
@@ -317,7 +303,6 @@ class DynamicIslandController(private val ctx: Context) :
             v.setOrientationContext(anchor.orientationMode, anchor.edge, anchor.ratioAlongEdge)
             v.setFps(FpsRepository.get())
             v.setRecording(RecorderService.running, RecorderService.startedAt)
-            v.syncProState()
         } finally {
             suppressSizeCallbacks = false
         }
@@ -484,7 +469,7 @@ class DynamicIslandController(private val ctx: Context) :
     }
 
     private fun maybeCheckShellMirroring(force: Boolean = false) {
-        if (!shown || !prefs.islandShowRecorderDot() || prefs.launcherDexModeEnabled()) {
+        if (!shown || !prefs.islandShowRecorderDot() || RecorderService.running) {
             if (shellMirroring) {
                 shellMirroring = false
                 syncMirrorStateToView()
@@ -492,7 +477,7 @@ class DynamicIslandController(private val ctx: Context) :
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastShellMirrorCheckMs < 4000L) return
+        if (!force && now - lastShellMirrorCheckMs < 10_000L) return
         if (shellMirrorChecking) return
         lastShellMirrorCheckMs = now
         shellMirrorChecking = true
@@ -1035,7 +1020,6 @@ class DynamicIslandController(private val ctx: Context) :
         pushSystemStats(measureRam = island?.mode == DynamicIslandView.MODE_EXPANDED)
         if (battCharging && !lastWasCharging) {
             lastWasCharging = true
-            chargeLimitAlerted = false
             val iv = island
             if (iv != null && iv.mode != DynamicIslandView.MODE_EXPANDED) {
                 iv.setMode(DynamicIslandView.MODE_CHARGE)
@@ -1044,40 +1028,6 @@ class DynamicIslandController(private val ctx: Context) :
             }
         } else if (!battCharging) {
             lastWasCharging = false
-            chargeLimitAlerted = false
-        }
-
-        if (battCharging && prefs.chargeLimitEnabled() && battPct >= prefs.chargeLimitPct() && !chargeLimitAlerted) {
-            chargeLimitAlerted = true
-            notifyChargeLimitReached(prefs.chargeLimitPct())
-        }
-    }
-
-    private fun notifyChargeLimitReached(limitPct: Int) {
-        ProFeaturesEngine.vibratePulse(ctx, longArrayOf(0, 180, 100, 220))
-        try {
-            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
-            if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(
-                    android.app.NotificationChannel(
-                        "wakana_pro_alerts",
-                        "Pengingat Pro & Timer",
-                        android.app.NotificationManager.IMPORTANCE_DEFAULT,
-                    ),
-                )
-            }
-            val b = if (Build.VERSION.SDK_INT >= 26) {
-                android.app.Notification.Builder(ctx, "wakana_pro_alerts")
-            } else {
-                @Suppress("DEPRECATION")
-                android.app.Notification.Builder(ctx)
-            }
-            b.setSmallIcon(com.wakanakinme.aiservise.R.drawable.ic_stat_w)
-                .setContentTitle("Batas pengisian $limitPct% tercapai")
-                .setContentText("Cabut pengisi daya untuk menjaga kesehatan baterai.")
-                .setAutoCancel(true)
-            nm.notify(2042, b.build())
-        } catch (_: Throwable) {
         }
     }
 

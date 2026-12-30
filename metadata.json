@@ -1,6 +1,6 @@
 {
   "name": "Wakana Kinme Ai Servise",
-  "description": "Floating FPS & system control ball, screen recorder, per-app local VPN firewall, and device stats utility",
+  "description": "Floating FPS & Dynamic Island hub, Game Space, Hardware HUD with virtual GPU/thermal fallback, screen recorder, local VPN firewall, and Wakana Cuaca widget",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

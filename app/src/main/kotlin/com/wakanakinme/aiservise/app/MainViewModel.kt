@@ -22,10 +22,7 @@ import com.wakanakinme.aiservise.firewall.VpnPermissionActivity
 import com.wakanakinme.aiservise.fps.FpsRepository
 import com.wakanakinme.aiservise.fps.FpsState
 import com.wakanakinme.aiservise.fps.FrameMonitor
-import com.wakanakinme.aiservise.launcher.IosLauncherManager
-import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
 import com.wakanakinme.aiservise.overlay.OverlayService
-import com.wakanakinme.aiservise.pro.ProFeaturesEngine
 import com.wakanakinme.aiservise.record.RecorderService
 import com.wakanakinme.aiservise.record.RecorderText
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
@@ -137,7 +134,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: Int) {
-        _uiState.update { it.copy(selectedTab = tab.coerceIn(0, 4)) }
+        _uiState.update { it.copy(selectedTab = tab.coerceIn(0, 3)) }
         refresh()
     }
 
@@ -237,7 +234,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 features = featureItems,
             )
         }
-        IosWidgetUpdater.refreshAll(app)
     }
 
     fun setOverlay(on: Boolean): Boolean {
@@ -499,8 +495,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) {
                 if (outcome.success) {
                     AudioBoostEngine.sync(app)
-                    ProFeaturesEngine.syncShakeDetector(app)
-                    IosLauncherManager.syncHomeAlias(app)
                     val wantOverlayOrIsland = prefs.overlayEnabled() || prefs.islandEnabled()
                     val canOverlay = Perms.canDrawOverlays(app)
                     if (canOverlay) {
@@ -525,7 +519,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetAllSettings() {
         OverlayService.stop(app)
         prefs.resetAll()
-        IosLauncherManager.syncHomeAlias(app)
         refresh()
         emitToast("Pengaturan dikembalikan ke awal")
     }

@@ -28,7 +28,7 @@ class LatencyDetector : FpsDetector {
         val now = SystemClock.elapsedRealtime()
         val samePkg = pkg == layerPkg
         val currentLayer = layer
-        if (currentLayer == null || !samePkg || now - selectedAt > 8000) {
+        if (currentLayer == null || !samePkg || now - selectedAt > 30_000L) {
             if (samePkg && currentLayer == null && now < retryAt) return FpsDetector.UNAVAILABLE
             return select(pkg, now)
         }
@@ -57,7 +57,9 @@ class LatencyDetector : FpsDetector {
         }
         var best: String? = null
         var bestFps = -1f
-        for (c in cands) {
+        val limit = cands.size.coerceAtMost(6)
+        for (i in 0 until limit) {
+            val c = cands[i]
             val r = ShellCommandRunner.runShell(LATENCY, 2000, c)
             val nowNs = System.nanoTime()
             val l = FpsMath.parseLatency(r.out)
@@ -67,6 +69,7 @@ class LatencyDetector : FpsDetector {
                 bestFps = f
                 best = c
             }
+            if (f >= 20f) break
         }
         if (best == null) {
             detailText = "layer $pkg belum punya data frame"

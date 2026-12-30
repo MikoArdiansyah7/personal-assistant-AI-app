@@ -32,6 +32,8 @@ object WifiLowLatencyEngine {
     private const val INVALID_RSSI = -127
     private var wifiLock: WifiManager.WifiLock? = null
     private val listeners = CopyOnWriteArrayList<Runnable>()
+    @Volatile
+    private var cachedLowLatencySupported: Boolean? = null
 
     @Volatile
     var isHeld: Boolean = false
@@ -108,13 +110,15 @@ object WifiLowLatencyEngine {
         val appCtx = c.applicationContext
         val wm = appCtx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val supported = if (Build.VERSION.SDK_INT >= 29 && wm != null) {
-            try {
+        val supported = cachedLowLatencySupported ?: if (Build.VERSION.SDK_INT >= 29 && wm != null) {
+            val probed = try {
                 val m = wm.javaClass.getMethod("isLowLatencyLockSupported")
                 (m.invoke(wm) as? Boolean) ?: true
             } catch (_: Throwable) {
                 true
             }
+            cachedLowLatencySupported = probed
+            probed
         } else {
             false
         }

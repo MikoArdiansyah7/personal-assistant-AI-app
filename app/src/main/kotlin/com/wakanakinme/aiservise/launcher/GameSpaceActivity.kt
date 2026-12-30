@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.BatteryManager
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -89,6 +88,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -185,6 +185,9 @@ private fun GameSpaceScreen(onClose: () -> Unit) {
     var batteryTempC by remember { mutableFloatStateOf(0f) }
     var ramUsedPct by remember { mutableIntStateOf(0) }
     var ramFreeGb by remember { mutableFloatStateOf(0f) }
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
     fun refreshState() {
         slotPkgs = prefs.gameSpaceSlotPackages()
@@ -221,7 +224,8 @@ private fun GameSpaceScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
         while (true) {
             displayHz = RefreshRateFeature.currentHz(context)
             readRamNow()
@@ -230,9 +234,22 @@ private fun GameSpaceScreen(onClose: () -> Unit) {
     }
 
     DisposableEffect(lifecycleOwner) {
-        FrameMonitor.acquire(context.applicationContext)
         val fpsListener = FpsRepository.Listener { s -> fpsState = s }
-        FpsRepository.addListener(fpsListener)
+        var fpsAttached = false
+        fun attachFps() {
+            if (!fpsAttached) {
+                fpsAttached = true
+                FrameMonitor.acquire(context.applicationContext)
+                FpsRepository.addListener(fpsListener)
+            }
+        }
+        fun detachFps() {
+            if (fpsAttached) {
+                fpsAttached = false
+                FpsRepository.removeListener(fpsListener)
+                FrameMonitor.release()
+            }
+        }
         val batRx = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 if (intent == null) return
@@ -244,25 +261,37 @@ private fun GameSpaceScreen(onClose: () -> Unit) {
             }
         }
         try {
-            val sticky = if (Build.VERSION.SDK_INT >= 33) {
-                context.registerReceiver(batRx, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(batRx, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            }
+            val sticky = ContextCompat.registerReceiver(
+                context,
+                batRx,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
             if (sticky != null) batRx.onReceive(context, sticky)
         } catch (_: Throwable) {
         }
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            attachFps()
+        }
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshState()
-                readRamNow()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
+                    attachFps()
+                    refreshState()
+                    readRamNow()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isResumed = false
+                    detachFps()
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(obs)
-            FpsRepository.removeListener(fpsListener)
-            FrameMonitor.release()
+            detachFps()
             try {
                 context.unregisterReceiver(batRx)
             } catch (_: Throwable) {
@@ -321,7 +350,6 @@ private fun GameSpaceScreen(onClose: () -> Unit) {
                 batteryPct = batteryPct,
                 batteryTempC = batteryTempC,
                 ramUsedPct = ramUsedPct,
-                onOpenControlCenter = { LiquidShadeActivity.launch(context, initialTab = 0) },
                 onAddGame = { showPicker = true },
                 onOpenSettings = { showSettings = true },
                 onClose = onClose,
@@ -479,13 +507,6 @@ private fun GameSpaceScreen(onClose: () -> Unit) {
                     },
                 )
                 GameQuickDockPill(
-                    icon = Icons.Rounded.Tune,
-                    label = "Control Center",
-                    active = false,
-                    testTag = "game_space_open_cc",
-                    onClick = { LiquidShadeActivity.launch(context, initialTab = 0) },
-                )
-                GameQuickDockPill(
                     icon = Icons.Rounded.Add,
                     label = "Tambah Game",
                     active = false,
@@ -566,7 +587,6 @@ private fun GameSpaceTopBar(
     batteryPct: Int,
     batteryTempC: Float,
     ramUsedPct: Int,
-    onOpenControlCenter: () -> Unit,
     onAddGame: () -> Unit,
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
@@ -657,17 +677,6 @@ private fun GameSpaceTopBar(
 
         // Right: Action buttons (all 48.dp touch target)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onOpenControlCenter,
-                modifier = Modifier.testTag("game_space_top_cc_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Control Center",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
             IconButton(
                 onClick = onAddGame,
                 modifier = Modifier.testTag("game_space_top_add_btn"),

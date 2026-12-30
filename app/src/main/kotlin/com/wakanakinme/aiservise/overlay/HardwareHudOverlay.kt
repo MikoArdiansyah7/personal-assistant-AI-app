@@ -334,8 +334,8 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
         private fun px(dp: Float): Float = dp * resources.displayMetrics.density * scaleFactor
 
         private fun countDetailRows(s: HardwareHudSnapshot): Int {
-            // #RAM, #CPU, each cluster header + core rows, #FPS, #PWR
-            var rows = 4
+            // #RAM, #CPU, #GPU, each cluster header + core rows, #FPS, #PWR
+            var rows = 5
             if (s.clusters.isEmpty()) {
                 rows += 1 // fallback CPU cores row
             } else {
@@ -361,7 +361,7 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
                 desiredH = (padV * 2f + ringD + subGap + subH).roundToInt()
             } else {
                 val colGap = px(16f)
-                val rightW = px(132f)
+                val rightW = px(142f)
                 val leftUnitH = ringD + subGap + subH
                 val leftRowGap = px(10f)
                 val leftTotalH = leftUnitH * 3f + leftRowGap * 2f
@@ -389,9 +389,27 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             rect.set(0f, 0f, w, h)
             canvas.drawRoundRect(rect, corner, corner, cardPaint)
 
-            val borderAlpha = ((opacityPct / 100f) * 44f).roundToInt().coerceIn(10, 56)
-            borderPaint.color = Color.argb(borderAlpha, 255, 255, 255)
-            borderPaint.strokeWidth = max(1f, px(0.8f))
+            val redAlert = 0xFFFF3B30.toInt()
+            val amberWarn = 0xFFFF9F0A.toInt()
+
+            val cpuCritical = snapshot.cpuTotalPct >= 85 || snapshot.cpuTempC >= 75f
+            val cpuWarm = snapshot.cpuTotalPct >= 70 || snapshot.cpuTempC >= 65f
+            val gpuCritical = snapshot.gpuLoadPct >= 85 || snapshot.gpuTempC >= 72f
+            val gpuWarm = snapshot.gpuLoadPct >= 70 || snapshot.gpuTempC >= 62f
+            val ramCritical = snapshot.ramPct >= 88
+            val ramWarm = snapshot.ramPct >= 78
+            val battHot = snapshot.battTempC >= tempLimitC
+            val battLow = snapshot.battPct in 1..15 && !snapshot.battCharging
+            val battWarm = snapshot.battTempC >= (tempLimitC - 2f)
+            val anyCritical = cpuCritical || gpuCritical || ramCritical || battHot || battLow
+
+            val borderAlpha = ((opacityPct / 100f) * if (anyCritical) 140f else 44f).roundToInt().coerceIn(10, 180)
+            borderPaint.color = if (anyCritical) {
+                Color.argb(borderAlpha, 255, 59, 48)
+            } else {
+                Color.argb(borderAlpha, 255, 255, 255)
+            }
+            borderPaint.strokeWidth = max(1f, px(if (anyCritical) 1.3f else 0.8f))
             val halfB = borderPaint.strokeWidth / 2f
             rect.set(halfB, halfB, w - halfB, h - halfB)
             canvas.drawRoundRect(rect, corner, corner, borderPaint)
@@ -404,17 +422,54 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
 
             val cpuPct = snapshot.cpuTotalPct.coerceIn(0, 100)
             val cpuSweep = if (snapshot.cpuTotalPct >= 0) (cpuPct / 100f) * 360f else 0f
-            val cpuLabel = "${snapshot.cpuPeakMhz}MHz"
+            val cpuRingColor = when {
+                cpuCritical -> redAlert
+                cpuWarm -> amberWarn
+                else -> 0xFF00E699.toInt()
+            }
+            val cpuLabel = if (snapshot.cpuPeakMhz > 0) "${snapshot.cpuPeakMhz}MHz" else "–MHz"
 
             val gpuPct = snapshot.gpuLoadPct.coerceIn(0, 100)
             val gpuSweep = if (snapshot.gpuLoadPct >= 0) (gpuPct / 100f) * 360f else 0f
-            val gpuLabel = "${snapshot.gpuMhz}MHz"
+            val gpuRingColor = when {
+                gpuCritical -> redAlert
+                gpuWarm -> amberWarn
+                else -> 0xFF00D4FF.toInt()
+            }
+            val gpuCenter = if (snapshot.gpuLoadPct >= 0 && snapshot.gpuLoadVirtual) "~GPU" else "GPU"
+            val gpuFreqText = if (snapshot.gpuMhz >= 1000) {
+                val ghz = snapshot.gpuMhz / 1000f
+                if (snapshot.gpuMhz % 100 == 0) {
+                    String.format(Locale.US, "%.1fGHz", ghz)
+                } else {
+                    String.format(Locale.US, "%.2fGHz", ghz)
+                }
+            } else if (snapshot.gpuMhz > 0) {
+                "${snapshot.gpuMhz}MHz"
+            } else {
+                ""
+            }
+            val gpuLabel = when {
+                gpuFreqText.isNotEmpty() && snapshot.gpuFreqVirtual -> "~$gpuFreqText"
+                gpuFreqText.isNotEmpty() -> gpuFreqText
+                else -> "–MHz"
+            }
+            val gpuSubColor = when {
+                gpuCritical -> 0xFFFFB3AE.toInt()
+                snapshot.gpuMhz > 0 && snapshot.gpuFreqVirtual -> 0xFF9EEBFF.toInt()
+                else -> Color.WHITE
+            }
 
             val batPct = snapshot.battPct.coerceIn(0, 100)
             val batSweep = (batPct / 100f) * 360f
             val batCenter = if (snapshot.battCharging) "$batPct%+" else "$batPct%"
-            val batColor = if (snapshot.battTempC >= tempLimitC) 0xFFFF6B4A.toInt() else 0xFF8BE600.toInt()
+            val batColor = when {
+                battHot || battLow -> redAlert
+                battWarm -> amberWarn
+                else -> 0xFF8BE600.toInt()
+            }
             val batLabel = String.format(Locale.US, "%.1f°C", snapshot.battTempC)
+            val batSubColor = if (battHot) 0xFFFFB3AE.toInt() else Color.WHITE
 
             if (!detailMode) {
                 val colGap = px(13f)
@@ -423,9 +478,9 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
                 val c2x = c1x + ringD + colGap
                 val c3x = c2x + ringD + colGap
 
-                drawRingGauge(canvas, c1x, cy, ringD, cpuSweep, 0xFF00E699.toInt(), "CPU", cpuLabel, subGap)
-                drawRingGauge(canvas, c2x, cy, ringD, gpuSweep, 0xFF00D4FF.toInt(), "GPU", gpuLabel, subGap)
-                drawRingGauge(canvas, c3x, cy, ringD, batSweep, batColor, batCenter, batLabel, subGap)
+                drawRingGauge(canvas, c1x, cy, ringD, cpuSweep, cpuRingColor, "CPU", cpuLabel, subGap)
+                drawRingGauge(canvas, c2x, cy, ringD, gpuSweep, gpuRingColor, gpuCenter, gpuLabel, subGap, gpuSubColor)
+                drawRingGauge(canvas, c3x, cy, ringD, batSweep, batColor, batCenter, batLabel, subGap, batSubColor)
                 return
             }
 
@@ -436,17 +491,18 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             val leftTop = padV + max(0f, (h - padV * 2f - leftTotalH) / 2f)
             val cx = padH + ringD / 2f
 
-            drawRingGauge(canvas, cx, leftTop + ringD / 2f, ringD, cpuSweep, 0xFF00E699.toInt(), "CPU", cpuLabel, subGap)
+            drawRingGauge(canvas, cx, leftTop + ringD / 2f, ringD, cpuSweep, cpuRingColor, "CPU", cpuLabel, subGap)
             drawRingGauge(
                 canvas,
                 cx,
                 leftTop + leftUnitH + leftRowGap + ringD / 2f,
                 ringD,
                 gpuSweep,
-                0xFF00D4FF.toInt(),
-                "GPU",
+                gpuRingColor,
+                gpuCenter,
                 gpuLabel,
                 subGap,
+                gpuSubColor,
             )
             drawRingGauge(
                 canvas,
@@ -458,6 +514,7 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
                 batCenter,
                 batLabel,
                 subGap,
+                batSubColor,
             )
 
             // Right Column
@@ -475,11 +532,12 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             valSoftPaint.textSize = subSp
 
             var curRow = 0
-            fun drawMainRow(key: String, value: String) {
+            fun drawMainRow(key: String, value: String, valueColor: Int = Color.WHITE) {
                 val cyRow = padV + curRow * rowH + rowH / 2f
                 keyBoldPaint.getTextBounds(key, 0, key.length, textBounds)
                 val baseline = cyRow - textBounds.exactCenterY()
                 canvas.drawText(key, rxKey, baseline, keyBoldPaint)
+                valBoldPaint.color = valueColor
                 canvas.drawText(value, rxVal, baseline, valBoldPaint)
                 curRow++
             }
@@ -495,11 +553,40 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             }
 
             // #RAM  41% 41% (RAM & Swap)
-            drawMainRow("#RAM", "${snapshot.ramPct}% ${snapshot.swapPct}%")
+            val ramColor = when {
+                ramCritical -> redAlert
+                ramWarm -> amberWarn
+                else -> Color.WHITE
+            }
+            drawMainRow("#RAM", "${snapshot.ramPct}% ${snapshot.swapPct}%", ramColor)
 
-            // #CPU  38.5°C (or -1.0°C when unreadable)
-            val cpuTempText = String.format(Locale.US, "%.1f°C", snapshot.cpuTempC)
-            drawMainRow("#CPU", cpuTempText)
+            // #CPU  38.5°C (or ~38.5°C when virtual, –.-°C when unavailable)
+            val cpuTempText = when {
+                snapshot.cpuTempC >= 0f && snapshot.cpuTempVirtual -> String.format(Locale.US, "~%.1f°C", snapshot.cpuTempC)
+                snapshot.cpuTempC >= 0f -> String.format(Locale.US, "%.1f°C", snapshot.cpuTempC)
+                else -> "–.-°C"
+            }
+            val cpuTempColor = when {
+                snapshot.cpuTempC >= 75f -> redAlert
+                snapshot.cpuTempC >= 65f -> amberWarn
+                snapshot.cpuTempC >= 0f && snapshot.cpuTempVirtual -> 0xFFFFD699.toInt()
+                else -> Color.WHITE
+            }
+            drawMainRow("#CPU", cpuTempText, cpuTempColor)
+
+            // #GPU  37.2°C (or ~37.2°C when virtual, –.-°C when unavailable)
+            val gpuTempText = when {
+                snapshot.gpuTempC >= 0f && snapshot.gpuTempVirtual -> String.format(Locale.US, "~%.1f°C", snapshot.gpuTempC)
+                snapshot.gpuTempC >= 0f -> String.format(Locale.US, "%.1f°C", snapshot.gpuTempC)
+                else -> "–.-°C"
+            }
+            val gpuTempColor = when {
+                snapshot.gpuTempC >= 72f -> redAlert
+                snapshot.gpuTempC >= 62f -> amberWarn
+                snapshot.gpuTempC >= 0f && snapshot.gpuTempVirtual -> 0xFF9EEBFF.toInt()
+                else -> Color.WHITE
+            }
+            drawMainRow("#GPU", gpuTempText, gpuTempColor)
 
             // Clusters & Cores (#0~5 500MHz, CPU0 18%, ...)
             if (snapshot.clusters.isEmpty()) {
@@ -521,13 +608,18 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             }
             drawMainRow("#FPS", fpsText)
 
-            // #PWR  5.13W
+            // #PWR  5.13W (green when net charging +, white when discharging/decreasing -)
             val pwrText = if (snapshot.powerWatts >= 0f) {
                 String.format(Locale.US, "%.2fW", snapshot.powerWatts)
             } else {
                 "-1.00W"
             }
-            drawMainRow("#PWR", pwrText)
+            val pwrColor = if (snapshot.powerWatts >= 0f && snapshot.powerChargingPositive) {
+                0xFF00E699.toInt()
+            } else {
+                Color.WHITE
+            }
+            drawMainRow("#PWR", pwrText, pwrColor)
         }
 
         private fun drawRingGauge(
@@ -540,6 +632,7 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             centerText: String,
             bottomLabel: String,
             subGap: Float,
+            subColor: Int = Color.WHITE,
         ) {
             val strokeW = px(6.5f)
             val r = ringD / 2f - strokeW / 2f
@@ -562,6 +655,7 @@ class HardwareHudOverlay(private val ctx: Context) : FpsRepository.Listener {
             ringCenterPaint.getTextBounds(centerText, 0, centerText.length, textBounds)
             canvas.drawText(centerText, cx, cy - textBounds.exactCenterY(), ringCenterPaint)
 
+            ringSubPaint.color = subColor
             ringSubPaint.textSize = px(10.8f)
             ringSubPaint.getTextBounds(bottomLabel, 0, bottomLabel.length, textBounds)
             val subY = cy + ringD / 2f + subGap - textBounds.top

@@ -170,12 +170,6 @@
             android:windowSoftInputMode="adjustResize"
             android:exported="false" />
 
-        <activity
-            android:name=".pro.StandByActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
-            android:exported="false"
-            android:launchMode="singleTop" />
-
         <service
             android:name=".ai.WakanaVoiceService"
             android:exported="false"
@@ -199,32 +193,6 @@
             android:theme="@style/Theme.Wakana.Translucent" />
 
         <activity
-            android:name=".launcher.IosLauncherActivity"
-            android:clearTaskOnLaunch="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:stateNotNeeded="true"
-            android:theme="@style/Theme.Wakana" />
-
-        <activity
-            android:name=".launcher.IosRecentsActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.Wakana" />
-
-        <activity
-            android:name=".launcher.LiquidShadeActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:taskAffinity=""
-            android:theme="@style/Theme.Wakana.ShadeOverlay" />
-
-        <activity
             android:name=".launcher.GameSpaceActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
             android:exported="false"
@@ -232,125 +200,29 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Wakana" />
 
-        <activity-alias
-            android:name=".launcher.IosLauncherHomeAlias"
-            android:enabled="false"
+        <activity
+            android:name=".weather.WeatherWidgetConfigActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"
             android:exported="true"
-            android:label="@string/launcher_label"
-            android:targetActivity=".launcher.IosLauncherActivity">
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Wakana"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
         <receiver
-            android:name=".launcher.IosClockSystemWidgetProvider"
+            android:name=".weather.WeatherWidgetProvider"
             android:exported="true"
-            android:label="Wakana Jam &amp; FPS (iOS)">
+            android:label="@string/widget_weather_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.wakanakinme.aiservise.weather.ACTION_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_clock_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosControlWidgetProvider"
-            android:exported="true"
-            android:label="Wakana Kontrol Cepat (iOS)">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_controls_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosPhoto4x4WidgetProvider"
-            android:exported="true"
-            android:label="Wakana Foto 4×4 (iOS)">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_photo_4x4_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosPhoto6x4WidgetProvider"
-            android:exported="true"
-            android:label="Wakana Foto 6×4 (iOS)">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_photo_6x4_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosPhoto4x6WidgetProvider"
-            android:exported="true"
-            android:label="Wakana Foto 4×6 (iOS)">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_photo_4x6_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosAndroid18WidgetProvider"
-            android:exported="true"
-            android:label="Wakana Android 17/18 Glance">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_android18_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosWaifuWidgetProvider"
-            android:exported="true"
-            android:label="Wakana Waifu Companion">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_waifu_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosSpecs4x4WidgetProvider"
-            android:exported="true"
-            android:label="Wakana Info Spek 4×4">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_specs_4x4_info" />
-        </receiver>
-
-        <receiver
-            android:name=".launcher.IosSpecsWideWidgetProvider"
-            android:exported="true"
-            android:label="Wakana Info Spek Panjang">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_ios_specs_wide_info" />
+                android:resource="@xml/widget_weather_info" />
         </receiver>
     </application>
 </manifest>

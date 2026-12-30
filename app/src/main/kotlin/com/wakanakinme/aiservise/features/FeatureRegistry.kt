@@ -11,6 +11,7 @@ object FeatureRegistry {
         register(BrightnessFeature())
         register(HardwareHudFeature())
         register(NetFpsGraphFeature())
+        register(ProcessHudFeature())
         register(LowLatencyFeature())
         register(AutoTapFeature())
         register(VolumeFeature())
@@ -25,9 +26,6 @@ object FeatureRegistry {
         register(SystemInfoFeature())
         register(WakanaAssistantFeature())
         register(GameTranslateFeature())
-        register(com.wakanakinme.aiservise.pro.StandByFeature())
-        register(com.wakanakinme.aiservise.pro.NightShiftFeature())
-        register(com.wakanakinme.aiservise.pro.AmbientSoundFeature())
     }
 
     @JvmStatic

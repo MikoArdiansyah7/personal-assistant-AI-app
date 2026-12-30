@@ -5,11 +5,15 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.math.max
 
 /**
  * Routes encoded video and audio samples into files and starts a new file when the size limit is reached,
  * without stopping the recording.
+ *
+ * Uses a dedicated background writer thread (`wk-rec-mux`) so synchronous `MediaMuxer.writeSampleData()`
+ * flash I/O and segment rotation never block `wk-rec-video` (`MediaCodec.dequeueOutputBuffer()`).
  */
 class SegmentRotator(
     private val sink: Sink,
@@ -52,193 +56,362 @@ class SegmentRotator(
         val size: Int,
         val pts: Long,
         val flags: Int,
-        val arrivalMs: Long
+        val arrivalMs: Long,
     )
 
+    private val lock = ReentrantLock()
+    private val cond = lock.newCondition()
+
+    // State guarded by lock
     private var videoReady = false
     private var audioReady = false
     private var opened = false
     private var closed = false
+    @Volatile
     private var failed = false
-    private var capReported = false
     private var videoEnded = false
     private var audioEnded = false
+    private var finishRequested = false
+    private var finishDeadlineMs = 0L
     private var syncRequested = false
+    private var lastSyncMs = 0L
 
     private val vq = ArrayDeque<Sample>()
     private val aq = ArrayDeque<Sample>()
     private var lastVideoPts = Long.MIN_VALUE
     private var lastAudioPts = Long.MIN_VALUE
     private var firstArrivalMs = -1L
-    private var lastSyncMs = 0L
+
+    // State owned exclusively by wk-rec-mux thread (volatile for reporting reads)
     private var current: Segment? = null
     private var nextTask: FutureTask<Segment>? = null
     private val finishing = ArrayList<FutureTask<Any?>>()
-    private var index = 0
+    private var capReported = false
     private var baseUs = 0L
+
+    @Volatile
+    private var index = 0
+    @Volatile
     private var bytes = 0L
+    @Volatile
     private var droppedAudioCount = 0L
+    @Volatile
+    private var maxWriteMs = 0L
+    @Volatile
+    private var maxVideoQueueDepth = 0
 
-    @Synchronized
+    private val worker = Thread({ workerLoop() }, "wk-rec-mux").apply {
+        isDaemon = true
+        start()
+    }
+
     fun videoFormatReady() {
-        videoReady = true
-        pump()
+        lock.lock()
+        try {
+            videoReady = true
+            cond.signalAll()
+        } finally {
+            lock.unlock()
+        }
     }
 
-    @Synchronized
     fun audioFormatReady() {
-        audioReady = true
-        pump()
+        lock.lock()
+        try {
+            audioReady = true
+            cond.signalAll()
+        } finally {
+            lock.unlock()
+        }
     }
 
-    @Synchronized
     fun videoEnded() {
-        videoEnded = true
-        if (opened && !closed && !failed) drain(false)
+        lock.lock()
+        try {
+            videoEnded = true
+            cond.signalAll()
+        } finally {
+            lock.unlock()
+        }
     }
 
-    @Synchronized
     fun audioEnded() {
-        audioEnded = true
-        if (opened && !closed && !failed) drain(false)
+        lock.lock()
+        try {
+            audioEnded = true
+            cond.signalAll()
+        } finally {
+            lock.unlock()
+        }
     }
 
     /** The audio side failed: carry on with video only. */
-    @Synchronized
     fun dropAudio() {
-        if (!hasAudio) return
-        hasAudio = false
-        clearQueue(aq)
-        pump()
-    }
-
-    @Synchronized
-    fun video(data: ByteArray, size: Int, pts: Long, flags: Int) {
-        if (closed || failed) return
-        val now = clock.nowMs()
-        if (firstArrivalMs < 0) firstArrivalMs = now
-        lastVideoPts = max(lastVideoPts, pts)
-        vq.addLast(Sample(true, data, size, pts, flags, now))
-        pump()
-    }
-
-    @Synchronized
-    fun audio(data: ByteArray, size: Int, pts: Long, flags: Int) {
-        if (closed || failed || !hasAudio) return
-        lastAudioPts = max(lastAudioPts, pts)
-        aq.addLast(Sample(false, data, size, pts, flags, clock.nowMs()))
-        pump()
-    }
-
-    @Synchronized
-    fun tick() {
-        if (closed || failed) return
-        val now = clock.nowMs()
-        if (!opened && hasAudio && videoReady && !audioReady &&
-            firstArrivalMs >= 0 && now - firstArrivalMs > FORMAT_WAIT_MS
-        ) {
-            hooks.onWarning("Audio tidak menghasilkan suara, rekaman dilanjutkan tanpa audio")
+        lock.lock()
+        try {
+            if (!hasAudio) return
             hasAudio = false
-            clearQueue(aq)
+            clearQueueLocked(aq)
+            cond.signalAll()
+        } finally {
+            lock.unlock()
         }
-        if (syncRequested && now - lastSyncMs >= RESYNC_MS) {
-            lastSyncMs = now
-            hooks.requestSyncFrame()
-        }
-        pump()
     }
 
-    @Synchronized
+    fun video(data: ByteArray, size: Int, pts: Long, flags: Int) {
+        var accepted = false
+        lock.lock()
+        try {
+            if (closed || failed || finishRequested) return
+            // Safety backpressure only during extreme storage stall (> ~7s buffered at 60 fps)
+            while (vq.size >= MAX_VIDEO_QUEUE && !closed && !failed && !finishRequested) {
+                try {
+                    cond.await(20L, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            if (closed || failed || finishRequested) return
+            val now = clock.nowMs()
+            if (firstArrivalMs < 0) firstArrivalMs = now
+            lastVideoPts = max(lastVideoPts, pts)
+            vq.addLast(Sample(true, data, size, pts, flags, now))
+            val depth = vq.size
+            if (depth > maxVideoQueueDepth) maxVideoQueueDepth = depth
+            accepted = true
+            cond.signal()
+        } finally {
+            lock.unlock()
+            if (!accepted) recycle(data)
+        }
+    }
+
+    fun audio(data: ByteArray, size: Int, pts: Long, flags: Int) {
+        var accepted = false
+        lock.lock()
+        try {
+            if (closed || failed || finishRequested || !hasAudio) return
+            while (aq.size >= MAX_AUDIO_QUEUE && !closed && !failed && !finishRequested && hasAudio) {
+                try {
+                    cond.await(20L, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            if (closed || failed || finishRequested || !hasAudio) return
+            lastAudioPts = max(lastAudioPts, pts)
+            aq.addLast(Sample(false, data, size, pts, flags, clock.nowMs()))
+            accepted = true
+            cond.signal()
+        } finally {
+            lock.unlock()
+            if (!accepted) recycle(data)
+        }
+    }
+
+    fun tick() {
+        lock.lock()
+        try {
+            if (closed || failed) return
+            cond.signal()
+        } finally {
+            lock.unlock()
+        }
+    }
+
     fun segmentIndex(): Int = index
 
-    @Synchronized
     fun currentBytes(): Long = bytes
 
-    @Synchronized
     fun droppedAudio(): Long = droppedAudioCount
 
-    @Synchronized
+    fun maxWriteMs(): Long = maxWriteMs
+
+    fun maxVideoQueue(): Int = maxVideoQueueDepth
+
     fun finish(timeoutMs: Long) {
-        if (closed) return
-        videoEnded = true
-        audioEnded = true
+        val alreadyClosed: Boolean
+        lock.lock()
         try {
-            if (!opened && !failed && videoReady && vq.isNotEmpty()) {
-                if (hasAudio && !audioReady) {
-                    hasAudio = false
-                    clearQueue(aq)
-                }
-                pump()
+            alreadyClosed = closed
+            if (!alreadyClosed) {
+                videoEnded = true
+                audioEnded = true
+                finishRequested = true
+                finishDeadlineMs = clock.nowMs() + timeoutMs
+                cond.signalAll()
             }
-            if (opened && !failed) drain(true)
         } finally {
+            lock.unlock()
+        }
+        if (alreadyClosed) return
+        try {
+            worker.join(timeoutMs + 2000L)
+        } catch (_: InterruptedException) {
+        }
+        lock.lock()
+        try {
             closed = true
-            clearQueue(vq)
-            clearQueue(aq)
+            clearQueueLocked(vq)
+            clearQueueLocked(aq)
+            cond.signalAll()
+        } finally {
+            lock.unlock()
         }
-        discardNext()
-        current?.let { s ->
-            current = null
-            if (bytes > 0) s.finish() else s.discard()
-        }
-        val deadline = clock.nowMs() + timeoutMs
-        for (t in finishing) {
+    }
+
+    private fun workerLoop() {
+        try {
+            while (!failed) {
+                var actionOpen0 = false
+                var openBaseUs = 0L
+                var pick: Sample? = null
+                var shouldExit = false
+                var warnAudioTimeout = false
+                var needSyncFrame = false
+
+                lock.lock()
+                try {
+                    while (!failed) {
+                        val now = clock.nowMs()
+                        if (!opened && hasAudio && videoReady && !audioReady &&
+                            firstArrivalMs >= 0 && now - firstArrivalMs > FORMAT_WAIT_MS
+                        ) {
+                            warnAudioTimeout = true
+                            hasAudio = false
+                            clearQueueLocked(aq)
+                        }
+                        if (syncRequested && now - lastSyncMs >= RESYNC_MS) {
+                            lastSyncMs = now
+                            needSyncFrame = true
+                        }
+                        if (warnAudioTimeout || needSyncFrame) break
+
+                        if (!opened) {
+                            if (finishRequested) {
+                                if (videoReady && vq.isNotEmpty()) {
+                                    if (hasAudio && !audioReady) {
+                                        hasAudio = false
+                                        clearQueueLocked(aq)
+                                    }
+                                    openBaseUs = vq.first().pts
+                                    actionOpen0 = true
+                                } else {
+                                    shouldExit = true
+                                }
+                                break
+                            }
+                            if (videoReady && (!hasAudio || audioReady) && vq.isNotEmpty()) {
+                                openBaseUs = vq.first().pts
+                                actionOpen0 = true
+                                break
+                            }
+                            cond.await(200L, TimeUnit.MILLISECONDS)
+                            continue
+                        }
+
+                        val v = vq.firstOrNull()
+                        val a = aq.firstOrNull()
+                        val flushAll = finishRequested || (videoEnded && audioEnded)
+                        if (v != null && a != null) {
+                            pick = if (a.pts < v.pts) a else v
+                        } else if (v != null) {
+                            val ok = flushAll || !hasAudio || audioEnded || lastAudioPts >= v.pts || now - v.arrivalMs >= MAX_LAG_MS
+                            if (ok) pick = v
+                        } else if (a != null) {
+                            val ok = flushAll || videoEnded || lastVideoPts >= a.pts || now - a.arrivalMs >= MAX_LAG_MS
+                            if (ok) pick = a
+                        }
+
+                        if (pick != null) {
+                            if (pick.video) {
+                                vq.removeFirst()
+                                if (vq.size == MAX_VIDEO_QUEUE - 1) cond.signalAll()
+                            } else {
+                                aq.removeFirst()
+                                if (aq.size == MAX_AUDIO_QUEUE - 1) cond.signalAll()
+                            }
+                            break
+                        }
+
+                        if (finishRequested) {
+                            shouldExit = true
+                            break
+                        }
+                        cond.await(200L, TimeUnit.MILLISECONDS)
+                    }
+                } finally {
+                    lock.unlock()
+                }
+
+                if (warnAudioTimeout) {
+                    hooks.onWarning("Audio tidak menghasilkan suara, rekaman dilanjutkan tanpa audio")
+                }
+                if (needSyncFrame) {
+                    hooks.requestSyncFrame()
+                }
+                if (actionOpen0) {
+                    val seg = try {
+                        sink.open(0)
+                    } catch (e: IOException) {
+                        fatal("Tidak bisa membuat file rekaman: ${e.message}")
+                        break
+                    } catch (e: RuntimeException) {
+                        fatal("Tidak bisa membuat file rekaman: $e")
+                        break
+                    }
+                    current = seg
+                    baseUs = openBaseUs
+                    bytes = 0L
+                    lock.lock()
+                    try {
+                        opened = true
+                    } finally {
+                        lock.unlock()
+                    }
+                    hooks.onSegmentStarted(0)
+                    continue
+                }
+                val sample = pick
+                if (sample != null) {
+                    val t0 = clock.nowMs()
+                    val ok = process(sample)
+                    val dt = clock.nowMs() - t0
+                    if (dt > maxWriteMs) maxWriteMs = dt
+                    recycle(sample.data)
+                    if (!ok) break
+                    continue
+                }
+                if (shouldExit) break
+            }
+        } catch (_: InterruptedException) {
+        } finally {
+            lock.lock()
             try {
-                t.get(max(1L, deadline - clock.nowMs()), TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
+                closed = true
+                clearQueueLocked(vq)
+                clearQueueLocked(aq)
+                cond.signalAll()
+            } finally {
+                lock.unlock()
             }
-        }
-        finishing.clear()
-    }
-
-    private fun pump() {
-        if (closed || failed) return
-        if (!opened) {
-            if (!videoReady || (hasAudio && !audioReady) || vq.isEmpty()) return
-            baseUs = vq.first().pts
-            current = try {
-                sink.open(0)
-            } catch (e: IOException) {
-                fatal("Tidak bisa membuat file rekaman: ${e.message}")
-                return
-            } catch (e: RuntimeException) {
-                fatal("Tidak bisa membuat file rekaman: $e")
-                return
+            discardNext()
+            current?.let { s ->
+                current = null
+                if (bytes > 0) s.finish() else s.discard()
             }
-            opened = true
-            bytes = 0
-            hooks.onSegmentStarted(0)
-        }
-        drain(false)
-    }
-
-    private fun drain(flushAll: Boolean) {
-        val now = clock.nowMs()
-        while (!failed) {
-            val v = vq.firstOrNull()
-            val a = aq.firstOrNull()
-            val pick: Sample
-            if (v == null && a == null) return
-            if (v != null && a != null) {
-                pick = if (a.pts < v.pts) a else v
-            } else if (v != null) {
-                val ok = flushAll || !hasAudio || audioEnded || lastAudioPts >= v.pts || now - v.arrivalMs >= MAX_LAG_MS
-                if (!ok) return
-                pick = v
-            } else {
-                val audio = a ?: return
-                val ok = flushAll || videoEnded || lastVideoPts >= audio.pts || now - audio.arrivalMs >= MAX_LAG_MS
-                if (!ok) return
-                pick = audio
+            val deadline = if (finishDeadlineMs > 0L) finishDeadlineMs else clock.nowMs() + 5000L
+            for (t in finishing) {
+                try {
+                    t.get(max(1L, deadline - clock.nowMs()), TimeUnit.MILLISECONDS)
+                } catch (_: Exception) {
+                }
             }
-            if (pick.video) vq.removeFirst() else aq.removeFirst()
-            val ok = process(pick)
-            recycle(pick.data)
-            if (!ok) return
+            finishing.clear()
         }
     }
 
-    private fun clearQueue(q: ArrayDeque<Sample>) {
+    private fun clearQueueLocked(q: ArrayDeque<Sample>) {
         while (q.isNotEmpty()) {
             recycle(q.removeFirst().data)
         }
@@ -274,15 +447,21 @@ class SegmentRotator(
             fatal("Gagal menulis rekaman: $e")
             return false
         }
-        bytes += s.size + SAMPLE_OVERHEAD
-        if (limit > 0 && !syncRequested && bytes + margin >= limit) {
-            syncRequested = true
-            lastSyncMs = clock.nowMs()
+        val newBytes = bytes + s.size + SAMPLE_OVERHEAD
+        bytes = newBytes
+        if (limit > 0 && !syncRequested && newBytes + margin >= limit) {
+            lock.lock()
+            try {
+                syncRequested = true
+                lastSyncMs = clock.nowMs()
+            } finally {
+                lock.unlock()
+            }
             hooks.requestSyncFrame()
             prepareNext()
         }
         val capAt = if (limit == 0L) hardCap - margin else hardCap
-        if (!capReported && bytes >= capAt) {
+        if (!capReported && newBytes >= capAt) {
             capReported = true
             hooks.onSizeCap()
         }
@@ -311,8 +490,13 @@ class SegmentRotator(
         nextTask = null
         index++
         baseUs = boundaryUs
-        bytes = 0
-        syncRequested = false
+        bytes = 0L
+        lock.lock()
+        try {
+            syncRequested = false
+        } finally {
+            lock.unlock()
+        }
         val t = FutureTask<Any?>(Callable {
             old?.finish()
             null
@@ -338,6 +522,12 @@ class SegmentRotator(
     private fun fatal(reason: String) {
         if (failed) return
         failed = true
+        lock.lock()
+        try {
+            cond.signalAll()
+        } finally {
+            lock.unlock()
+        }
         hooks.onFatal(reason)
     }
 
@@ -347,5 +537,7 @@ class SegmentRotator(
         const val MAX_LAG_MS = 1000L
         private const val FORMAT_WAIT_MS = 4000L
         private const val RESYNC_MS = 1500L
+        private const val MAX_VIDEO_QUEUE = 450
+        private const val MAX_AUDIO_QUEUE = 600
     }
 }

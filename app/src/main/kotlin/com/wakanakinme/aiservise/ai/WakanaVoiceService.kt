@@ -30,7 +30,6 @@ import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.app.MainActivity
 import com.wakanakinme.aiservise.core.ApiCompat
 import com.wakanakinme.aiservise.data.Prefs
-import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
 import com.wakanakinme.aiservise.record.RecorderService
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -316,7 +315,6 @@ class WakanaVoiceService : Service() {
             )
         }
         syncOverlayNow()
-        IosWidgetUpdater.refreshAll(this)
         schedulePassiveRestart(450L)
     }
 
@@ -394,7 +392,6 @@ class WakanaVoiceService : Service() {
         WakanaAiClient.clearHistory()
         WakanaAssistantState.resetSleeping()
         serviceScope.cancel()
-        updateWidgetsSafe()
         super.onDestroy()
     }
 
@@ -1112,13 +1109,6 @@ class WakanaVoiceService : Service() {
         subtitleOverlay?.sync(WakanaAssistantState.current())
     }
 
-    private fun updateWidgetsSafe() {
-        try {
-            IosWidgetUpdater.refreshAll(this)
-        } catch (_: Throwable) {
-        }
-    }
-
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -1228,8 +1218,11 @@ class WakanaVoiceService : Service() {
             "sakana",
         )
 
+        private val NON_ALNUM_SPACE_REGEX = Regex("[^a-z0-9 ]")
+        private val MULTI_WS_REGEX = Regex("\\s+")
+
         fun normalizeWake(raw: String): String =
-            raw.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+            raw.lowercase(Locale.ROOT).replace(NON_ALNUM_SPACE_REGEX, " ").replace(MULTI_WS_REGEX, " ").trim()
 
         fun containsWakeAlias(raw: String): Boolean {
             val norm = normalizeWake(raw)
@@ -1263,7 +1256,6 @@ class WakanaVoiceService : Service() {
                 } catch (_: Throwable) {
                 }
                 WakanaAssistantState.resetSleeping()
-                IosWidgetUpdater.refreshAll(appCtx)
                 return
             }
 

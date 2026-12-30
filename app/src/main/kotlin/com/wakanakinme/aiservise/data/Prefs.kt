@@ -128,8 +128,8 @@ class Prefs private constructor(context: Context) {
     fun setRecCodec(v: Int) = setInt("rec_codec", v)
     fun recFps(): Int = integer("rec_fps", 30)
     fun setRecFps(v: Int) = setInt("rec_fps", v)
-    /** True = lock CFR via extra EGL/GLES pass; false (default) = lightweight direct encoder surface. */
-    fun recCfrGlEnabled(): Boolean = bool("rec_cfr_gl_enabled", false)
+    /** True (default) = lock CFR via GPU EGL/GLES pass for steady 60 fps on 90/120 Hz screens; false = direct encoder surface. */
+    fun recCfrGlEnabled(): Boolean = bool("rec_cfr_gl_enabled", true)
     fun setRecCfrGlEnabled(v: Boolean) = setBool("rec_cfr_gl_enabled", v)
     fun recAudioOn(): Boolean = bool("rec_audio_on", true)
     fun setRecAudioOn(v: Boolean) = setBool("rec_audio_on", v)
@@ -330,142 +330,6 @@ class Prefs private constructor(context: Context) {
             .apply()
     }
 
-    // ---- iPhone 17 / 18 Pro Max suite ----
-    /** 0=Senter, 1=Kamera Foto, 2=Kamera Video, 3=Rekam Layar, 4=Mode Hening, 5=Kunci Layar, 6=Tangkap Layar, 7=Firewall, 8=StandBy, 9=Timer Fokus */
-    fun actionButtonType(): Int = integer("pro_action_btn", 0).coerceIn(0, 9)
-    fun setActionButtonType(v: Int) = setInt("pro_action_btn", v.coerceIn(0, 9))
-    fun shakeActionEnabled(): Boolean = bool("pro_shake_action", false)
-    fun setShakeActionEnabled(v: Boolean) = setBool("pro_shake_action", v)
-
-    fun nightShiftEnabled(): Boolean = bool("pro_night_shift", false)
-    fun setNightShiftEnabled(v: Boolean) = setBool("pro_night_shift", v)
-    fun nightShiftWarmth(): Int = integer("pro_night_warmth", 45).coerceIn(10, 100)
-    fun setNightShiftWarmth(v: Int) = setInt("pro_night_warmth", v.coerceIn(10, 100))
-    fun extraDimLevel(): Int = integer("pro_extra_dim", 0).coerceIn(0, 60)
-    fun setExtraDimLevel(v: Int) = setInt("pro_extra_dim", v.coerceIn(0, 60))
-
-    fun keepAwakeEnabled(): Boolean = bool("pro_keep_awake", false)
-    fun setKeepAwakeEnabled(v: Boolean) = setBool("pro_keep_awake", v)
-
-    fun chargeLimitEnabled(): Boolean = bool("pro_charge_limit_on", false)
-    fun setChargeLimitEnabled(v: Boolean) = setBool("pro_charge_limit_on", v)
-    fun chargeLimitPct(): Int = integer("pro_charge_limit_pct", 80).coerceIn(70, 95)
-    fun setChargeLimitPct(v: Int) = setInt("pro_charge_limit_pct", v.coerceIn(70, 95))
-
-    /** 0=Mati, 1=Hujan, 2=White Noise, 3=Brown Noise, 4=Ombak */
-    fun ambientSoundType(): Int = integer("pro_ambient_type", 0).coerceIn(0, 4)
-    fun setAmbientSoundType(v: Int) = setInt("pro_ambient_type", v.coerceIn(0, 4))
-    fun ambientSoundVol(): Int = integer("pro_ambient_vol", 45).coerceIn(10, 100)
-    fun setAmbientSoundVol(v: Int) = setInt("pro_ambient_vol", v.coerceIn(10, 100))
-
-    fun torchStrengthPct(): Int = integer("pro_torch_strength", 100).coerceIn(20, 100)
-    fun setTorchStrengthPct(v: Int) = setInt("pro_torch_strength", v.coerceIn(20, 100))
-
-    fun focusTimerMinutes(): Int = integer("pro_focus_minutes", 25).coerceIn(1, 120)
-    fun setFocusTimerMinutes(v: Int) = setInt("pro_focus_minutes", v.coerceIn(1, 120))
-
-    fun autoClearClipEnabled(): Boolean = bool("pro_auto_clear_clip", false)
-    fun setAutoClearClipEnabled(v: Boolean) = setBool("pro_auto_clear_clip", v)
-
-    // ---- optional iPhone 17/18, Android 17/18 & Waifu launcher, widgets & icons ----
-    fun iosLauncherHomeEnabled(): Boolean = bool("ios_launcher_home_enabled", false)
-    fun setIosLauncherHomeEnabled(v: Boolean) = setBool("ios_launcher_home_enabled", v)
-
-    /** 0 = iPhone 18 Pro Max, 1 = Android 17/18 Expressive, 2 = Waifu Liquid Glass, 3 = OriginOS 7 */
-    fun launcherThemeMode(): Int = integer("launcher_theme_mode", 0).coerceIn(0, 3)
-    fun setLauncherThemeMode(v: Int) = setInt("launcher_theme_mode", v.coerceIn(0, 3))
-
-    /** 0 = Bar iPhone 18, 1 = Bar Android 17/18, 2 = Bar Waifu, 3 = Minimal, 4 = Bar OriginOS 7 */
-    fun launcherSystemBarStyle(): Int {
-        if (!bool("migrated_clean_bar_195", false)) {
-            setBool("migrated_clean_bar_195", true)
-            setInt("launcher_sys_bar_style", 3)
-        }
-        return integer("launcher_sys_bar_style", 3).coerceIn(0, 4)
-    }
-    fun setLauncherSystemBarStyle(v: Int) = setInt("launcher_sys_bar_style", v.coerceIn(0, 4))
-
-    /** 0 = Asli HP, 1 = Squircle, 2 = Dark Glass, 3 = Tinted Glass, 4 = Android 17/18, 5 = Waifu Pastel, 6 = OriginOS 7 */
-    fun launcherIconStyle(): Int {
-        if (!bool("migrated_icon_normal_193", false)) {
-            setBool("migrated_icon_normal_193", true)
-            if (sp.contains("launcher_icon_style")) {
-                setInt("launcher_icon_style", 0)
-            }
-        }
-        return integer("launcher_icon_style", 0).coerceIn(0, 6)
-    }
-    fun setLauncherIconStyle(v: Int) = setInt("launcher_icon_style", v.coerceIn(0, 6))
-
-    /** 0 = Titanium Perak, 1 = Biru Pasifik, 2 = Oranye Desert, 3 = Zamrud, 4 = Ungu Cosmic */
-    fun launcherTintIndex(): Int = integer("launcher_tint_index", 0).coerceIn(0, 4)
-    fun setLauncherTintIndex(v: Int) = setInt("launcher_tint_index", v.coerceIn(0, 4))
-
-    /** 0..6 existing presets/custom + 7 = Android 17/18 Expressive + 8 = Waifu Sakura + 9 = OriginOS 7 */
-    fun launcherWallpaper(): Int = integer("launcher_wallpaper", 5).coerceIn(0, 9)
-    fun setLauncherWallpaper(v: Int) = setInt("launcher_wallpaper", v.coerceIn(0, 9))
-
-    private fun ensureCompactWidgetMigration194() {
-        if (!bool("migrated_compact_widgets_194", false)) {
-            setBool("migrated_compact_widgets_194", true)
-            setBool("launcher_w_clock", false)
-            setBool("launcher_w_telemetry", true)
-            setBool("launcher_w_at_a_glance", false)
-            setBool("launcher_w_waifu", true)
-            setBool("launcher_w_network", false)
-            setBool("launcher_w_cores", false)
-            setBool("launcher_w_controls", false)
-            setBool("launcher_w_photo", false)
-            setInt("launcher_spec_layout", 1)
-        }
-    }
-
-    fun launcherWidgetClock(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_clock", false)
-    }
-    fun setLauncherWidgetClock(v: Boolean) = setBool("launcher_w_clock", v)
-    fun launcherWidgetTelemetry(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_telemetry", true)
-    }
-    fun setLauncherWidgetTelemetry(v: Boolean) = setBool("launcher_w_telemetry", v)
-    fun launcherWidgetAtAGlance(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_at_a_glance", false)
-    }
-    fun setLauncherWidgetAtAGlance(v: Boolean) = setBool("launcher_w_at_a_glance", v)
-    fun launcherWidgetWaifu(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_waifu", true)
-    }
-    fun setLauncherWidgetWaifu(v: Boolean) = setBool("launcher_w_waifu", v)
-    fun launcherWidgetNetwork(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_network", false)
-    }
-    fun setLauncherWidgetNetwork(v: Boolean) = setBool("launcher_w_network", v)
-    fun launcherWidgetCores(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_cores", false)
-    }
-    fun setLauncherWidgetCores(v: Boolean) = setBool("launcher_w_cores", v)
-    fun launcherWidgetControls(): Boolean {
-        ensureCompactWidgetMigration194()
-        return bool("launcher_w_controls", false)
-    }
-    fun setLauncherWidgetControls(v: Boolean) = setBool("launcher_w_controls", v)
-    fun launcherWidgetPhoto(): Boolean = bool("launcher_w_photo", false)
-    fun setLauncherWidgetPhoto(v: Boolean) = setBool("launcher_w_photo", v)
-    fun launcherWidgetPhotoClean(): Boolean = bool("launcher_w_photo_clean", false)
-    fun setLauncherWidgetPhotoClean(v: Boolean) = setBool("launcher_w_photo_clean", v)
-    fun launcherWidgetWeather(): Boolean = bool("launcher_w_weather", true)
-    fun setLauncherWidgetWeather(v: Boolean) = setBool("launcher_w_weather", v)
-    fun launcherWidgetAssistant(): Boolean = bool("launcher_w_assistant", true)
-    fun setLauncherWidgetAssistant(v: Boolean) = setBool("launcher_w_assistant", v)
-    fun launcherWidgetOriginClock(): Boolean = bool("launcher_w_origin_clock", false)
-    fun setLauncherWidgetOriginClock(v: Boolean) = setBool("launcher_w_origin_clock", v)
-
     // ---- wakana kinme ai voice assistant (off by default for zero load) ----
     fun wakanaAiAssistantEnabled(): Boolean = bool("wakana_ai_assistant_on", false)
     fun setWakanaAiAssistantEnabled(v: Boolean) = setBool("wakana_ai_assistant_on", v)
@@ -486,550 +350,6 @@ class Prefs private constructor(context: Context) {
     fun setLauncherWeatherCacheCity(v: Int) = setInt("launcher_weather_cache_city", v)
     fun launcherWeatherCacheJpCity(): Int = integer("launcher_weather_cache_jp_city", -1)
     fun setLauncherWeatherCacheJpCity(v: Int) = setInt("launcher_weather_cache_jp_city", v)
-
-    /** Telemetry reload cadence in launcher when visible (default 2500ms for low CPU/GPU/battery). */
-    fun launcherRefreshIntervalMs(): Int = integer("launcher_refresh_ms", 2500).coerceIn(2000, 5000)
-    fun setLauncherRefreshIntervalMs(v: Int) = setInt("launcher_refresh_ms", v.coerceIn(2000, 5000))
-
-    /** 0 = Panjang, 1 = Kotak 4x4, 2 = Kombo 4x4 + Panjang */
-    fun launcherSpecLayout(): Int = integer("launcher_spec_layout", 1).coerceIn(0, 2)
-    fun setLauncherSpecLayout(v: Int) = setInt("launcher_spec_layout", v.coerceIn(0, 2))
-
-    /** 0 = 4x4, 1 = 6x4 (lebar), 2 = 4x6 (tinggi) */
-    fun launcherPhotoAspect(): Int = integer("launcher_photo_aspect", 0).coerceIn(0, 2)
-    fun setLauncherPhotoAspect(v: Int) = setInt("launcher_photo_aspect", v.coerceIn(0, 2))
-
-    /** Clean Photo Widget grid size: 0 = 4x4, 1 = 4x6 (tinggi), 2 = 6x4 (lebar), 3 = 2x2 (mini), 4 = Penuh */
-    fun launcherCleanPhotoAspect(): Int = integer("launcher_clean_photo_aspect", 0).coerceIn(0, 4)
-    fun setLauncherCleanPhotoAspect(v: Int) = setInt("launcher_clean_photo_aspect", v.coerceIn(0, 4))
-
-    /** 0 = Crop Penuh (Isi petak), 1 = Utuh (Tampilkan semua foto) */
-    fun launcherCleanPhotoScaleMode(): Int = integer("launcher_clean_photo_scale_mode", 0).coerceIn(0, 1)
-    fun setLauncherCleanPhotoScaleMode(v: Int) = setInt("launcher_clean_photo_scale_mode", v.coerceIn(0, 1))
-
-    /** Full-screen viewer default mode: 0 = Utuh (Semua foto terlihat), 1 = Crop penuh layar */
-    fun launcherCleanPhotoViewerMode(): Int = integer("launcher_clean_photo_viewer_mode", 0).coerceIn(0, 1)
-    fun setLauncherCleanPhotoViewerMode(v: Int) = setInt("launcher_clean_photo_viewer_mode", v.coerceIn(0, 1))
-
-    /** JSON list of multiple independent Clean Photo Widget instances */
-    fun launcherCleanPhotoItemsJson(): String = str("launcher_clean_photo_items_json", "")
-    fun setLauncherCleanPhotoItemsJson(json: String) = setStr("launcher_clean_photo_items_json", json)
-
-    fun waifuQuoteOffset(): Int = integer("launcher_waifu_quote_offset", 0)
-    fun setWaifuQuoteOffset(v: Int) = setInt("launcher_waifu_quote_offset", v)
-
-    fun iosRecentsEnabled(): Boolean = bool("ios_recents_enabled", true)
-    fun setIosRecentsEnabled(v: Boolean) = setBool("ios_recents_enabled", v)
-
-    fun launcherLockedRecentPackages(): Set<String> =
-        str("launcher_locked_recent_pkgs", "")
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-
-    fun setLauncherLockedRecentPackages(pkgs: Set<String>) {
-        setStr("launcher_locked_recent_pkgs", pkgs.sorted().joinToString(","))
-    }
-
-    fun launcherRecentPackages(): List<Pair<String, Long>> =
-        str("launcher_recent_pkgs", "")
-            .split(",")
-            .mapNotNull { entry ->
-                val parts = entry.split("@")
-                val pkg = parts.getOrNull(0)?.trim().orEmpty()
-                val ts = parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
-                if (pkg.isNotEmpty()) pkg to ts else null
-            }
-
-    fun setLauncherRecentPackages(items: List<Pair<String, Long>>) {
-        setStr("launcher_recent_pkgs", items.take(20).joinToString(",") { "${it.first}@${it.second}" })
-    }
-
-    fun launcherDockPackages(): List<String> =
-        str("launcher_dock_pkgs", "")
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-
-    fun setLauncherDockPackages(pkgs: List<String>) {
-        setStr("launcher_dock_pkgs", pkgs.take(5).joinToString(","))
-    }
-
-    fun launcherActiveDockGroup(): Int = integer("launcher_active_dock_group", 0).coerceIn(0, 3)
-    fun setLauncherActiveDockGroup(v: Int) = setInt("launcher_active_dock_group", v.coerceIn(0, 3))
-
-    fun launcherFavoriteApps(): List<String> =
-        str("launcher_favorite_pkgs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-
-    fun setLauncherFavoriteApps(pkgs: List<String>) {
-        setStr("launcher_favorite_pkgs", pkgs.distinct().joinToString(","))
-    }
-
-    fun launcherToolAppsCustomized(): Boolean = bool("launcher_tool_pkgs_custom", false)
-    fun launcherToolApps(): List<String> =
-        str("launcher_tool_pkgs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-
-    fun setLauncherToolApps(pkgs: List<String>) {
-        setBool("launcher_tool_pkgs_custom", true)
-        setStr("launcher_tool_pkgs", pkgs.distinct().joinToString(","))
-    }
-
-    fun launcherHealingAppsCustomized(): Boolean = bool("launcher_healing_pkgs_custom", false)
-    fun launcherHealingApps(): List<String> =
-        str("launcher_healing_pkgs", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-
-    fun setLauncherHealingApps(pkgs: List<String>) {
-        setBool("launcher_healing_pkgs_custom", true)
-        setStr("launcher_healing_pkgs", pkgs.distinct().joinToString(","))
-    }
-
-    data class LauncherCellPos(val page: Int, val row: Int, val col: Int)
-
-    data class WidgetSlotPos(val page: Int, val row: Int, val col: Int = 0)
-
-    fun launcherGridV2Migrated(): Boolean = bool("launcher_grid_v2_migrated", false)
-    fun setLauncherGridV2Migrated(v: Boolean) = setBool("launcher_grid_v2_migrated", v)
-
-    fun launcherExtraPages(): Int = integer("launcher_extra_pages", 0).coerceIn(0, 12)
-    fun setLauncherExtraPages(v: Int) = setInt("launcher_extra_pages", v.coerceIn(0, 12))
-
-    fun launcherAppPageMap(): Map<String, Int> {
-        val raw = str("launcher_app_page_map", "")
-        if (raw.isBlank()) return emptyMap()
-        val out = LinkedHashMap<String, Int>()
-        for (item in raw.split(",")) {
-            val parts = item.split("=")
-            if (parts.size == 2) {
-                val pkg = parts[0].trim()
-                val idx = parts[1].trim().toIntOrNull()
-                if (pkg.isNotEmpty() && idx != null && idx >= 0) {
-                    out[pkg] = idx.coerceIn(0, 20)
-                }
-            }
-        }
-        return out
-    }
-
-    fun setLauncherAppPage(pkg: String, pageIdx: Int?) {
-        val map = launcherAppPageMap().toMutableMap()
-        if (pageIdx == null || pageIdx < 0) {
-            map.remove(pkg)
-            setLauncherAppSlot(pkg, null)
-        } else {
-            val p = pageIdx.coerceIn(0, 20)
-            map[pkg] = p
-            val existing = launcherAppSlotMap()[pkg]
-            if (existing != null && existing.page != p) {
-                setLauncherAppSlot(pkg, null)
-            }
-        }
-        setStr("launcher_app_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
-    }
-
-    fun launcherAppSlotMap(): Map<String, LauncherCellPos> {
-        val raw = str("launcher_app_slot_map", "")
-        if (raw.isBlank()) return emptyMap()
-        val out = LinkedHashMap<String, LauncherCellPos>()
-        for (item in raw.split(",")) {
-            val parts = item.split("=")
-            if (parts.size != 2) continue
-            val pkg = parts[0].trim()
-            val coords = parts[1].trim().split(":")
-            if (pkg.isNotEmpty() && coords.size == 3) {
-                val page = coords[0].toIntOrNull()
-                val row = coords[1].toIntOrNull()
-                val col = coords[2].toIntOrNull()
-                if (page != null && row != null && col != null && page >= 0 && row in 0..11 && col in 0..4) {
-                    out[pkg] = LauncherCellPos(page.coerceIn(0, 20), row, col)
-                }
-            }
-        }
-        return out
-    }
-
-    fun setLauncherAppSlot(pkg: String, pos: LauncherCellPos?) {
-        val slots = launcherAppSlotMap().toMutableMap()
-        val pageMap = launcherAppPageMap().toMutableMap()
-        if (pos == null) {
-            slots.remove(pkg)
-        } else {
-            val clean = LauncherCellPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 11), pos.col.coerceIn(0, 4))
-            slots[pkg] = clean
-            pageMap[pkg] = clean.page
-            setStr("launcher_app_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
-        }
-        setStr(
-            "launcher_app_slot_map",
-            slots.entries.joinToString(",") { "${it.key}=${it.value.page}:${it.value.row}:${it.value.col}" },
-        )
-    }
-
-    fun saveAllLauncherAppSlots(slots: Map<String, LauncherCellPos>) {
-        setStr(
-            "launcher_app_slot_map",
-            slots.entries.joinToString(",") {
-                val p = it.value.page.coerceIn(0, 20)
-                val r = it.value.row.coerceIn(0, 11)
-                val c = it.value.col.coerceIn(0, 4)
-                "${it.key}=$p:$r:$c"
-            },
-        )
-        val pageMap = LinkedHashMap<String, Int>()
-        for ((k, v) in slots) {
-            pageMap[k] = v.page.coerceIn(0, 20)
-        }
-        setStr("launcher_app_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
-    }
-
-    fun launcherWidgetOrder(): List<String> {
-        val defaults = listOf(
-            "origin_clock",
-            "assistant",
-            "photo",
-            "photo_clean",
-            "weather",
-            "waifu",
-            "specs44",
-            "rings",
-            "glance",
-            "clock_row",
-            "network",
-            "cores",
-            "controls",
-        )
-        val raw = str("launcher_widget_order", "")
-        if (raw.isBlank()) return defaults
-        val parsed = raw.split(",").map { it.trim() }.filter { it in defaults || it.startsWith("photo_clean:") }
-        return (parsed + defaults.filter { it !in parsed }).distinct()
-    }
-
-    fun setLauncherWidgetOrder(order: List<String>) {
-        setStr("launcher_widget_order", order.distinct().joinToString(","))
-    }
-
-    fun launcherWidgetPageMap(): Map<String, Int> {
-        val raw = str("launcher_widget_page_map", "")
-        if (raw.isBlank()) return emptyMap()
-        val out = LinkedHashMap<String, Int>()
-        for (item in raw.split(",")) {
-            val parts = item.split("=")
-            if (parts.size == 2) {
-                val id = parts[0].trim()
-                val idx = parts[1].trim().toIntOrNull()
-                if (id.isNotEmpty() && idx != null && idx >= 0) {
-                    out[id] = idx.coerceIn(0, 20)
-                }
-            }
-        }
-        return out
-    }
-
-    fun setLauncherWidgetPage(id: String, pageIdx: Int?) {
-        val map = launcherWidgetPageMap().toMutableMap()
-        if (pageIdx == null || pageIdx < 0) {
-            map.remove(id)
-            setLauncherWidgetSlot(id, null)
-        } else {
-            val p = pageIdx.coerceIn(0, 20)
-            map[id] = p
-            val existing = launcherWidgetSlotMap()[id]
-            if (existing != null && existing.page != p) {
-                setLauncherWidgetSlot(id, null)
-            }
-        }
-        setStr("launcher_widget_page_map", map.entries.joinToString(",") { "${it.key}=${it.value}" })
-    }
-
-    fun launcherWidgetSlotMap(): Map<String, WidgetSlotPos> {
-        val raw = str("launcher_widget_slot_map", "")
-        if (raw.isBlank()) return emptyMap()
-        val out = LinkedHashMap<String, WidgetSlotPos>()
-        for (item in raw.split(",")) {
-            val parts = item.split("=")
-            if (parts.size != 2) continue
-            val id = parts[0].trim()
-            val coords = parts[1].trim().split(":")
-            if (id.isNotEmpty() && (coords.size == 2 || coords.size == 3)) {
-                val page = coords[0].toIntOrNull()
-                val row = coords[1].toIntOrNull()
-                val col = if (coords.size == 3) coords[2].toIntOrNull() else 0
-                if (page != null && row != null && col != null && page >= 0 && row in 0..11 && col in 0..4) {
-                    out[id] = WidgetSlotPos(page.coerceIn(0, 20), row, col)
-                }
-            }
-        }
-        return out
-    }
-
-    fun setLauncherWidgetSlot(id: String, pos: WidgetSlotPos?) {
-        val slots = launcherWidgetSlotMap().toMutableMap()
-        val pageMap = launcherWidgetPageMap().toMutableMap()
-        if (pos == null) {
-            slots.remove(id)
-        } else {
-            val clean = WidgetSlotPos(pos.page.coerceIn(0, 20), pos.row.coerceIn(0, 11), pos.col.coerceIn(0, 4))
-            slots[id] = clean
-            pageMap[id] = clean.page
-            setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
-        }
-        setStr(
-            "launcher_widget_slot_map",
-            slots.entries.joinToString(",") { "${it.key}=${it.value.page}:${it.value.row}:${it.value.col}" },
-        )
-    }
-
-    fun saveAllLauncherWidgetSlots(slots: Map<String, WidgetSlotPos>) {
-        setStr(
-            "launcher_widget_slot_map",
-            slots.entries.joinToString(",") {
-                "${it.key}=${it.value.page.coerceIn(0, 20)}:${it.value.row.coerceIn(0, 11)}:${it.value.col.coerceIn(0, 4)}"
-            },
-        )
-        val pageMap = LinkedHashMap<String, Int>()
-        for ((k, v) in slots) {
-            pageMap[k] = v.page.coerceIn(0, 20)
-        }
-        setStr("launcher_widget_page_map", pageMap.entries.joinToString(",") { "${it.key}=${it.value}" })
-    }
-
-    // ---- horizontal desktop mode (Samsung DeX / Windows style, independent from vertical) ----
-    /** Manual toggle only: 0 = Mode HP (Berdiri, default), 1 = Mode DeX (Desktop Horizontal) */
-    fun launcherDesktopMode(): Int = if (integer("launcher_desktop_mode", 0) == 1) 1 else 0
-    fun setLauncherDesktopMode(v: Int) = setInt("launcher_desktop_mode", if (v == 1) 1 else 0)
-
-    fun launcherDexModeEnabled(): Boolean = launcherDesktopMode() == 1
-    fun setLauncherDexModeEnabled(enabled: Boolean) = setLauncherDesktopMode(if (enabled) 1 else 0)
-
-    /** 0 = Tengah (Windows 11), 1 = Kiri (Samsung DeX) */
-    fun launcherDesktopTaskbarAlign(): Int = integer("launcher_desktop_taskbar_align", 0).coerceIn(0, 1)
-    fun setLauncherDesktopTaskbarAlign(v: Int) = setInt("launcher_desktop_taskbar_align", v.coerceIn(0, 1))
-
-    fun launcherDesktopOpenAsFreeform(): Boolean = bool("launcher_desktop_open_freeform", true)
-    fun setLauncherDesktopOpenAsFreeform(v: Boolean) = setBool("launcher_desktop_open_freeform", v)
-
-    fun launcherDesktopShowWidgetPane(): Boolean = bool("launcher_desktop_show_widget_pane", true)
-    fun setLauncherDesktopShowWidgetPane(v: Boolean) = setBool("launcher_desktop_show_widget_pane", v)
-
-    fun launcherDesktopPinnedCustomized(): Boolean = bool("launcher_desktop_pinned_custom", false)
-    fun launcherDesktopPinnedApps(): List<String> =
-        str("launcher_desktop_pinned_pkgs", "")
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(30)
-
-    fun setLauncherDesktopPinnedApps(pkgs: List<String>) {
-        setBool("launcher_desktop_pinned_custom", true)
-        setStr(
-            "launcher_desktop_pinned_pkgs",
-            pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(30).joinToString(","),
-        )
-    }
-
-    fun launcherDesktopTaskbarCustomized(): Boolean = bool("launcher_desktop_taskbar_custom", false)
-    fun launcherDesktopTaskbarApps(): List<String> =
-        str("launcher_desktop_taskbar_pkgs", "")
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .take(8)
-
-    fun setLauncherDesktopTaskbarApps(pkgs: List<String>) {
-        setBool("launcher_desktop_taskbar_custom", true)
-        setStr(
-            "launcher_desktop_taskbar_pkgs",
-            pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8).joinToString(","),
-        )
-    }
-
-    fun launcherDesktopAppPosMap(): Map<String, Pair<Int, Int>> {
-        val raw = str("launcher_desktop_app_pos_map", "")
-        if (raw.isBlank()) return emptyMap()
-        val out = LinkedHashMap<String, Pair<Int, Int>>()
-        for (item in raw.split(",")) {
-            val eq = item.indexOf('=')
-            if (eq <= 0 || eq == item.lastIndex) continue
-            val pkg = item.substring(0, eq).trim()
-            val parts = item.substring(eq + 1).split(":")
-            if (pkg.isEmpty() || parts.size != 2) continue
-            val col = parts[0].toIntOrNull()?.coerceIn(0, 11) ?: continue
-            val row = parts[1].toIntOrNull()?.coerceIn(0, 7) ?: continue
-            out[pkg] = col to row
-        }
-        return out
-    }
-
-    fun saveLauncherDesktopAppPosMap(map: Map<String, Pair<Int, Int>>) {
-        setStr(
-            "launcher_desktop_app_pos_map",
-            map.entries.joinToString(",") { (pkg, pos) ->
-                "$pkg=${pos.first.coerceIn(0, 11)}:${pos.second.coerceIn(0, 7)}"
-            },
-        )
-    }
-
-    fun launcherDesktopWidgetsCustomized(): Boolean = bool("launcher_desktop_widgets_custom", false)
-    fun launcherDesktopWidgets(): List<String> {
-        if (!launcherDesktopWidgetsCustomized()) {
-            return listOf("clock_row", "weather", "specs44", "waifu")
-        }
-        val raw = str("launcher_desktop_widgets", "")
-        if (raw.isBlank()) return emptyList()
-        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    }
-
-    fun setLauncherDesktopWidgets(ids: List<String>) {
-        setBool("launcher_desktop_widgets_custom", true)
-        setStr("launcher_desktop_widgets", ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
-    }
-
-    fun desktopWorkspacesJson(): String = str("desktop_workspace_presets_json", "")
-    fun setDesktopWorkspacesJson(json: String) = setStr("desktop_workspace_presets_json", json)
-
-    fun resetLauncherDesktopLayout() {
-        sp.edit()
-            .remove("launcher_desktop_pinned_custom")
-            .remove("launcher_desktop_pinned_pkgs")
-            .remove("launcher_desktop_taskbar_custom")
-            .remove("launcher_desktop_taskbar_pkgs")
-            .remove("launcher_desktop_app_pos_map")
-            .remove("launcher_desktop_widgets_custom")
-            .remove("launcher_desktop_widgets")
-            .putBoolean("launcher_desktop_show_widget_pane", true)
-            .apply()
-    }
-
-    // ---- desktop live wallpaper (folder via SAF, eco RAM/CPU/battery) ----
-    fun desktopLiveWpEnabled(): Boolean = bool("desktop_live_wp_enabled", false)
-    fun setDesktopLiveWpEnabled(v: Boolean) = setBool("desktop_live_wp_enabled", v)
-
-    fun desktopLiveWpFolderUri(): String = str("desktop_live_wp_folder_uri", "")
-    fun setDesktopLiveWpFolderUri(v: String) = setStr("desktop_live_wp_folder_uri", v)
-
-    fun desktopLiveWpFolderName(): String = str("desktop_live_wp_folder_name", "")
-    fun setDesktopLiveWpFolderName(v: String) = setStr("desktop_live_wp_folder_name", v)
-
-    /** 0 = Hemat Ekstra (RGB_565, <=1280px, no motion, strict auto-pause), 1 = Seimbang (<=1920px, smooth fade) */
-    fun desktopLiveWpEcoMode(): Int = integer("desktop_live_wp_eco_mode", 0).coerceIn(0, 1)
-    fun setDesktopLiveWpEcoMode(v: Int) = setInt("desktop_live_wp_eco_mode", v.coerceIn(0, 1))
-
-    /** 0 = Semua (Foto & Video), 1 = Foto Saja, 2 = Video Saja */
-    fun desktopLiveWpMediaFilter(): Int = integer("desktop_live_wp_media_filter", 0).coerceIn(0, 2)
-    fun setDesktopLiveWpMediaFilter(v: Int) = setInt("desktop_live_wp_media_filter", v.coerceIn(0, 2))
-
-    /** Slideshow interval in seconds (images only). Allowed: 8..300 */
-    fun desktopLiveWpIntervalSec(): Int = integer("desktop_live_wp_interval_sec", 20).coerceIn(8, 300)
-    fun setDesktopLiveWpIntervalSec(v: Int) = setInt("desktop_live_wp_interval_sec", v.coerceIn(8, 300))
-
-    fun desktopLiveWpShuffle(): Boolean = bool("desktop_live_wp_shuffle", false)
-    fun setDesktopLiveWpShuffle(v: Boolean) = setBool("desktop_live_wp_shuffle", v)
-
-    /** Pause live video / slideshow when battery saver is on or battery <= 15% unplugged */
-    fun desktopLiveWpPauseLowPower(): Boolean = bool("desktop_live_wp_pause_low_power", true)
-    fun setDesktopLiveWpPauseLowPower(v: Boolean) = setBool("desktop_live_wp_pause_low_power", v)
-
-    /** Pause video decoding when Start Menu or dialogs cover the Desktop */
-    fun desktopLiveWpPauseOnMenu(): Boolean = bool("desktop_live_wp_pause_on_menu", true)
-    fun setDesktopLiveWpPauseOnMenu(v: Boolean) = setBool("desktop_live_wp_pause_on_menu", v)
-
-    /** Optional dark scrim opacity (0..70 %) for desktop icon readability; 0 preserves original photo brightness */
-    fun desktopLiveWpScrimPct(): Int = integer("desktop_live_wp_scrim_pct", 0).coerceIn(0, 70)
-    fun setDesktopLiveWpScrimPct(v: Int) = setInt("desktop_live_wp_scrim_pct", v.coerceIn(0, 70))
-
-    fun clearDesktopLiveWpFolder() {
-        sp.edit()
-            .remove("desktop_live_wp_folder_uri")
-            .remove("desktop_live_wp_folder_name")
-            .putBoolean("desktop_live_wp_enabled", false)
-            .apply()
-    }
-
-    // ---- freeform floating window launcher ----
-    /** 0 = Mini, 1 = Kecil (default), 2 = Sedang, 3 = Besar, 4 = Kustom dp */
-    fun freeformPreset(): Int {
-        if (!sp.contains("freeform_preset_v2")) {
-            val legacy = integer("freeform_preset", -1)
-            val migrated = when (legacy) {
-                0 -> 0 // old Kecil -> Mini
-                2 -> 2 // old Besar -> Sedang
-                3 -> 4 // old Kustom -> new Kustom index 4
-                else -> 1 // default -> compact Kecil
-            }
-            setInt("freeform_preset_v2", migrated)
-            return migrated
-        }
-        return integer("freeform_preset_v2", 1).coerceIn(0, 4)
-    }
-    fun setFreeformPreset(v: Int) = setInt("freeform_preset_v2", v.coerceIn(0, 4))
-
-    fun freeformWidthDp(): Int = integer("freeform_width_dp", 148).coerceIn(84, 1200)
-    fun setFreeformWidthDp(v: Int) = setInt("freeform_width_dp", v.coerceIn(84, 1200))
-
-    fun freeformHeightDp(): Int = integer("freeform_height_dp", 186).coerceIn(96, 1600)
-    fun setFreeformHeightDp(v: Int) = setInt("freeform_height_dp", v.coerceIn(96, 1600))
-
-    /** 0 = Tengah, 1 = Kiri Atas, 2 = Kanan Atas, 3 = Kiri Bawah, 4 = Kanan Bawah */
-    fun freeformAnchor(): Int = integer("freeform_anchor", 0).coerceIn(0, 4)
-    fun setFreeformAnchor(v: Int) = setInt("freeform_anchor", v.coerceIn(0, 4))
-
-    fun freeformMultipleTask(): Boolean = bool("freeform_multiple_task", true)
-    fun setFreeformMultipleTask(v: Boolean) = setBool("freeform_multiple_task", v)
-
-    fun freeformDeckPackages(): List<String> {
-        val raw = str("freeform_deck_packages", "")
-        if (raw.isBlank()) return emptyList()
-        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
-    }
-
-    fun setFreeformDeckPackages(pkgs: List<String>) {
-        setStr(
-            "freeform_deck_packages",
-            pkgs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5).joinToString(","),
-        )
-    }
-
-    /** Automatically match portrait apps (tall) vs landscape games (wide 16:9) in Freeform windows */
-    fun freeformAutoOrient(): Boolean = bool("freeform_auto_orient", true)
-    fun setFreeformAutoOrient(v: Boolean) = setBool("freeform_auto_orient", v)
-
-    /** Force ALL apps launched in Freeform & Mode DeX into horizontal landscape orientation */
-    fun freeformForceAllHorizontal(): Boolean = bool("freeform_force_all_horizontal", true)
-    fun setFreeformForceAllHorizontal(v: Boolean) = setBool("freeform_force_all_horizontal", v)
-
-    /** Show draggable Windows-style (_, □, ✕) floating control bar for Freeform windows */
-    fun freeformControlBarEnabled(): Boolean = bool("freeform_control_bar", true)
-    fun setFreeformControlBarEnabled(v: Boolean) = setBool("freeform_control_bar", v)
-
-    /** Per-app Freeform orientation override: 0 = Auto, 1 = Vertikal, 2 = Horizontal */
-    fun freeformAppOrientOverrideMap(): Map<String, Int> {
-        val raw = str("freeform_app_orient_map", "")
-        if (raw.isBlank()) return emptyMap()
-        val out = LinkedHashMap<String, Int>()
-        for (item in raw.split(",")) {
-            val eq = item.indexOf('=')
-            if (eq <= 0 || eq == item.lastIndex) continue
-            val pkg = item.substring(0, eq).trim()
-            val mode = item.substring(eq + 1).trim().toIntOrNull()?.coerceIn(0, 2) ?: continue
-            if (pkg.isNotEmpty() && mode != 0) out[pkg] = mode
-        }
-        return out
-    }
-
-    fun freeformAppOrientOverride(pkg: String): Int =
-        freeformAppOrientOverrideMap()[pkg] ?: 0
-
-    fun setFreeformAppOrientOverride(pkg: String, mode: Int) {
-        val next = LinkedHashMap(freeformAppOrientOverrideMap())
-        val clamped = mode.coerceIn(0, 2)
-        if (clamped == 0) next.remove(pkg) else next[pkg] = clamped
-        setStr(
-            "freeform_app_orient_map",
-            next.entries.joinToString(",") { "${it.key}=${it.value}" },
-        )
-    }
 
     // ---- game screen translator (JP/EN/CN/KR -> ID, off by default for zero load) ----
     fun gameTranslateOverlayEnabled(): Boolean = bool("game_translate_overlay", false)
@@ -1072,6 +392,19 @@ class Prefs private constructor(context: Context) {
             .apply()
     }
 
+    /** When true, falls back to virtual GPU load/clock and CPU/GPU temp if kernel sensors are unreadable. */
+    fun hud1VirtualSensors(): Boolean = bool("hud1_virtual_sensors", true)
+    fun setHud1VirtualSensors(v: Boolean) = setBool("hud1_virtual_sensors", v)
+
+    /** Manual GPU max frequency cap in MHz (0 = Auto from kernel; 200..5000 = manual override up to 5 GHz). */
+    fun hud1GpuMaxMhzManual(): Int = integer("hud1_gpu_max_mhz_manual", 0).let {
+        if (it <= 0) 0 else it.coerceIn(200, 5000)
+    }
+    fun setHud1GpuMaxMhzManual(v: Int) = setInt(
+        "hud1_gpu_max_mhz_manual",
+        if (v <= 0) 0 else v.coerceIn(200, 5000),
+    )
+
     // ---- overlay 2: FPS graph + ms + PING + UP/DOWN HUD (independent, off by default) ----
     fun hud2Enabled(): Boolean = bool("hud2_enabled", false)
     fun setHud2Enabled(v: Boolean) = setBool("hud2_enabled", v)
@@ -1091,6 +424,32 @@ class Prefs private constructor(context: Context) {
         sp.edit()
             .putFloat("hud2_xf", xf.coerceIn(0f, 1f))
             .putFloat("hud2_yf", yf.coerceIn(0f, 1f))
+            .apply()
+    }
+
+    // ---- overlay 3: running app process monitor (RAM in MB, CPU in %, filter All/Bloat+Sys/User) ----
+    fun hud3Enabled(): Boolean = bool("hud3_enabled", false)
+    fun setHud3Enabled(v: Boolean) = setBool("hud3_enabled", v)
+
+    /** 0 = Semua, 1 = Bloatware & Sistem (XOS/Transsion/System), 2 = Aplikasi Sendiri (User). */
+    fun hud3Filter(): Int = integer("hud3_filter", 0).coerceIn(0, 2)
+    fun setHud3Filter(v: Int) = setInt("hud3_filter", v.coerceIn(0, 2))
+
+    fun hud3Scale(): Int = integer("hud3_scale", 100).coerceIn(30, 160)
+    fun setHud3Scale(v: Int) = setInt("hud3_scale", v.coerceIn(30, 160))
+
+    fun hud3Opacity(): Int = integer("hud3_opacity", 82).coerceIn(15, 100)
+    fun setHud3Opacity(v: Int) = setInt("hud3_opacity", v.coerceIn(15, 100))
+
+    fun hud3MaxRows(): Int = integer("hud3_max_rows", 7).coerceIn(4, 15)
+    fun setHud3MaxRows(v: Int) = setInt("hud3_max_rows", v.coerceIn(4, 15))
+
+    fun hud3Xf(): Float = flt("hud3_xf", 0.06f).coerceIn(0f, 1f)
+    fun hud3Yf(): Float = flt("hud3_yf", 0.34f).coerceIn(0f, 1f)
+    fun setHud3Pos(xf: Float, yf: Float) {
+        sp.edit()
+            .putFloat("hud3_xf", xf.coerceIn(0f, 1f))
+            .putFloat("hud3_yf", yf.coerceIn(0f, 1f))
             .apply()
     }
 
@@ -1203,21 +562,10 @@ class Prefs private constructor(context: Context) {
         setStr("liquid_ultra_stopped_pkgs", pkgs.sorted().joinToString(","))
     }
 
-    /** System-wide top-edge pull-down trigger for LiquidOS Control Center & Notifications. */
-    fun liquidGlobalShadeEnabled(): Boolean = bool("liquid_global_shade_enabled", false)
+    /** Legacy flag retained solely so MasterPowerController can restore stock bar if previously enabled. */
     fun setLiquidGlobalShadeEnabled(v: Boolean) = setBool("liquid_global_shade_enabled", v)
 
-    /** 0 = Split (Kiri Notif / Kanan Control Center), 1 = Penuh (Control Center), 2 = Kanan Saja */
-    fun liquidShadeZoneMode(): Int = integer("liquid_shade_zone_mode", 0).coerceIn(0, 2)
-    fun setLiquidShadeZoneMode(v: Int) = setInt("liquid_shade_zone_mode", v.coerceIn(0, 2))
-
-    fun liquidShadeHeightDp(): Int = integer("liquid_shade_height_dp", 28).coerceIn(16, 52)
-    fun setLiquidShadeHeightDp(v: Int) = setInt("liquid_shade_height_dp", v.coerceIn(16, 52))
-
-    fun liquidShadeShowPill(): Boolean = bool("liquid_shade_show_pill", true)
-    fun setLiquidShadeShowPill(v: Boolean) = setBool("liquid_shade_show_pill", v)
-
-    /** Replace the stock OS top status bar visually with a live LiquidOS glass bar + hide stock bar via Shizuku/Root. */
+    /** Legacy flag retained solely so MasterPowerController can restore stock bar if previously enabled. */
     fun liquidReplaceSystemBar(): Boolean = bool("liquid_replace_system_bar", false)
     fun setLiquidReplaceSystemBar(v: Boolean) = setBool("liquid_replace_system_bar", v)
 

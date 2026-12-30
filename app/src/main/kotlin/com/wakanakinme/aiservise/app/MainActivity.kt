@@ -63,18 +63,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
@@ -120,8 +120,6 @@ import com.wakanakinme.aiservise.R
 import com.wakanakinme.aiservise.core.Perms
 import com.wakanakinme.aiservise.core.applyPeakRefreshRate
 import com.wakanakinme.aiservise.fps.FpsState
-import com.wakanakinme.aiservise.launcher.IosLauncherManager
-import com.wakanakinme.aiservise.launcher.IosWidgetUpdater
 import com.wakanakinme.aiservise.overlay.CutoutDetector
 import com.wakanakinme.aiservise.shizuku.ShizukuManager
 import com.wakanakinme.aiservise.ui.components.AppPickerDialog
@@ -139,7 +137,7 @@ import com.wakanakinme.aiservise.ui.components.WakanaTextDialog
 import com.wakanakinme.aiservise.ui.theme.WakanaPalette
 import com.wakanakinme.aiservise.ui.theme.WakanaTheme
 
-/** Main Jetpack Compose dashboard with five adaptive Full Liquid Glass tabs: Beranda, LiquidOS, Fitur, Launcher, Profil. */
+/** Main Jetpack Compose dashboard with four adaptive Full Liquid Glass tabs: Beranda, Game Space, Fitur, Profil. */
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
@@ -151,8 +149,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applyPeakRefreshRate()
         com.wakanakinme.aiservise.ai.configureAppCheck(this, intent)
-        IosLauncherManager.syncHomeAlias(this)
-        IosWidgetUpdater.refreshAll(this)
         setContent {
             WakanaTheme {
                 MainScreen(
@@ -183,9 +179,8 @@ private data class NavTab(
 
 private val NAV_TABS = listOf(
     NavTab(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    NavTab(R.string.nav_liquidos, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_liquidos"),
+    NavTab(R.string.nav_gamespace, Icons.Filled.SportsEsports, Icons.Outlined.SportsEsports, "nav_gamespace"),
     NavTab(R.string.nav_features, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_features"),
-    NavTab(R.string.nav_launcher, Icons.Filled.Widgets, Icons.Outlined.Widgets, "nav_launcher"),
     NavTab(R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
 )
 
@@ -527,8 +522,9 @@ private fun TabContent(
                 onOpenRecorderSettings = onOpenRecorderSettings,
                 modifier = modifier,
             )
-            1 -> LiquidOsTab(
+            1 -> GameSpaceTab(
                 state = state,
+                onOpenOverlaySettings = onOpenOverlaySettings,
                 onToast = { viewModel.emitToast(it) },
                 modifier = modifier,
             )
@@ -536,10 +532,6 @@ private fun TabContent(
                 state = state,
                 viewModel = viewModel,
                 onOpenRecorderSettings = onOpenRecorderSettings,
-                modifier = modifier,
-            )
-            3 -> LauncherTab(
-                onToast = { viewModel.emitToast(it) },
                 modifier = modifier,
             )
             else -> ProfileTab(
@@ -1520,6 +1512,12 @@ private fun FeaturesTab(
                             },
                             modifier = Modifier.testTag("feature_hud1_reset_btn"),
                         )
+                        com.wakanakinme.aiservise.ui.components.HardwareVirtualSensorControls(
+                            prefs = hPrefs,
+                            hud1Active = hud1On,
+                            testTagPrefix = "feature_hud1",
+                            onFeedback = { viewModel.emitToast(it) },
+                        )
                     }
 
                     "hud_net_fps" -> {
@@ -1602,6 +1600,90 @@ private fun FeaturesTab(
                                 viewModel.emitToast("Posisi Overlay 2 direset.")
                             },
                             modifier = Modifier.testTag("feature_hud2_reset_btn"),
+                        )
+                    }
+
+                    "hud_process" -> {
+                        val pContext = LocalContext.current
+                        val pPrefs = remember { com.wakanakinme.aiservise.data.Prefs.get(pContext) }
+                        var hud3On by remember { mutableStateOf(pPrefs.hud3Enabled()) }
+                        var hud3Filter by remember { mutableIntStateOf(pPrefs.hud3Filter()) }
+                        var hud3Scale by remember { mutableIntStateOf(pPrefs.hud3Scale()) }
+                        var hud3Opacity by remember { mutableIntStateOf(pPrefs.hud3Opacity()) }
+
+                        WakanaHairline()
+                        WakanaSwitchRow(
+                            title = "Tampilkan Overlay 3 (Monitor Proses)",
+                            subtitle = if (hud3On) {
+                                "Aktif · RAM dalam angka MB & CPU (%). Ketuk overlay untuk ganti filter."
+                            } else {
+                                "Mati · berhenti total (0% RAM, CPU, GPU & baterai)."
+                            },
+                            checked = hud3On,
+                            onCheckedChange = { on ->
+                                if (on && !com.wakanakinme.aiservise.core.Perms.canDrawOverlays(pContext)) {
+                                    com.wakanakinme.aiservise.core.Perms.launch(
+                                        pContext,
+                                        com.wakanakinme.aiservise.core.Perms.overlaySettings(pContext),
+                                    )
+                                    viewModel.emitToast("Izinkan tampil di atas aplikasi lain dulu.")
+                                } else {
+                                    hud3On = on
+                                    pPrefs.setHud3Enabled(on)
+                                    com.wakanakinme.aiservise.overlay.OverlayService.syncOrStop(pContext)
+                                    viewModel.refresh()
+                                }
+                            },
+                            switchTestTag = "feature_hud3_switch",
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        com.wakanakinme.aiservise.ui.components.WakanaSegmented(
+                            options = listOf("Semua", "Bloat/Sys", "App Sendiri"),
+                            selectedIndex = hud3Filter.coerceIn(0, 2),
+                            onSelected = { idx ->
+                                hud3Filter = idx
+                                pPrefs.setHud3Filter(idx)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                viewModel.refresh()
+                            },
+                            testTagPrefix = "feature_hud3_filter",
+                        )
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Ukuran",
+                            value = hud3Scale,
+                            min = 30,
+                            max = 160,
+                            unit = "%",
+                            onValueChange = {
+                                hud3Scale = it
+                                pPrefs.setHud3Scale(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_hud3_scale_slider",
+                        )
+                        com.wakanakinme.aiservise.ui.components.WakanaSliderRow(
+                            label = "Transparansi",
+                            value = hud3Opacity,
+                            min = 15,
+                            max = 100,
+                            unit = "%",
+                            onValueChange = {
+                                hud3Opacity = it
+                                pPrefs.setHud3Opacity(it)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                            },
+                            sliderTestTag = "feature_hud3_opacity_slider",
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        WakanaButton(
+                            text = "Reset posisi Overlay 3",
+                            primary = false,
+                            onClick = {
+                                pPrefs.setHud3Pos(0.06f, 0.34f)
+                                com.wakanakinme.aiservise.overlay.OverlayService.applyNow()
+                                viewModel.emitToast("Posisi Overlay 3 direset.")
+                            },
+                            modifier = Modifier.testTag("feature_hud3_reset_btn"),
                         )
                     }
 
